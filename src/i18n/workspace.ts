@@ -335,7 +335,7 @@ export const workspace: Dicts = {
     "settings.safety.ports": "Ports",
     "settings.safety.autoProbe": "Check new ports automatically",
     "settings.safety.autoProbe.on": "On: when a port appears, the app opens it briefly and asks what is connected. Only an identification question is sent, never a move.",
-    "settings.safety.autoProbe.off": "Off: no port is opened until you connect. Choose this when other equipment on this computer must not receive unexpected data.",
+    "settings.safety.autoProbe.off": "Off: the app opens only the ports of this project's devices that connect by themselves, and no other port until you connect. Choose this when other equipment on this computer must not receive unexpected data.",
     "settings.safety.notSafety.title": "This software is not a safety system.",
     "settings.safety.notSafety.body": "STOP and the checks above reduce mistakes, but they do not replace an emergency stop, guarding and safe working practice. Keep people out of a robot's reach while it can move.",
 
@@ -746,7 +746,7 @@ export const workspace: Dicts = {
     "settings.safety.ports": "Cổng kết nối",
     "settings.safety.autoProbe": "Tự kiểm tra cổng mới",
     "settings.safety.autoProbe.on": "Đang bật: khi có cổng mới, ứng dụng mở cổng trong chốc lát và hỏi xem thiết bị nào đang nối. Chỉ gửi câu hỏi nhận dạng, không bao giờ gửi lệnh di chuyển.",
-    "settings.safety.autoProbe.off": "Đang tắt: ứng dụng không mở cổng nào cho đến khi bạn bấm kết nối. Hãy chọn cách này nếu trên máy còn thiết bị khác không được phép nhận dữ liệu lạ.",
+    "settings.safety.autoProbe.off": "Đang tắt: ứng dụng chỉ mở cổng của các thiết bị trong project được đặt tự kết nối, và không mở cổng nào khác cho đến khi bạn bấm kết nối. Hãy chọn cách này nếu trên máy còn thiết bị khác không được phép nhận dữ liệu lạ.",
     "settings.safety.notSafety.title": "Phần mềm này không phải là hệ thống an toàn.",
     "settings.safety.notSafety.body": "Nút DỪNG và các kiểm tra ở trên giúp giảm sai sót, nhưng không thay thế được nút dừng khẩn cấp, hàng rào bảo vệ và quy trình làm việc an toàn. Không để ai trong tầm với của robot khi robot còn có thể chuyển động.",
 

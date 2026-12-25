@@ -502,6 +502,11 @@ impl DeviceManager {
         self.shared.follow_start(request, origin).await
     }
 
+    /// Who started a follow; `None` once it has ended.
+    pub fn follow_origin(&self, lease: u64) -> Option<CommandOrigin> {
+        self.shared.follow_origin(lease)
+    }
+
     /// Where to go now; also the heartbeat. `notFound` once the follow has ended.
     pub fn follow_target(&self, lease: u64, target: FollowTarget) -> Result<()> {
         self.shared.follow_target(lease, target)

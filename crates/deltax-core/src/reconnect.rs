@@ -32,8 +32,20 @@ pub(crate) enum Plan {
 
 /// The ports worth asking what they are, for `devices`: their saved ports and ports with a
 /// remembered adapter; every USB port when some device has no adapter remembered.
-pub(crate) fn worth_probing(devices: &[DeviceConfig], port: &PortInfo) -> bool {
+/// `known_only` ("Check new ports automatically" is off): only the saved ports and those with
+/// the very adapter of a device, told by its serial number.
+pub(crate) fn worth_probing(devices: &[DeviceConfig], port: &PortInfo, known_only: bool) -> bool {
     use deltax_contract::PortKind;
+    if known_only {
+        return devices.iter().any(|d| {
+            saved_port(d) == Some(port.name.as_str())
+                || d.usb.as_ref().is_some_and(|usb| {
+                    usb.serial_number.is_some()
+                        && usb.serial_number == port.serial_number
+                        && same_adapter_model(usb, port)
+                })
+        });
+    }
     if !matches!(port.kind, PortKind::Usb | PortKind::Unknown) {
         return devices
             .iter()
@@ -414,10 +426,26 @@ mod tests {
             "A",
             Some((CH340.0, CH340.1, None)),
         )];
-        assert!(worth_probing(&known, &port("A", FTDI, None, None).port));
-        assert!(worth_probing(&known, &port("B", CH340, None, None).port));
-        assert!(!worth_probing(&known, &port("C", FTDI, None, None).port));
+        assert!(worth_probing(
+            &known,
+            &port("A", FTDI, None, None).port,
+            false
+        ));
+        assert!(worth_probing(
+            &known,
+            &port("B", CH340, None, None).port,
+            false
+        ));
+        assert!(!worth_probing(
+            &known,
+            &port("C", FTDI, None, None).port,
+            false
+        ));
         let unknown = [device("robot1", "delta-x-2", "A", None)];
-        assert!(worth_probing(&unknown, &port("C", FTDI, None, None).port));
+        assert!(worth_probing(
+            &unknown,
+            &port("C", FTDI, None, None).port,
+            false
+        ));
     }
 }

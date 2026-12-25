@@ -118,7 +118,7 @@ async fn a_plugin_from_the_store_and_a_withdrawn_one() {
         .plugin_store_install("com.example.hello", CommandOrigin::Mcp)
         .await
         .unwrap_err();
-    assert_eq!(refused.code, ErrorCode::PermissionDenied);
+    assert_eq!(refused.code, ErrorCode::ConfirmRequired);
 
     engine
         .plugin_store_install("com.example.bad", manual())

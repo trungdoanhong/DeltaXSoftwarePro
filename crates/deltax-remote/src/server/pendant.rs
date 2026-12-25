@@ -1,4 +1,5 @@
-//! An explicit local grant for one existing pairing, never a name or a client claim.
+//! The calls of an Elbot pendant. The table of rights was asked before (`Door::may`): it is
+//! asked again where the call waited or prepared something first.
 use super::{arg, needs_engineer, reply, Door, ElbotConfirmation, PairedDevice};
 use deltax_core::{
     Axis, CellMode, CommandOrigin, ConnectionState, DeviceAction, DeviceInfo, DeviceKind,
@@ -8,59 +9,18 @@ use deltax_core::{
 use serde_json::{Map, Value};
 
 impl Door {
-    pub(super) fn pendant_allowed(&self, device: &PairedDevice) -> bool {
-        std::fs::read_to_string(self.engine.data_dir().join("elbot-pendant.id"))
-            .is_ok_and(|id| id.trim() == device.id && self.store.is_paired(&device.id))
-    }
-
-    // Enabling Jog alone never authorizes opening a gripper.
-    pub(super) fn pendant_io_allowed(&self, device: &PairedDevice) -> bool {
-        self.pendant_allowed(device)
-            && std::fs::read_to_string(self.engine.data_dir().join("elbot-pendant-io.id"))
-                .is_ok_and(|id| id.trim() == device.id)
-    }
-
-    pub(super) fn pendant_motors_allowed(&self, device: &PairedDevice) -> bool {
-        self.pendant_allowed(device)
-            && std::fs::read_to_string(self.engine.data_dir().join("elbot-pendant-motors.id"))
-                .is_ok_and(|id| id.trim() == device.id)
-    }
-
-    pub(super) fn pendant_programs_allowed(&self, device: &PairedDevice) -> bool {
-        self.pendant_allowed(device)
-            && std::fs::read_to_string(self.engine.data_dir().join("elbot-pendant-programs.id"))
-                .is_ok_and(|id| id.trim() == device.id)
-    }
-
     // A finish request must work during motion and after edits to the saved text.
     // Never route it through the robot stop or motor controls.
-    pub(super) fn pendant_finish(
-        &self,
-        device: &PairedDevice,
-        mut args: Map<String, Value>,
-    ) -> Result<Value> {
+    pub(super) fn pendant_finish(&self, mut args: Map<String, Value>) -> Result<Value> {
         let project: String = arg(&mut args, "project")?;
         let id: String = arg(&mut args, "program")?;
         if !args.is_empty()
-            || !self.pendant_programs_allowed(device)
             || self.engine.project_info().path != project
             || !self.engine.cell_state().running.contains(&id)
         {
             return Err(needs_engineer());
         }
         reply(self.engine.finish_program(&id))
-    }
-
-    pub(super) fn pendant_teach_allowed(&self, device: &PairedDevice) -> bool {
-        self.pendant_allowed(device)
-            && std::fs::read_to_string(self.engine.data_dir().join("elbot-pendant-teach.id"))
-                .is_ok_and(|id| id.trim() == device.id)
-    }
-
-    pub(super) fn pendant_link_allowed(&self, device: &PairedDevice) -> bool {
-        self.pendant_allowed(device)
-            && std::fs::read_to_string(self.engine.data_dir().join("elbot-pendant-link.id"))
-                .is_ok_and(|id| id.trim() == device.id)
     }
 
     // The controller checks the selected arm again before sending a request. Enforce
@@ -132,15 +92,6 @@ impl Door {
         name: &str,
         mut args: Map<String, Value>,
     ) -> Result<Value> {
-        let allowed = match name {
-            "pendant_run" | "pendant_dry_run" => self.pendant_programs_allowed(device),
-            "pendant_teach" => self.pendant_teach_allowed(device),
-            "pendant_connect" | "pendant_disconnect" => self.pendant_link_allowed(device),
-            _ => false,
-        };
-        if !allowed {
-            return Err(needs_engineer());
-        }
         let target: String = arg(&mut args, "device")?;
         let project: String = arg(&mut args, "project")?;
         let link: LinkConfig = arg(&mut args, "link")?;
@@ -308,9 +259,6 @@ impl Door {
     ) -> Result<Value> {
         // Consume even malformed or denied attempts, only for this pairing.
         let pending = self.forget_motor_review(&device.id);
-        if !self.pendant_motors_allowed(device) {
-            return Err(needs_engineer());
-        }
         let target: String = arg(&mut args, "device")?;
         if name == "pendant_hold_motors" {
             // Release clears the pose and drive samples. Only a known released,
@@ -336,7 +284,9 @@ impl Door {
         match name {
             "pendant_review_release" if args.is_empty() => {
                 let nonce = crate::store::random_hex(24)?;
-                let review = self.engine.review_elbot_release(&target)?;
+                let review = self
+                    .engine
+                    .review_elbot_release(&target, CommandOrigin::Api)?;
                 *self.motor_review.lock() = Some((
                     device.id.clone(),
                     ElbotConfirmation {
@@ -354,11 +304,15 @@ impl Door {
                     || !arg::<bool>(&mut args, "supported")?
                     || !arg::<bool>(&mut args, "confirmed")?
                     || !args.is_empty()
-                    || !self.pendant_motors_allowed(device)
+                    || self.may(device, name).is_err()
                 {
                     return Err(needs_engineer());
                 }
-                reply(self.engine.release_elbot(pending.review).await)
+                reply(
+                    self.engine
+                        .release_elbot(pending.review, CommandOrigin::Api)
+                        .await,
+                )
             }
             _ => Err(needs_engineer()),
         }
@@ -370,9 +324,6 @@ impl Door {
         name: &str,
         mut args: Map<String, Value>,
     ) -> Result<Value> {
-        if !self.pendant_io_allowed(device) {
-            return Err(needs_engineer());
-        }
         let target: String = arg(&mut args, "device")?;
         let robot = self.ready_elbot(&target).ok_or_else(needs_engineer)?;
         let origin = CommandOrigin::Api;
@@ -427,7 +378,7 @@ impl Door {
         if !args.is_empty()
             || actual != previous
             || actual == i8::from(on)
-            || !self.pendant_io_allowed(device)
+            || self.may(device, name).is_err()
         {
             return Err(needs_engineer());
         }
@@ -441,9 +392,8 @@ impl Door {
         mut args: Map<String, Value>,
     ) -> Result<Value> {
         let mut current = self.pendant_hold.lock().await;
-        if !self.pendant_allowed(device) {
-            return Err(needs_engineer());
-        }
+        // Again, after the wait for the lock.
+        self.may(device, name)?;
         match name {
             "pendant_step" => {
                 let req: JogHoldRequest = arg(&mut args, "request")?;
@@ -501,7 +451,7 @@ impl Door {
                 *current = Some((device.id.clone(), lease.id));
                 reply(Ok(lease))
             }
-            "jog_pulse" | "jog_stop" => {
+            "jog_pulse" => {
                 let lease: u64 = arg(&mut args, "lease")?;
                 if !current
                     .as_ref()
@@ -509,12 +459,7 @@ impl Door {
                 {
                     return Err(needs_engineer());
                 }
-                if name == "jog_stop" {
-                    *current = None;
-                    reply(self.engine.jog_stop(lease).await)
-                } else {
-                    crate::dispatch::pulse(&self.engine, lease, &args)
-                }
+                crate::dispatch::pulse(&self.engine, lease, &args)
             }
             _ => Err(needs_engineer()),
         }

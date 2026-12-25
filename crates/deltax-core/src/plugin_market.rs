@@ -639,7 +639,7 @@ impl Engine {
         id: &str,
         origin: CommandOrigin,
     ) -> Result<PluginInfo> {
-        plugins::only_at_the_computer(&origin)?;
+        Self::ensure_at_the_computer(&origin, "install, run or change plugins")?;
         let (package, tier) = self.market.download(id).await?;
         let sha256 = package.sha256.clone();
         let info = self.plugins.install_package(package, Some(tier), false)?;

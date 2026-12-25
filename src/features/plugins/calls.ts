@@ -53,13 +53,15 @@ export const CORE_CALLS: Record<string, PluginPermission | null> = {
 };
 
 /**
- * Calls only the window's side of the bridge makes, after the user picked a file or a folder
- * in the system's dialog: a page cannot name a path on the computer itself.
+ * Calls only the window's side of the bridge makes, never a page: a file or folder the user
+ * picked in the system's dialog (a page cannot name a path on the computer itself), and the
+ * robot following the phone (the window's drive keeps its rules).
  */
-export const PICKED_CALLS: Record<string, PluginPermission> = {
-  "picked.read": "files.pick",
-  "picked.write": "files.pick",
-  "picked.export": "files.pick",
+export const WINDOW_CALLS: Record<string, PluginPermission[]> = {
+  "picked.read": ["files.pick"],
+  "picked.write": ["files.pick"],
+  "picked.export": ["files.pick", "files"],
+  "phone.follow": ["phone", "devices.control"],
 };
 
 /** The most one call reads or writes (a page's message is at most 16 MB). */
@@ -193,6 +195,8 @@ export interface RightsAccess {
   act(id: string, device: string, action: unknown): Promise<unknown>;
   run(id: string, program: string, device: string | null): Promise<unknown>;
   stopProgram(id: string, program: string): Promise<unknown>;
+  /** The robot follows the phone for plugin `id`; the lease of the follow. */
+  follow(id: string, request: { device: string; feed: number | null }): Promise<unknown>;
   /** Other plugins' namespaces: their taught points are theirs. */
   namespaces(): { id: string; namespace: string }[];
   /** A dry run, as `api.dryRun` takes it. */
@@ -436,11 +440,15 @@ async function rightsCall(manifest: PluginManifest, method: string, p: Record<st
       return { allowed: played(project, "controlAllowed")(id), cell: await played(project, "cell")() };
     case "control.act":
     case "control.run":
+    case "phone.follow":
     case "control.stopProgram": {
       if (method !== "control.stopProgram" && !played(project, "controlAllowed")(id)) {
         refuse("controlDisabled", `plugin ${id} may not control the cell now: the person at the computer turns on its switch in the Plugins panel`);
       }
       if (method === "control.act") return played(project, "act")(id, String(p.device ?? "").trim(), p.action);
+      if (method === "phone.follow") {
+        return played(project, "follow")(id, { device: String(p.device ?? "").trim(), feed: typeof p.feed === "number" ? p.feed : null });
+      }
       if (method === "control.run") return played(project, "run")(id, String(p.program ?? "").trim(), typeof p.device === "string" ? p.device : null);
       return played(project, "stopProgram")(id, String(p.program ?? "").trim());
     }
@@ -462,14 +470,13 @@ async function rightsCall(manifest: PluginManifest, method: string, p: Record<st
  * Throws an `ApiError` when it is refused.
  */
 export async function pluginCoreCall(manifest: PluginManifest, method: string, params: unknown, project: ProjectAccess): Promise<unknown> {
-  const picked = PICKED_CALLS[method];
-  if (!(method in CORE_CALLS) && !picked) refuse("unsupported", `${JSON.stringify(method)} is not a plugin call`);
-  const needs = picked ?? CORE_CALLS[method];
-  if (needs && !manifest.permissions.includes(needs)) {
-    refuse("permissionDenied", `plugin ${manifest.id} was not given "${needs}", which ${method} needs`);
-  }
-  if (method === "picked.export" && !manifest.permissions.includes("files")) {
-    refuse("permissionDenied", `plugin ${manifest.id} was not given "files", which ${method} needs`);
+  const ofWindow = WINDOW_CALLS[method];
+  if (!(method in CORE_CALLS) && !ofWindow) refuse("unsupported", `${JSON.stringify(method)} is not a plugin call`);
+  const needed = ofWindow ?? [CORE_CALLS[method]];
+  for (const needs of needed) {
+    if (needs && !manifest.permissions.includes(needs)) {
+      refuse("permissionDenied", `plugin ${manifest.id} was not given "${needs}", which ${method} needs`);
+    }
   }
   const p = (params ?? {}) as Record<string, unknown>;
   const stored = `${project.key()}|${manifest.id}`;

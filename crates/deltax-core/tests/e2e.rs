@@ -161,7 +161,10 @@ async fn detects_connects_homes_and_moves_a_delta_x_3() {
     let (_sim, link) = serve("delta-x-3").await;
 
     // What the start screen does: ask the port what it is.
-    let probe = engine.probe(link.clone()).await.expect("probe answers");
+    let probe = engine
+        .probe(link.clone(), CommandOrigin::Manual)
+        .await
+        .expect("probe answers");
     assert_eq!(probe.kind, DeviceKind::Robot);
     assert_eq!(probe.profile.as_deref(), Some("delta-x-3"));
 
@@ -1421,7 +1424,9 @@ async fn everything_the_user_made_survives_a_restart() {
             )
             .expect("device");
         let layout = serde_json::json!({ "panels": ["control", "program"], "v": 1 });
-        engine.set_layout(layout.clone()).expect("layout");
+        engine
+            .set_layout(layout.clone(), CommandOrigin::Manual)
+            .expect("layout");
         let mut settings = engine.get_settings();
         settings.language = Language::Vi;
         engine

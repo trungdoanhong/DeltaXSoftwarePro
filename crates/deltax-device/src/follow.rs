@@ -231,6 +231,8 @@ impl Planner {
 pub(crate) struct Follow {
     pub(crate) id: u64,
     pub(crate) device: String,
+    /// Who started it: its caller is asked again at every target.
+    pub(crate) origin: CommandOrigin,
     last_pulse: Mutex<Instant>,
     target: Mutex<V3>,
     /// The tool's direction asked for; `None` on a robot that does not turn its tool.
@@ -365,6 +367,7 @@ impl Shared {
             let follow = Arc::new(Follow {
                 id: table.next_id,
                 device: request.device.clone(),
+                origin: origin.clone(),
                 last_pulse: Mutex::new(Instant::now()),
                 target: Mutex::new(at),
                 turn: Mutex::new(turn_at.map(rot_of)),
@@ -445,6 +448,15 @@ impl Shared {
             accel: FOLLOW_ACCEL,
             min_step,
         }
+    }
+
+    /// Who started a follow that is still known.
+    pub(crate) fn follow_origin(&self, lease: u64) -> Option<CommandOrigin> {
+        self.jogs
+            .lock()
+            .follows
+            .get(&lease)
+            .map(|follow| follow.origin.clone())
     }
 
     /// A new target, also the heartbeat. `notFound` when the follow has ended.

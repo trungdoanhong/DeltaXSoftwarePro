@@ -1543,7 +1543,8 @@ computer*, with the full command, folder and variables. It runs only after you p
 on this computer and start**. Allow it only if you trust where the project came from. The
 permission is kept on this computer, not in the project; the same project in another folder,
 on another computer, or with a changed command asks again. AI control cannot allow or start
-a detector.
+a detector, and a paired browser cannot allow one: do it at the computer that runs the app,
+or with `deltax-pro remote detectors` when it runs without a window.
 
 On macOS an app started from the Dock does not see the `PATH` of your terminal. The app also
 looks for the command in the usual places of Python (Homebrew, `~/.local/bin`, Miniconda,
@@ -2135,6 +2136,23 @@ browser: nothing is installed on it. Remote access is off until you turn it on.
 to unpair it. An unpaired browser is refused at once, also while its page is open. Up to 20
 browsers can be paired.
 
+**Extra rights** of a paired device: the key button next to its name. An operator's browser
+needs none. They are for an Elbot pendant, which can then work without the engineer password:
+
+| Right | What the device may then do |
+|---|---|
+| **Jog** | Jog the Elbot. The other rights need this one. |
+| **Outputs** | Switch the digital outputs and read M12. |
+| **Motors on and release** | Hold and release the motors. |
+| **Save points P1 to P16** | Save the point the arm stands at. |
+| **Connect and disconnect the Elbot** | Connect and disconnect it. |
+| **Dry run, run and finish programs** | Use the programs of the open project. They can move other devices too. |
+
+Only one device at a time can have extra rights, and they go when it is unpaired. The pendant
+shows a new right after it connects again. Whoever holds the pendant can then move the arm
+without a password: give rights only to one that stays at the cell. A pendant that got its
+rights from files in an earlier version keeps them; the files are read once and then deleted.
+
 What a browser may do:
 
 | | Can | Cannot |
@@ -2147,6 +2165,7 @@ Only at the computer that runs the app:
 
 - turning remote access on and off and changing its port;
 - the switches of AI control and of the PLC connection;
+- allowing the command that starts a detector, and installing or allowing plugins;
 - file dialogs for opening and saving projects, importing and exporting programs, and
   saving the production CSV;
 - updates;
@@ -2190,6 +2209,7 @@ Press Ctrl+C to stop.
 | `deltax-pro serve` | Runs the app without a window. `--port 9000` listens on another port; `--project <folder or .dxproject file>` opens that project first; `--data-dir <folder>` keeps settings and projects in that folder. |
 | `deltax-pro remote pair` | Shows a new pairing code. The running app takes it at once. |
 | `deltax-pro remote password` | Sets, changes or removes the engineer password. Type it at the prompt; it is shown as you type. |
+| `deltax-pro remote detectors` | Shows the commands of external detectors that wait for permission, and asks for each one whether this computer may run it. The running app starts an allowed one within a few seconds. |
 | `deltax-pro --help` | Lists the commands. |
 
 - It opens the last project, or the one given with `--project`, and connects the devices

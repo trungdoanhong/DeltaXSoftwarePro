@@ -200,6 +200,28 @@ fn the_approval_belongs_to_this_computer_this_project_folder_and_this_exact_comm
     assert_eq!(asked.pid, None);
 }
 
+/// `deltax-pro remote detectors` allows a command for an app that is already running.
+#[test]
+fn a_command_allowed_from_a_terminal_starts_without_a_restart() {
+    use deltax_vision::launch;
+    let data = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let approvals = data.path().join("detector-approvals.json");
+    let vision = service(data.path(), dir.path());
+    vision.save_job(job_with(start("exec sleep 30"))).unwrap();
+    assert_eq!(run(&vision).state, DetectorRunState::NeedsApproval);
+    let waiting = launch::waiting(&approvals);
+    assert_eq!(waiting.len(), 1);
+    assert!(waiting[0].command_line.contains("exec sleep 30"));
+
+    launch::allow_waiting(&approvals, &waiting[0]).unwrap();
+    assert!(launch::waiting(&approvals).is_empty());
+    let running = wait_for(&vision, "the allowed detector", |r| r.pid.is_some());
+    assert_eq!(running.state, DetectorRunState::Running);
+    assert!(!data.path().join("detector-requests.json").exists());
+    vision.stop_detectors();
+}
+
 #[test]
 fn a_detector_that_ends_starts_again_three_times_then_waits_for_the_operator() {
     let data = tempfile::tempdir().unwrap();

@@ -8,7 +8,14 @@ use deltax_vision::{
 use std::path::Path;
 
 impl Engine {
-    pub fn export_home_board(&self, device: &str, request: HomePrint, dest: &str) -> Result<()> {
+    pub fn export_home_board(
+        &self,
+        device: &str,
+        request: HomePrint,
+        dest: &str,
+        origin: deltax_contract::CommandOrigin,
+    ) -> Result<()> {
+        Self::ensure_at_the_computer(&origin, "write a file on it")?;
         self.check_home_simulator(device)?;
         let path = Path::new(dest);
         let extension = match request.format {

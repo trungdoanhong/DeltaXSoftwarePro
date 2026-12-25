@@ -125,7 +125,7 @@ async fn a_plugin_gets_only_what_it_was_given() {
             )
             .await
             .unwrap_err();
-        assert!(e.is(ErrorCode::PermissionDenied), "{origin:?}: {e}");
+        assert!(e.is(ErrorCode::ConfirmRequired), "{origin:?}: {e}");
         assert!(bench
             .engine
             .plugin_set_enabled("com.tests.reader", false, origin)

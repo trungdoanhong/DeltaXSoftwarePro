@@ -25,8 +25,8 @@ are in Vietnamese. The [user guide](docs/user-guide.md) covers operation.
    `git rev-parse HEAD`. Use a short branch such as `feat/vision-board-label`,
    `fix/elbot-preview` or `codex/vision-review` for Codex. Keep unrelated changes out.
 3. For a shared command, agree on arguments, return data, errors and access
-   before editing. Update both ends, mocks, tests and the remote access decision
-   together. Use the [decision log](docs/engineering/decisions.md) for a change
+   before editing. Update both ends, mocks, tests and its row in the
+   [table of rights](crates/deltax-core/src/policy.rs) together. Use the [decision log](docs/engineering/decisions.md) for a change
    that alters an invariant. Preserve old project files and plugin compatibility.
 4. Use English for code, comments and technical docs. Localize UI text in both
    dictionaries with identical key order. Use the existing design tokens.

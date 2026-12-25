@@ -15,7 +15,8 @@
 
 use crate::events::{self, EventHub};
 use crate::updater::{self, UpdateCheck};
-use deltax_core::{AccessDoor, AccessStatus, ErrorCode, RemoteStatus, Role};
+use deltax_core::policy::{self, Caller};
+use deltax_core::{AccessDoor, AccessStatus, DeviceGrant, ErrorCode, RemoteStatus, Role};
 use deltax_core::{
     ActionOutcome, AppInfo, CellState, CommandId, CommandOrigin, CommandRecord, CoreEvent,
     DetectedDevice, DeviceAction, DeviceConfig, DeviceId, DeviceInfo, DeviceReconnect, Engine,
@@ -41,7 +42,7 @@ use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::ipc::{Channel, Invoke};
-use tauri::{AppHandle, Runtime, State, Webview};
+use tauri::{AppHandle, Manager, Runtime, State, Webview};
 
 type Eng<'a> = State<'a, Arc<Engine>>;
 type Cmd<T> = Result<T, Error>;
@@ -244,22 +245,19 @@ impl LocalRole {
             .map_err(|_| Error::internal("Home review unavailable"))
     }
 
-    fn require_engineer(&self) -> Cmd<()> {
+    fn role(&self) -> Role {
         if self.operator.load(Ordering::SeqCst) {
-            return Err(Error::new(ErrorCode::PermissionDenied, "Engineer required"));
+            Role::Operator
+        } else {
+            Role::Engineer
         }
-        Ok(())
     }
 }
 
 fn local_access(engine: &Engine, role: &LocalRole) -> AccessStatus {
     AccessStatus {
         door: AccessDoor::Local,
-        role: if role.operator.load(Ordering::SeqCst) {
-            Role::Operator
-        } else {
-            Role::Engineer
-        },
+        role: role.role(),
         has_password: engine.access_has_password(),
         device: None,
     }
@@ -359,6 +357,16 @@ pub async fn remote_remove_device(remote: State<'_, Remote>, id: String) -> Cmd<
     remote.0.remove_device(&id).await
 }
 
+/// Give a paired device exactly these extra rights (an Elbot pendant's).
+#[tauri::command]
+pub async fn remote_set_grants(
+    remote: State<'_, Remote>,
+    id: String,
+    grants: Vec<DeviceGrant>,
+) -> Cmd<RemoteStatus> {
+    remote.controller().set_grants(&id, grants).await
+}
+
 // ───────────────────────────── ports & discovery ─────────────────────────────
 
 #[tauri::command]
@@ -373,12 +381,12 @@ pub async fn list_profiles(engine: Eng<'_>) -> Cmd<Vec<ProfileInfo>> {
 
 #[tauri::command]
 pub async fn probe(engine: Eng<'_>, link: LinkConfig) -> Cmd<ProbeResult> {
-    engine.probe(link).await
+    engine.probe(link, MANUAL).await
 }
 
 #[tauri::command]
 pub async fn scan_devices(engine: Eng<'_>) -> Cmd<Vec<DetectedDevice>> {
-    engine.scan_devices().await
+    engine.scan_devices(MANUAL).await
 }
 
 // ───────────────────────────── devices ─────────────────────────────
@@ -437,7 +445,6 @@ pub async fn review_elbot_home(
 ) -> Cmd<String> {
     let mut pending = role.pending_home()?;
     pending.take();
-    role.require_engineer()?;
     let review = engine.review_elbot_home(&device, MANUAL)?;
     let mut bytes = [0; 16];
     getrandom::fill(&mut bytes).map_err(|_| Error::internal("Cannot create Home confirmation"))?;
@@ -460,7 +467,6 @@ pub async fn save_elbot_home(
 ) -> Cmd<CommandRecord> {
     // Even a mismatched or declined confirmation consumes the local review.
     let pending = role.pending_home()?.take();
-    role.require_engineer()?;
     let pending = pending
         .filter(|p| confirmed && p.device == device && p.nonce == nonce)
         .ok_or_else(|| Error::new(ErrorCode::ConfirmRequired, "Review the Elbot pose again"))?;
@@ -534,7 +540,7 @@ pub async fn follow_stop(engine: Eng<'_>, lease: u64) -> Cmd<()> {
 #[tauri::command]
 pub async fn phone_link_open(engine: Eng<'_>, remote: State<'_, Remote>) -> Cmd<PhoneLink> {
     let doors = remote.0.status().await.urls;
-    engine.phone_link_open(&doors)
+    engine.phone_link_open(&doors, MANUAL)
 }
 
 #[tauri::command]
@@ -576,14 +582,14 @@ pub async fn export_home_board(
     dest: String,
 ) -> Cmd<()> {
     blocking(&engine, move |e| {
-        e.export_home_board(&device, request, &dest)
+        e.export_home_board(&device, request, &dest, MANUAL)
     })
     .await
 }
 
 #[tauri::command]
 pub async fn phone_camera_teach(engine: Eng<'_>, request: PhoneCameraTeach) -> Cmd<PhoneCamera> {
-    blocking(&engine, move |e| e.phone_camera_teach(&request)).await
+    blocking(&engine, move |e| e.phone_camera_teach(&request, MANUAL)).await
 }
 
 #[tauri::command]
@@ -593,7 +599,7 @@ pub async fn phone_cameras(engine: Eng<'_>) -> Cmd<Vec<PhoneCamera>> {
 
 #[tauri::command]
 pub async fn phone_camera_forget(engine: Eng<'_>, phone: String) -> Cmd<Vec<PhoneCamera>> {
-    blocking(&engine, move |e| e.phone_camera_forget(&phone)).await
+    blocking(&engine, move |e| e.phone_camera_forget(&phone, MANUAL)).await
 }
 
 #[tauri::command]
@@ -620,8 +626,7 @@ pub async fn log_query(engine: Eng<'_>, query: LogQuery) -> Cmd<LogPage> {
 
 #[tauri::command]
 pub async fn log_clear(engine: Eng<'_>, device: Option<DeviceId>) -> Cmd<()> {
-    engine.log_clear(device);
-    Ok(())
+    engine.log_clear(device, MANUAL)
 }
 
 // ───────────────────────────── cell ─────────────────────────────
@@ -874,6 +879,7 @@ pub async fn export_production(
             from.max(0.0) as u64,
             to.max(0.0) as u64,
             utc_offset_min,
+            MANUAL,
         )
     })
     .await
@@ -992,13 +998,13 @@ pub async fn open_project(engine: Eng<'_>, path: String) -> Cmd<ProjectInfo> {
 
 #[tauri::command]
 pub async fn export_project(engine: Eng<'_>, dest: String) -> Cmd<()> {
-    blocking(&engine, move |e| e.export_project(&dest)).await
+    blocking(&engine, move |e| e.export_project(&dest, MANUAL)).await
 }
 
 #[tauri::command]
 pub async fn connect_project_devices(engine: Eng<'_>) -> Cmd<Vec<DeviceReconnect>> {
     offload(&engine, move |e| async move {
-        Ok(e.connect_project_devices().await)
+        e.connect_project_devices(MANUAL).await
     })
     .await
 }
@@ -1015,7 +1021,7 @@ pub async fn get_layout(engine: Eng<'_>) -> Cmd<Option<serde_json::Value>> {
 
 #[tauri::command]
 pub async fn set_layout(engine: Eng<'_>, layout: serde_json::Value) -> Cmd<()> {
-    blocking(&engine, move |e| e.set_layout(layout)).await
+    blocking(&engine, move |e| e.set_layout(layout, MANUAL)).await
 }
 
 // ───────────────────────────── vision ─────────────────────────────
@@ -1035,21 +1041,21 @@ pub fn vision_detectors(engine: Eng<'_>) -> ExternalState {
 /// in the app: AI control has no such tool.
 #[tauri::command]
 pub async fn vision_allow_detector(engine: Eng<'_>, job: String) -> Cmd<ExternalState> {
-    blocking(&engine, move |e| e.vision_allow_detector(&job)).await
+    blocking(&engine, move |e| e.vision_allow_detector(&job, MANUAL)).await
 }
 
 /// A detector to start from, written into the project folder and started. Only here, in the
 /// app: AI control has no such tool.
 #[tauri::command]
 pub async fn vision_create_detector(engine: Eng<'_>, job: String) -> Cmd<VisionJob> {
-    blocking(&engine, move |e| e.vision_create_detector(&job)).await
+    blocking(&engine, move |e| e.vision_create_detector(&job, MANUAL)).await
 }
 
 /// The picture a job's detector would get now, saved in the project to try a detector on.
 /// Only here, in the app.
 #[tauri::command]
 pub async fn vision_save_detector_sample(engine: Eng<'_>, job: String) -> Cmd<String> {
-    engine.vision_save_detector_sample(&job).await
+    engine.vision_save_detector_sample(&job, MANUAL).await
 }
 
 #[tauri::command]
@@ -1359,11 +1365,30 @@ macro_rules! registered {
         #[cfg(test)]
         pub const NAMES: &[&str] = &[$(stringify!($name)),*];
 
-        /// The invoke handler for [`tauri::Builder::invoke_handler`].
-        pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {
+        fn registered<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {
             tauri::generate_handler![$($name),*]
         }
     };
+}
+
+/// The invoke handler for [`tauri::Builder::invoke_handler`]: asks the one table of rights
+/// (`deltax_core::policy`), then makes the call.
+pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {
+    let make = registered::<R>();
+    move |invoke| {
+        let role = invoke
+            .message
+            .webview_ref()
+            .try_state::<LocalRole>()
+            .map_or(Role::Engineer, |role| role.role());
+        match policy::may(&Caller::Window(role), invoke.message.command()) {
+            Ok(()) => make(invoke),
+            Err(refused) => {
+                invoke.resolver.reject(refused);
+                true
+            }
+        }
+    }
 }
 
 registered![
@@ -1391,6 +1416,7 @@ registered![
     remote_start_pairing,
     remote_cancel_pairing,
     remote_remove_device,
+    remote_set_grants,
     list_ports,
     list_profiles,
     probe,

@@ -71,10 +71,11 @@ export const access: Dicts = {
     "access.door.warning":
       "The connection is not encrypted. Use remote access only on a network you trust (the cell's own network), never on a public one.",
     "access.door.limits":
-      "A paired browser is an operator: Run, Stop, Home, choose the product, change the allowed values, leave a fault. With the engineer password it is an engineer for 8 hours. Never through a browser: file dialogs, updates, the AI-control and line-control switches, this door's own switch.",
+      "A paired browser is an operator: Run, Stop, Home, choose the product, change the allowed values, leave a fault. With the engineer password it is an engineer for 8 hours. Never through a browser: file dialogs, updates, the AI-control and line-control switches, this door's own switch. A device with extra rights can also do what they name.",
     "access.door.confirm.title": "Turn on remote access?",
     "access.door.confirm.body":
       "Every browser that was paired with this app can then run and stop the cell from anywhere on this network. Someone must be able to see the cell before they press Run.",
+    "access.door.confirm.plugin": "{name} asks for this so that a phone can reach the app.",
     "access.door.confirm.yes": "Turn it on",
 
     // ── pairing ──
@@ -92,6 +93,22 @@ export const access: Dicts = {
     "access.devices.remove.title": "Unpair this browser?",
     "access.devices.remove.body": "{name} cannot reach the app any more until it is paired again with a new code.",
     "access.devices.remove.yes": "Unpair",
+    "access.rights": "Extra rights: {list}",
+    "access.rights.none": "Extra rights: none",
+    "access.rights.change": "Rights of {name}",
+    "access.rights.body":
+      "An operator's browser needs none of these. They let an Elbot pendant do more without the engineer password; it shows a new right after it connects again.",
+    "access.rights.other":
+      "{name} has extra rights now. Only one device at a time may have them: take them from it, or unpair it, first.",
+    "access.rights.jog": "Jog",
+    "access.rights.jog.hint": "The other rights need this one.",
+    "access.rights.outputs": "Outputs",
+    "access.rights.motors": "Motors on and release",
+    "access.rights.teach": "Save points P1 to P16",
+    "access.rights.link": "Connect and disconnect the Elbot",
+    "access.rights.programs": "Dry run, run and finish programs",
+    "access.rights.warning":
+      "Whoever holds this device can then move the robot without a password. Give rights only to a pendant that stays at the cell.",
     "access.when.now": "just now",
     "access.when.minutes": "{n} min ago",
     "access.when.hours": "{n} h ago",
@@ -191,10 +208,11 @@ export const access: Dicts = {
     "access.door.warning":
       "Kết nối không được mã hoá. Chỉ dùng truy cập từ xa trên mạng bạn tin tưởng (mạng riêng của cell), không bao giờ trên mạng công cộng.",
     "access.door.limits":
-      "Trình duyệt đã ghép đôi là người vận hành: Chạy, Dừng, Về gốc, chọn sản phẩm, đổi các giá trị cho phép, thoát lỗi. Có mật khẩu kỹ sư thì nó là kỹ sư trong 8 giờ. Không bao giờ làm được qua trình duyệt: hộp chọn tệp, cập nhật, các công tắc điều khiển bằng AI và dây chuyền, công tắc của chính cửa này.",
+      "Trình duyệt đã ghép đôi là người vận hành: Chạy, Dừng, Về gốc, chọn sản phẩm, đổi các giá trị cho phép, thoát lỗi. Có mật khẩu kỹ sư thì nó là kỹ sư trong 8 giờ. Không bao giờ làm được qua trình duyệt: hộp chọn tệp, cập nhật, các công tắc điều khiển bằng AI và dây chuyền, công tắc của chính cửa này. Thiết bị có quyền thêm còn làm được những việc nêu trong quyền đó.",
     "access.door.confirm.title": "Bật truy cập từ xa?",
     "access.door.confirm.body":
       "Mọi trình duyệt đã ghép đôi với phần mềm này sẽ chạy và dừng được cell từ bất kỳ đâu trên mạng này. Phải có người nhìn thấy cell trước khi bấm Chạy.",
+    "access.door.confirm.plugin": "{name} cần mở cửa này để điện thoại vào được phần mềm.",
     "access.door.confirm.yes": "Bật",
 
     // ── pairing ──
@@ -212,6 +230,22 @@ export const access: Dicts = {
     "access.devices.remove.title": "Huỷ ghép đôi trình duyệt này?",
     "access.devices.remove.body": "{name} sẽ không vào được phần mềm nữa cho đến khi ghép đôi lại bằng mã mới.",
     "access.devices.remove.yes": "Huỷ ghép đôi",
+    "access.rights": "Quyền thêm: {list}",
+    "access.rights.none": "Quyền thêm: không có",
+    "access.rights.change": "Quyền của {name}",
+    "access.rights.body":
+      "Trình duyệt của người vận hành không cần các quyền này. Chúng cho tay điều khiển Elbot làm thêm mà không cần mật khẩu kỹ sư; nó hiện quyền mới sau khi kết nối lại.",
+    "access.rights.other":
+      "{name} đang có quyền thêm. Mỗi lúc chỉ một thiết bị được có: hãy tắt quyền của nó, hoặc huỷ ghép đôi nó trước.",
+    "access.rights.jog": "Jog",
+    "access.rights.jog.hint": "Các quyền khác cần quyền này.",
+    "access.rights.outputs": "Ngõ ra",
+    "access.rights.motors": "Bật và nhả động cơ",
+    "access.rights.teach": "Lưu điểm P1 đến P16",
+    "access.rights.link": "Kết nối và ngắt kết nối Elbot",
+    "access.rights.programs": "Chạy thử, chạy và kết thúc chương trình",
+    "access.rights.warning":
+      "Khi đó ai cầm thiết bị này cũng di chuyển được robot mà không cần mật khẩu. Chỉ cấp quyền cho tay điều khiển luôn ở tại cell.",
     "access.when.now": "vừa xong",
     "access.when.minutes": "{n} phút trước",
     "access.when.hours": "{n} giờ trước",

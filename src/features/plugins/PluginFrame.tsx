@@ -10,7 +10,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { previewCore, type Preview } from "./remotePreview";
 import { sourceReady } from "./replay";
 import { api } from "../../api";
-import type { ApiError, CellState, DeviceId, DryRunReport, PluginFrameSource, PluginInfo, ProgramId } from "../../api/types";
+import type { ApiError, CellState, DeviceId, DryRunReport, JogLease, PluginFrameSource, PluginInfo, ProgramId } from "../../api/types";
 import { PLUGIN_SDK } from "../../api/pluginTypes";
 import { t, useT } from "../../i18n";
 import { useApp } from "../../store/app";
@@ -20,6 +20,7 @@ import type { DryScene } from "../dryview/load";
 import { plannedReport } from "../dryview/model";
 import { dryView, useDryView } from "../dryview/store";
 import { robot3dUi } from "../robot3d/robot3dStore";
+import { DoorConfirm } from "../access/DoorConfirm";
 import { phoneDrive } from "../phone/drive";
 import { phoneCall, watchPhone } from "../phone/forPlugins";
 import { useTouch } from "../touch/touchStore";
@@ -142,6 +143,23 @@ export function PluginFrame({ plugin, preview }: { plugin: PluginInfo; preview?:
     return allowed === true;
   };
 
+  // The remote door opens only after the person at the computer said so.
+  const [askDoor, setAskDoor] = useState(false);
+  const doorAnswer = useRef<((open: boolean) => void) | null>(null);
+  const answerDoor = (open: boolean) => {
+    doorAnswer.current?.(open);
+    doorAnswer.current = null;
+    setAskDoor(false);
+  };
+  const openDoor = () =>
+    new Promise<boolean>((resolve) => {
+      doorAnswer.current?.(false);
+      doorAnswer.current = resolve;
+      setAskDoor(true);
+    });
+  // A page that went away gets no door.
+  useEffect(() => () => answerDoor(false), [owner]);
+
   // The window's side: answer this frame's calls, nobody else's.
   const replaySource = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -217,7 +235,12 @@ export function PluginFrame({ plugin, preview }: { plugin: PluginInfo; preview?:
         (view) => frame.current?.contentWindow?.postMessage({ dx: DX, event: "phone", data: view }, "*"),
         controlAllowed,
       );
-      return phoneCall(method, params, { owner, controlAllowed });
+      return phoneCall(method, params, {
+        owner,
+        controlAllowed,
+        openDoor,
+        follow: async (request) => (await api.pluginCall(id, "phone.follow", request)) as JogLease,
+      });
     },
     showPath: (path) => {
       const info = useApp.getState().devices[path.device];
@@ -284,6 +307,7 @@ export function PluginFrame({ plugin, preview }: { plugin: PluginInfo; preview?:
   const path = device?.robot?.path;
   return <>
     {page}
+    <DoorConfirm open={askDoor} plugin={plugin.manifest.name[language] ?? plugin.manifest.name.en} onDone={(status) => answerDoor(status !== null)} />
     {preview && plot && device && path && (
       <div className="plg-plot scroll">
         <div className="row">

@@ -135,10 +135,11 @@ works in every mode for every caller.
 
 **Control permissions depend on the caller.** The engine checks `CommandOrigin`.
 MCP control requires the local AI switch. Plugin control requires a grant for
-that plugin. A paired browser uses its own role checks at the remote door.
+that plugin. Which command each door lets through is one table,
+`deltax-core/src/policy.rs`.
 Lines a profile marks `operator_only` (stored settings, network setup) are
 refused by the protocol for AI clients and programs alike. Follow the
-[engine checks](crates/deltax-core/src/lib.rs) and [dispatch policy](crates/deltax-remote/src/dispatch.rs)
+[engine checks](crates/deltax-core/src/lib.rs) and the [table of rights](crates/deltax-core/src/policy.rs)
 together when reviewing access changes.
 
 **Updates never restart a working cell.** Installing an update restarts the app, so the
@@ -268,12 +269,17 @@ dry-runs the ones that move a robot on a simulated Delta X 3.
   - `GET /` and the built interface's files; `GET /api/hello`; `POST /api/pair` (a six-digit
     code shown at the app, 5 minutes, 5 tries, then a cookie); `POST /api/call` with
     `{ name, args }`; `GET /api/events` (server-sent events); `POST /api/forget`.
-  - `dispatch.rs` is the whole policy: every command of `src/api/commands.ts` has exactly
-    one **level** — `Read` and `Operate` for a paired browser, `Engineer` after the engineer
-    password (8 hours, in memory), `Local` never through the door (file dialogs, updates,
-    the switches of the doors). A test reads `commands.ts` and fails when a command has no
-    level, so a new command cannot slip through. An operator's `device_action` is `home`
-    only.
+  - `deltax-core/src/policy.rs` is the whole policy, for this door and for the window, the AI
+    tools and plugin pages: every command of `src/api/commands.ts` has exactly one row —
+    `Read` and `Operate` for a paired browser, `Engineer` after the engineer password (8
+    hours, in memory), `Computer` never through the door (file dialogs, updates, the switches
+    of the doors, allowing a detector's command). `deltax-core/tests/policy.rs` reads
+    `commands.ts` and the methods of `Engine`, and fails when one has no row or does not take
+    its caller. An operator's `device_action` is `home` only.
+  - **Extra rights** (`PairedDevice.grants`: `jog`, `outputs`, `motors`, `teach`, `link`,
+    `programs`) let an Elbot pendant do more without the password. They are kept with the
+    pairing in `remote.json`, given by an engineer in Settings → Access, and one device at a
+    time has them. The `elbot-pendant*.id` files of earlier versions are taken over once.
   - Calls reach the same `Engine` methods as the window, with `CommandOrigin::Api`; runs are
     journalled with `Door::Remote`. A paired person may reset a fault; AI still cannot.
   - Remote Home calibration uses a separate engineer review tied to a session
@@ -301,6 +307,9 @@ dry-runs the ones that move a robot on a simulated Delta X 3.
     one drive (`src/features/phone/drive.ts`), which moves a robot through the same follow
     as the workspace view's mouse: only while the phone's button is held, the plugin's
     switch is on, the cell is ready for manual motion and the pose is fresh (300 ms).
+    The core starts it as `CommandOrigin::Plugin` (`phone.follow`), journals it, and asks
+    again at every target, so the switch ends a motion that goes on. The window asks before
+    it opens the door for a plugin (`src/features/access/DoorConfirm.tsx`).
     Each plugin page owns its own requests. STOP (including Esc in the frame), lost focus,
     loss of tracking or control, Auto and page teardown disarm the drive and invalidate
     pending checks. A late reply cannot restart it or stop a new owner's drive.

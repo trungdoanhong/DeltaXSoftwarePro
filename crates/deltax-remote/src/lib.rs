@@ -193,6 +193,15 @@ impl RemoteController {
         self.door.remove_device(id)
     }
 
+    /// Give a paired device exactly these extra rights.
+    pub async fn set_grants(
+        &self,
+        id: &str,
+        grants: Vec<deltax_core::DeviceGrant>,
+    ) -> Result<RemoteStatus> {
+        self.door.set_grants(id, grants)
+    }
+
     pub async fn shutdown(&self) {
         let mut state = self.state.lock().await;
         if let Some(server) = state.take() {

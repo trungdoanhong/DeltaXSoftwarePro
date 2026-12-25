@@ -838,7 +838,7 @@ impl Engine {
     /// Install a plugin file (or a newer or older file of one already installed), granting
     /// what it asks for. Only the person at the computer can.
     pub fn plugin_install(&self, path: &str, origin: CommandOrigin) -> Result<PluginInfo> {
-        only_at_the_computer(&origin)?;
+        Self::ensure_at_the_computer(&origin, "install, run or change plugins")?;
         let info = self.plugins.install(path, self.plugin_developer_mode())?;
         self.plugin_changed(&info.manifest.id);
         Ok(self.plugin_now(info))
@@ -850,7 +850,7 @@ impl Engine {
         enabled: bool,
         origin: CommandOrigin,
     ) -> Result<PluginInfo> {
-        only_at_the_computer(&origin)?;
+        Self::ensure_at_the_computer(&origin, "install, run or change plugins")?;
         let info = self.plugins.set_enabled(id, enabled)?;
         self.plugin_changed(id);
         Ok(self.plugin_now(info))
@@ -858,7 +858,7 @@ impl Engine {
 
     /// Remove a plugin. What it wrote (points, programs, its project files) stays.
     pub fn plugin_uninstall(&self, id: &str, origin: CommandOrigin) -> Result<()> {
-        only_at_the_computer(&origin)?;
+        Self::ensure_at_the_computer(&origin, "install, run or change plugins")?;
         self.plugins.uninstall(id)?;
         self.plugin_changed(id);
         // What its helper program kept (`DELTAX_PLUGIN_DATA`) goes with it.
@@ -889,7 +889,7 @@ impl Engine {
         params_value: Value,
         origin: CommandOrigin,
     ) -> Result<Value> {
-        only_at_the_computer(&origin)?;
+        Self::ensure_at_the_computer(&origin, "install, run or change plugins")?;
         let plugin = self.plugins.get(id)?;
         if !plugin.enabled {
             return Err(Error::new(
@@ -910,13 +910,20 @@ impl Engine {
                 ))
             }
         };
+        let Some((_, permissions)) = crate::policy::PLUGIN_CALLS
+            .iter()
+            .find(|(m, _)| *m == method)
+        else {
+            return Err(Error::unsupported(format!(
+                "{method:?} is not a plugin call"
+            )));
+        };
+        for permission in *permissions {
+            needs(*permission)?;
+        }
         match method {
-            "project.info" => {
-                needs(PluginPermission::ProjectRead)?;
-                Ok(self.plugin_project_view())
-            }
+            "project.info" => Ok(self.plugin_project_view()),
             "points.save" => {
-                needs(PluginPermission::PointsWrite)?;
                 let point: SavePoint = params(method, params_value)?;
                 let namespace = &plugin.manifest.namespace;
                 let ours = point.name.len() > namespace.len()
@@ -935,7 +942,6 @@ impl Engine {
                 Ok(Value::Null)
             }
             "programs.save" => {
-                needs(PluginPermission::ProgramsWrite)?;
                 let save: SaveProgram = params(method, params_value)?;
                 let meta = self.plugin_save_program(id, save)?;
                 Ok(serde_json::to_value(meta)?)
@@ -1079,18 +1085,6 @@ impl Engine {
             }
             _ => Ok(meta),
         }
-    }
-}
-
-/// Plugins are installed and run by the person at the computer: not by AI clients, not
-/// through the remote door, not by programs.
-pub(crate) fn only_at_the_computer(origin: &CommandOrigin) -> Result<()> {
-    match origin {
-        CommandOrigin::Manual => Ok(()),
-        _ => Err(Error::new(
-            ErrorCode::PermissionDenied,
-            "plugins are installed and used only at the computer that runs the app",
-        )),
     }
 }
 

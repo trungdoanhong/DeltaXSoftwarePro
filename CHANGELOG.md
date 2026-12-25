@@ -46,6 +46,23 @@ Tested on simulators only.
 - **Confidence** means one thing: how sure the finder is of a part. A program that compared it
   with 1 for parts found by colour must be changed.
 
+### Access
+
+Tested on simulators only.
+
+- **Settings → Access** shows the extra rights of each paired device: jog, outputs, motors,
+  points, connect, programs. They replace the six `elbot-pendant*.id` files, which are taken
+  over once. The pendant needs no new firmware.
+- The command that starts a detector can be allowed only at the computer that runs the app, or
+  there with `deltax-pro remote detectors` when it runs without a window. A paired browser no
+  longer can.
+- A plugin that links a phone asks before it turns on remote access. A robot moved by phone is
+  written in the journal under the plugin's name, and stops when the plugin's control switch
+  goes off.
+- With **Check new ports automatically** off, connecting the project's devices opens only the
+  ports known to be theirs.
+- AI may stop a program also while AI control is off.
+
 ### Programs
 
 Tested on simulators only.

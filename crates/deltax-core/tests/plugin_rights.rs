@@ -413,6 +413,82 @@ async fn wait_idle(engine: &Engine) {
     }
 }
 
+/// A robot that follows the phone moves in the plugin's name: refused and journalled like its
+/// other moves, and turning the switch off ends a motion that goes on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_phone_moves_the_robot_in_the_plugins_name() {
+    let bench = Bench::new().await;
+    let robot = bench.engine.start_demo(None, manual()).await.unwrap();
+    let device = robot.config.id.clone();
+    let id = "com.tests.hand";
+    bench.install(id, "Hand", &["devices.control", "phone"]);
+    bench.install("com.tests.mover", "Mover", &["devices.control"]);
+    bench
+        .engine
+        .device_action(&device, DeviceAction::Home, manual())
+        .await
+        .unwrap();
+    let follow = json!({ "device": device, "feed": 100.0 });
+
+    let e = bench
+        .call("com.tests.mover", "phone.follow", follow.clone())
+        .await
+        .unwrap_err();
+    assert!(e.is(ErrorCode::PermissionDenied), "{e}");
+    let e = bench
+        .call(id, "phone.follow", follow.clone())
+        .await
+        .unwrap_err();
+    assert!(e.is(ErrorCode::ControlDisabled), "{e}");
+
+    bench.engine.plugin_set_control(id, true, manual()).unwrap();
+    let lease = bench.call(id, "phone.follow", follow).await.unwrap()["id"]
+        .as_u64()
+        .unwrap();
+    let to = |x: f64| FollowTarget {
+        x,
+        y: 0.0,
+        z: -330.0,
+        turn: None,
+    };
+    bench.engine.follow_target(lease, to(5.0)).unwrap();
+    bench
+        .engine
+        .plugin_set_control(id, false, manual())
+        .unwrap();
+    let e = bench.engine.follow_target(lease, to(50.0)).unwrap_err();
+    assert!(e.is(ErrorCode::ControlDisabled), "{e}");
+    // No heartbeat gets through any more, so the core ends it by itself.
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    let e = bench.engine.follow_target(lease, to(50.0)).unwrap_err();
+    assert!(
+        e.is(ErrorCode::NotFound) || e.is(ErrorCode::ControlDisabled),
+        "{e}"
+    );
+    let x = |engine: &Engine| {
+        let robot = engine
+            .list_devices()
+            .into_iter()
+            .find(|d| d.config.id == device)
+            .and_then(|d| d.state.robot)
+            .unwrap();
+        robot.position.unwrap().x
+    };
+    let stopped = x(&bench.engine);
+    assert!(stopped <= 6.0, "it went on to X{stopped}");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(x(&bench.engine), stopped);
+
+    let commands = bench.engine.production_report(0, u64::MAX).plugin_commands;
+    let lines: Vec<_> = commands
+        .iter()
+        .filter(|c| c.what == format!("{device} follows the phone"))
+        .collect();
+    assert_eq!(lines.len(), 2, "{commands:?}");
+    assert_eq!(lines.iter().filter(|c| c.error.is_none()).count(), 1);
+    bench.engine.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_plugin_controls_the_cell_only_while_its_switch_is_on() {
     let bench = Bench::new().await;
@@ -445,7 +521,7 @@ async fn a_plugin_controls_the_cell_only_while_its_switch_is_on() {
             .engine
             .plugin_set_control(id, true, origin)
             .unwrap_err();
-        assert!(e.is(ErrorCode::PermissionDenied), "{e}");
+        assert!(e.is(ErrorCode::ConfirmRequired), "{e}");
     }
     let e = bench
         .engine
@@ -556,7 +632,7 @@ async fn a_helper_program_needs_developer_mode_when_it_comes_from_a_file() {
         .engine
         .plugin_set_developer_mode(true, CommandOrigin::Mcp)
         .unwrap_err();
-    assert!(e.is(ErrorCode::PermissionDenied), "{e}");
+    assert!(e.is(ErrorCode::ConfirmRequired), "{e}");
     bench
         .engine
         .plugin_set_developer_mode(true, manual())

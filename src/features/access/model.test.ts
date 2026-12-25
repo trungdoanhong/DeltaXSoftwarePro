@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { access as dict } from "../../i18n/access";
 import { leaveBy } from "./accessStore";
-import { codeInGroups, passwordProblem, pressPadKey, timeLeft, whenText } from "./model";
+import { DEVICE_GRANTS, codeInGroups, passwordProblem, pressPadKey, timeLeft, whenText } from "./model";
 import { guessDeviceName } from "./PairScreen";
 
 const t = (key: string, vars?: Record<string, string | number>) => `${key}${vars ? `:${vars.n}` : ""}`;
@@ -96,6 +96,7 @@ describe("the access dictionary", () => {
     // Built at run time.
     for (const tail of ["off", "starting", "running"]) used.add(`access.door.status.${tail}`);
     for (const tail of ["short", "long", "different"]) used.add(`access.password.problem.${tail}`);
+    for (const grant of DEVICE_GRANTS) used.add(`access.rights.${grant}`);
     // t() picks a key's ".one" form for a count of one.
     for (const key of [...used]) if (`${key}.one` in dict.en) used.add(`${key}.one`);
     const known = new Set(Object.keys(dict.en));

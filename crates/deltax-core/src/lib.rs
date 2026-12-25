@@ -26,6 +26,7 @@ pub mod phone;
 pub mod plugin_market;
 mod plugin_rights;
 pub mod plugins;
+pub mod policy;
 mod practice_world;
 pub mod production;
 mod project_files;
@@ -284,12 +285,7 @@ impl Engine {
     /// Change the AI-control settings. Only the operator can: an AI or remote client never
     /// changes its own access, whatever "Allow AI control" says.
     pub fn set_mcp_settings(&self, mcp: McpSettings, origin: CommandOrigin) -> Result<Settings> {
-        if !matches!(origin, CommandOrigin::Manual) {
-            return Err(Error::new(
-                ErrorCode::ConfirmRequired,
-                "Only the operator can change AI access, in the app under Settings → AI control.",
-            ));
-        }
+        Self::ensure_at_the_computer(&origin, "change AI access")?;
         self.settings.set_mcp(mcp)
     }
 
@@ -335,12 +331,7 @@ impl Engine {
         remote: RemoteSettings,
         origin: CommandOrigin,
     ) -> Result<Settings> {
-        if !matches!(origin, CommandOrigin::Manual) {
-            return Err(Error::new(
-                ErrorCode::ConfirmRequired,
-                "Only someone at the app can open or close the remote door, under Settings → Access.",
-            ));
-        }
+        Self::ensure_at_the_computer(&origin, "open or close the remote door")?;
         self.settings.set_remote(remote)
     }
 
@@ -408,10 +399,7 @@ impl Engine {
     /// "Allow AI control" does not apply to it.
     pub fn ensure_control_allowed(&self, origin: &CommandOrigin) -> Result<()> {
         match origin {
-            CommandOrigin::Mcp if !self.control_allowed() => Err(Error::new(
-                ErrorCode::ControlDisabled,
-                "AI control is off. The operator can turn on \"Allow AI control\" in Settings.",
-            )),
+            CommandOrigin::Mcp if !self.control_allowed() => Err(policy::control_disabled()),
             CommandOrigin::Plugin { plugin } if !self.plugin_may_control(plugin) => {
                 Err(Error::new(
                     ErrorCode::ControlDisabled,
@@ -433,12 +421,7 @@ impl Engine {
     /// Allow AI control until this engine ends, without saving it. Only the operator can (the
     /// person who started a headless run with `--allow-control`).
     pub fn allow_control_for_this_run(&self, origin: CommandOrigin) -> Result<()> {
-        if !matches!(origin, CommandOrigin::Manual) {
-            return Err(Error::new(
-                ErrorCode::ConfirmRequired,
-                "Only the operator can change AI access.",
-            ));
-        }
+        Self::ensure_at_the_computer(&origin, "change AI access")?;
         self.control_this_run.store(true, Ordering::Relaxed);
         Ok(())
     }
@@ -461,13 +444,15 @@ impl Engine {
     }
 
     /// Ask whatever is on `link` what it is. Sends only handshake and identity queries.
-    pub async fn probe(&self, link: LinkConfig) -> Result<ProbeResult> {
+    pub async fn probe(&self, link: LinkConfig, origin: CommandOrigin) -> Result<ProbeResult> {
+        self.ensure_control_allowed(&origin)?;
         self.devices.probe(&link).await
     }
 
     /// The start screen's list: every serial port with what was found on it. Ports are
     /// probed in parallel; ports already connected are reported from their live identity.
-    pub async fn scan_devices(&self) -> Result<Vec<DetectedDevice>> {
+    pub async fn scan_devices(&self, origin: CommandOrigin) -> Result<Vec<DetectedDevice>> {
+        self.ensure_control_allowed(&origin)?;
         let ports = self.links.list_ports()?;
         let known = self.devices.devices();
         let auto_probe = self.settings.get().safety.auto_probe_ports;
@@ -656,7 +641,13 @@ impl Engine {
     /// starts and when a project opens. A serial device is looked for where it was, then on
     /// the port that answers like it (see `reconnect`); a device found on another port keeps
     /// that port. Returns what happened with each, in project order.
-    pub async fn connect_project_devices(&self) -> Vec<DeviceReconnect> {
+    pub async fn connect_project_devices(
+        &self,
+        origin: CommandOrigin,
+    ) -> Result<Vec<DeviceReconnect>> {
+        self.ensure_control_allowed(&origin)?;
+        // "Check new ports automatically" is off: a port nobody knows is not opened.
+        let known_only = !self.settings.get().safety.auto_probe_ports;
         let all = self.devices.devices();
         let live = |d: &DeviceInfo| {
             !matches!(
@@ -692,7 +683,7 @@ impl Engine {
                 if taken.contains(&port.name.as_str()) {
                     continue;
                 }
-                if reconnect::worth_probing(&serial, &port) {
+                if reconnect::worth_probing(&serial, &port, known_only) {
                     let devices = self.devices.clone();
                     let link = LinkConfig::Serial {
                         port: port.name.clone(),
@@ -735,8 +726,13 @@ impl Engine {
                     line.error = Some(Error::new(
                         ErrorCode::NotFound,
                         format!(
-                            "{} was not found: not plugged in, switched off, or open in another app.",
-                            device.config.name
+                            "{} was not found: not plugged in, switched off, or open in another app.{}",
+                            device.config.name,
+                            if known_only {
+                                " Other ports were not asked, because \"Check new ports automatically\" is off: connect it once by hand."
+                            } else {
+                                ""
+                            }
                         ),
                     ));
                 }
@@ -785,7 +781,7 @@ impl Engine {
             }
             report.push(line);
         }
-        report
+        Ok(report)
     }
 
     async fn connect_found(&self, id: &str) -> Result<()> {
@@ -853,33 +849,30 @@ impl Engine {
         fault: &str,
         origin: CommandOrigin,
     ) -> Result<ElbotReview> {
-        if origin != CommandOrigin::Api {
-            return Err(Error::new(
-                ErrorCode::PermissionDenied,
-                "Remote engineer required",
-            ));
-        }
+        Self::ensure_remote(&origin)?;
         self.devices
             .review_elbot(device, ElbotOperation::ResetDrive, Some(fault), origin)
     }
 
-    pub fn review_elbot_release(&self, device: &str) -> Result<ElbotReview> {
-        self.devices.review_elbot(
-            device,
-            ElbotOperation::ReleaseMotors,
-            None,
-            CommandOrigin::Api,
-        )
+    pub fn review_elbot_release(&self, device: &str, origin: CommandOrigin) -> Result<ElbotReview> {
+        Self::ensure_remote(&origin)?;
+        self.devices
+            .review_elbot(device, ElbotOperation::ReleaseMotors, None, origin)
     }
 
-    pub async fn release_elbot(&self, review: ElbotReview) -> Result<CommandRecord> {
+    pub async fn release_elbot(
+        &self,
+        review: ElbotReview,
+        origin: CommandOrigin,
+    ) -> Result<CommandRecord> {
+        Self::ensure_remote(&origin)?;
         if review.operation() != ElbotOperation::ReleaseMotors {
             return Err(Error::new(
                 ErrorCode::ConfirmRequired,
                 "Confirm motor release",
             ));
         }
-        self.devices.confirm_elbot(review, CommandOrigin::Api).await
+        self.devices.confirm_elbot(review, origin).await
     }
 
     pub fn review_elbot_output_mode(
@@ -888,12 +881,7 @@ impl Engine {
         mode: ElbotOutputMode,
         origin: CommandOrigin,
     ) -> Result<ElbotReview> {
-        if origin != CommandOrigin::Api {
-            return Err(Error::new(
-                ErrorCode::PermissionDenied,
-                "Remote engineer required",
-            ));
-        }
+        Self::ensure_remote(&origin)?;
         self.devices
             .review_elbot(device, ElbotOperation::SetOutputMode(mode), None, origin)
     }
@@ -1032,7 +1020,12 @@ impl Engine {
         self.devices.follow_start(request, origin).await
     }
 
+    /// Where to go now. Whoever started the follow is asked again: a plugin whose control
+    /// switch went off moves the robot no further (it stops at the missing heartbeat).
     pub fn follow_target(&self, lease: u64, target: FollowTarget) -> Result<()> {
+        if let Some(origin) = self.devices.follow_origin(lease) {
+            self.ensure_control_allowed(&origin)?;
+        }
         self.devices.follow_target(lease, target)
     }
 
@@ -1055,8 +1048,10 @@ impl Engine {
         self.devices.log_query(&query)
     }
 
-    pub fn log_clear(&self, device: Option<String>) {
+    pub fn log_clear(&self, device: Option<String>, origin: CommandOrigin) -> Result<()> {
+        Self::ensure_in_app(&origin, "clear the log")?;
         self.devices.log_clear(device.as_deref());
+        Ok(())
     }
 
     // ───────────────────────────── cell ─────────────────────────────
@@ -1505,13 +1500,38 @@ impl Engine {
     // door checks the role): AI clients get `confirmRequired`, whatever "Allow AI control"
     // says.
 
-    fn ensure_in_app(origin: &CommandOrigin, what: &str) -> Result<()> {
+    pub(crate) fn ensure_in_app(origin: &CommandOrigin, what: &str) -> Result<()> {
         if matches!(origin, CommandOrigin::Manual | CommandOrigin::Api) {
             Ok(())
         } else {
             Err(Error::new(
                 ErrorCode::ConfirmRequired,
                 format!("Only someone at the app can {what}."),
+            ))
+        }
+    }
+
+    /// The reviewed Elbot operations that only the remote door offers.
+    fn ensure_remote(origin: &CommandOrigin) -> Result<()> {
+        if matches!(origin, CommandOrigin::Api) {
+            Ok(())
+        } else {
+            Err(Error::new(
+                ErrorCode::PermissionDenied,
+                "Remote engineer required",
+            ))
+        }
+    }
+
+    /// What only the person at the computer that runs the app may do: not a paired browser,
+    /// not an AI client, not a program or a plugin.
+    pub(crate) fn ensure_at_the_computer(origin: &CommandOrigin, what: &str) -> Result<()> {
+        if matches!(origin, CommandOrigin::Manual) {
+            Ok(())
+        } else {
+            Err(Error::new(
+                ErrorCode::ConfirmRequired,
+                format!("Only someone at the computer that runs the app can {what}."),
             ))
         }
     }
@@ -1557,12 +1577,7 @@ impl Engine {
         line: LineSettings,
         origin: CommandOrigin,
     ) -> Result<Settings> {
-        if !matches!(origin, CommandOrigin::Manual) {
-            return Err(Error::new(
-                ErrorCode::ConfirmRequired,
-                "Only the operator can open or close the PLC door, in the app under Settings → Line control.",
-            ));
-        }
+        Self::ensure_at_the_computer(&origin, "open or close the PLC door")?;
         let saved = self.settings.set_line(line)?;
         self.line.apply(&saved.line, &self.bus).await;
         Ok(saved)
@@ -1908,7 +1923,9 @@ impl Engine {
         from: u64,
         to: u64,
         utc_offset_min: i32,
+        origin: CommandOrigin,
     ) -> Result<()> {
+        Self::ensure_at_the_computer(&origin, "write a file on it")?;
         let mut dest = PathBuf::from(dest);
         if dest.extension().is_none() {
             dest.set_extension("csv");
@@ -2219,7 +2236,8 @@ impl Engine {
 
     /// Save the open project as one file (`.dxproject`) at `dest`, to open on another
     /// computer.
-    pub fn export_project(&self, dest: &str) -> Result<()> {
+    pub fn export_project(&self, dest: &str, origin: CommandOrigin) -> Result<()> {
+        Self::ensure_at_the_computer(&origin, "write a file on it")?;
         self.project.flush()?;
         let mut dest = PathBuf::from(dest);
         if dest.extension().is_none() {
@@ -2238,7 +2256,8 @@ impl Engine {
         self.project.layout()
     }
 
-    pub fn set_layout(&self, layout: serde_json::Value) -> Result<()> {
+    pub fn set_layout(&self, layout: serde_json::Value, origin: CommandOrigin) -> Result<()> {
+        Self::ensure_in_app(&origin, "arrange the panels")?;
         self.project.set_layout(layout)
     }
 

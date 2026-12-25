@@ -22,6 +22,7 @@ use crate::render::{
     worker_json, worker_line, Keep, HARD_LIMIT_BYTES, MAX_OUTPUT_BYTES,
 };
 use deltax_core::dry_run::{DryRunObstacle, DryRunReport, DryRunRequest, DryRunVerdict};
+use deltax_core::policy::{self, Ai, Caller};
 use deltax_core::{
     now_ms, ActionOutcome, CommandOrigin, CommandRecord, ConnectionState, CoreEvent, DeviceAction,
     DeviceInfo, DeviceKind, Engine, Error, ErrorCode, HomeState, LinkConfig, LogQuery, McpActivity,
@@ -53,7 +54,7 @@ Delta X Software Pro controls Delta X robots, conveyors, encoders and sliders an
 
 Workflow
 1. Call get_status first: devices with their connection and state, the cell mode, running programs, and whether AI control is on.
-2. Read-only tools always work. Tools that change a device, a program, a variable or the project (and every tool that makes the app talk to a device) need \"Allow AI control\", which only the operator can turn on, in the app under Settings → AI control; without it they fail with controlDisabled. stop_all and stop_device always work.
+2. Read-only tools always work. Tools that change a device, a program, a variable or the project (and every tool that makes the app talk to a device) need \"Allow AI control\", which only the operator can turn on, in the app under Settings → AI control; without it they fail with controlDisabled. stop_all, stop_device and stop_program always work.
 3. Connect: list_ports, then quick_connect (or connect_device for a device the project already has). start_demo adds and connects a simulated device.
 4. A robot must be homed before it moves (notHomed): call home. Then jog / move_to (millimetres, mm/s), or send_command for one raw firmware line. Each call waits for the device and returns its replies. read_log pages through everything sent and received (pass its nextAfterSeq back to read only what is new).
 5. Programs: gscript_reference teaches the language and a device's commands; gscript_validate checks a text before it runs; create_program / save_program store it; dry_run plays a text or a saved program on a simulated twin of the cell (it moves nothing and needs no permission: use it before every real run, and change the program until it does what was asked); run_program_and_wait (or run_program + wait_for_program) runs it and returns the verdict with the program's output. While a program runs the cell is in Auto and manual motion is refused (cellAuto).
@@ -79,36 +80,55 @@ pub(crate) enum Access {
     Stop,
 }
 
-const READ_TOOLS: &[&str] = &[
-    "get_status",
-    "list_ports",
-    "list_profiles",
-    "list_devices",
-    "get_device",
-    "get_command",
-    "read_log",
-    "get_cell",
-    "gscript_validate",
-    "gscript_reference",
-    "dry_run",
-    "list_programs",
-    "get_program",
-    "wait_for_program",
-    "list_variables",
-    "get_variable",
-    "get_project",
+/// The command of the frontend contract a tool makes, where the two are not named alike: the
+/// one table of rights (`deltax_core::policy`) has a row for each.
+const COMMAND_OF: &[(&str, &str)] = &[
+    ("get_status", "list_devices"),
+    ("get_device", "list_devices"),
+    ("get_command", "command_status"),
+    ("read_log", "log_query"),
+    ("get_cell", "cell_state"),
+    ("wait_for_program", "list_workers"),
+    ("list_variables", "list_vars"),
+    ("get_variable", "list_vars"),
+    ("get_project", "project_info"),
+    ("set_variable", "set_var"),
+    ("delete_variable", "delete_var"),
+    ("recover_device", "cell_recover_device"),
+    ("run_program_and_wait", "run_program"),
+    ("home", "device_action"),
+    ("jog", "device_action"),
+    ("move_to", "device_action"),
+    ("set_motion", "device_action"),
+    ("set_motors", "device_action"),
+    ("set_output", "device_action"),
+    ("set_end_effector", "device_action"),
+    ("select_end_effector", "device_action"),
+    ("read_inputs", "device_action"),
+    ("read_position", "device_action"),
+    ("encoder_read", "device_action"),
+    ("encoder_reset", "device_action"),
+    ("encoder_auto_report", "device_action"),
+    ("conveyor_run", "device_action"),
+    ("conveyor_move_to", "device_action"),
+    ("conveyor_set_mode", "device_action"),
+    ("slider_move_to", "device_action"),
+    ("slider_release", "device_action"),
 ];
 
-const STOP_TOOLS: &[&str] = &["stop_all", "stop_device"];
+fn command_of(tool: &str) -> &str {
+    COMMAND_OF
+        .iter()
+        .find(|(name, _)| *name == tool)
+        .map_or(tool, |(_, command)| command)
+}
 
 /// The access a tool needs. Anything not known to be harmless is a control tool.
 pub(crate) fn access_of(tool: &str) -> Access {
-    if READ_TOOLS.contains(&tool) {
-        Access::Read
-    } else if STOP_TOOLS.contains(&tool) {
-        Access::Stop
-    } else {
-        Access::Control
+    match policy::rule(command_of(tool)).map(|rule| rule.ai) {
+        Some(Ai::Read) => Access::Read,
+        Some(Ai::Stop) => Access::Stop,
+        _ => Access::Control,
     }
 }
 
@@ -165,7 +185,7 @@ fn ok(summary: impl Into<String>, data: Value) -> ToolResult {
 fn hint(code: ErrorCode) -> Option<&'static str> {
     Some(match code {
         ErrorCode::ControlDisabled => {
-            "Read-only tools, stop_all and stop_device still work. Only the operator can allow AI control, in the app under Settings → AI control."
+            "Read-only tools, stop_all, stop_device and stop_program still work. Only the operator can allow AI control, in the app under Settings → AI control."
         }
         ErrorCode::CellFaulted => {
             "The cell is faulted. Only the operator can reset a fault, in the app, after checking that the cell is safe: there is no tool for it, so tell the user. get_cell shows the fault; recover_device reconnects a quarantined device."
@@ -317,13 +337,12 @@ impl DeltaXMcp {
         label: String,
         work: impl Future<Output = ToolResult>,
     ) -> CallToolResult {
-        let access = access_of(tool);
-        let result = match access {
-            Access::Control => match self.engine.ensure_control_allowed(&CommandOrigin::Mcp) {
-                Ok(()) => work.await,
-                Err(error) => Err(error.into()),
-            },
-            Access::Read | Access::Stop => work.await,
+        let caller = Caller::Ai {
+            allowed: self.engine.control_allowed(),
+        };
+        let result = match policy::may(&caller, command_of(tool)) {
+            Ok(()) => work.await,
+            Err(error) => Err(error.into()),
         };
         match result {
             Ok(outcome) => {
@@ -885,7 +904,7 @@ impl DeltaXMcp {
     )]
     async fn scan_devices(&self) -> CallToolResult {
         self.run("scan_devices", "scan_devices".into(), async {
-            let rows = self.engine.scan_devices().await?;
+            let rows = self.engine.scan_devices(CommandOrigin::Mcp).await?;
             let found: Vec<String> = rows
                 .iter()
                 .filter_map(|row| {
@@ -2590,11 +2609,16 @@ mod tests {
     fn every_tool_is_classified_and_annotated_to_match() {
         let tools = tool_list();
         let names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
-        for listed in READ_TOOLS.iter().chain(STOP_TOOLS) {
+        for (listed, _) in COMMAND_OF {
             assert!(
                 names.contains(listed),
-                "{listed} is classified but is not a tool"
+                "{listed} is listed but is not a tool"
             );
+        }
+        for name in names {
+            let row = policy::rule(command_of(name))
+                .unwrap_or_else(|| panic!("{name} makes no command of the table of rights"));
+            assert_ne!(row.ai, Ai::Never, "{name}");
         }
         for tool in tools {
             let read_only = tool
@@ -2625,7 +2649,7 @@ mod tests {
         assert_eq!(access_of("stop_device"), Access::Stop);
         assert_eq!(access_of("get_status"), Access::Read);
         assert_eq!(access_of("home"), Access::Control);
-        assert_eq!(access_of("stop_program"), Access::Control);
+        assert_eq!(access_of("stop_program"), Access::Stop);
         assert_eq!(access_of("a_tool_added_tomorrow"), Access::Control);
     }
 

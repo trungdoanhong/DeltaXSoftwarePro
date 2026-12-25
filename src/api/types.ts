@@ -113,12 +113,17 @@ export interface AccessStatus {
   device: string | null;
 }
 
+/** What a paired device may do more than an operator's browser (an Elbot pendant). */
+export type DeviceGrant = "jog" | "outputs" | "motors" | "teach" | "link" | "programs";
+
 export interface PairedDevice {
   id: string;
   name: string;
   pairedAt: number;
   /** The last time it called, ms since the epoch. */
   lastSeen: number | null;
+  /** Its extra rights: none without `jog`, and only one device at a time has any. */
+  grants: DeviceGrant[];
 }
 
 export interface PairingCode {

@@ -14,21 +14,29 @@ impl Engine {
     }
 
     /// The operator allows the command `job` wants to start its detector with, on this
-    /// computer; it starts at once. Only the operator, in the app: never AI control.
-    pub fn vision_allow_detector(&self, job: &str) -> Result<ExternalState> {
+    /// computer; it starts at once. Only the person at this computer: the command is any program,
+    /// run with their account's rights.
+    pub fn vision_allow_detector(&self, job: &str, origin: CommandOrigin) -> Result<ExternalState> {
+        Self::ensure_at_the_computer(&origin, "allow a detector's command")?;
         self.vision.allow_detector(job)
     }
 
     /// A detector to start from for `job`, written into the project folder, run by the app
-    /// (the operator asked for it here: allowed at once). Only the operator, in the app.
-    pub fn vision_create_detector(&self, job: &str) -> Result<VisionJob> {
+    /// (the person at this computer asked for it: allowed at once).
+    pub fn vision_create_detector(&self, job: &str, origin: CommandOrigin) -> Result<VisionJob> {
+        Self::ensure_at_the_computer(&origin, "create a detector")?;
         self.vision.create_detector(job)
     }
 
     /// Save the picture `job`'s detector would get now into the project's
     /// `detectors/samples/`, to try a detector without the app. Returns its path in the
-    /// project. Only the operator, in the app.
-    pub async fn vision_save_detector_sample(&self, job: &str) -> Result<String> {
+    /// project.
+    pub async fn vision_save_detector_sample(
+        &self,
+        job: &str,
+        origin: CommandOrigin,
+    ) -> Result<String> {
+        Self::ensure_in_app(&origin, "save a detector's picture")?;
         let (vision, job, tool) = (
             self.vision.clone(),
             job.to_string(),

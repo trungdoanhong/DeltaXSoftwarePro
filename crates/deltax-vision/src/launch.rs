@@ -57,13 +57,112 @@ struct ApprovalFile {
     allowed: Vec<Approval>,
 }
 
+/// A command that waits to be allowed, as `deltax-pro remote detectors` shows it on a
+/// computer that runs the app without a window.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DetectorRequest {
+    pub project: String,
+    pub job_name: String,
+    pub start: DetectorStart,
+    pub command_line: String,
+    pub folder: String,
+    pub env: BTreeMap<String, String>,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct RequestFile {
+    #[serde(default)]
+    waiting: Vec<DetectorRequest>,
+}
+
+/// Beside the approvals.
+fn requests_file(approvals: &Path) -> PathBuf {
+    approvals.with_file_name("detector-requests.json")
+}
+
+fn read_allowed(approvals: &Path) -> Vec<Approval> {
+    // Approvals that cannot be read: every detector asks again.
+    match files::load::<ApprovalFile>(approvals) {
+        JsonFile::Ok(read) => read.allowed,
+        JsonFile::Missing | JsonFile::Corrupt(_) => Vec::new(),
+    }
+}
+
+/// The commands the running app waits with, for the app whose approvals are in `approvals`.
+pub fn waiting(approvals: &Path) -> Vec<DetectorRequest> {
+    let allowed = read_allowed(approvals);
+    match files::load::<RequestFile>(&requests_file(approvals)) {
+        JsonFile::Ok(read) => read
+            .waiting
+            .into_iter()
+            .filter(|r| {
+                !allowed
+                    .iter()
+                    .any(|a| a.project == r.project && a.start == r.start)
+            })
+            .collect(),
+        JsonFile::Missing | JsonFile::Corrupt(_) => Vec::new(),
+    }
+}
+
+/// The person at this computer allows `request`. A running app takes it within seconds.
+pub fn allow_waiting(approvals: &Path, request: &DetectorRequest) -> Result<()> {
+    let mut allowed = read_allowed(approvals);
+    allowed.push(Approval {
+        project: request.project.clone(),
+        start: request.start.clone(),
+    });
+    files::write_json(approvals, &ApprovalFile { allowed })
+}
+
 #[derive(Default)]
 struct Approvals {
     file: Option<PathBuf>,
+    /// When `file` was last changed, as read here.
+    modified: Option<SystemTime>,
     allowed: Vec<Approval>,
+    /// What the file of waiting commands says now.
+    waiting: Vec<DetectorRequest>,
 }
 
 impl Approvals {
+    /// Take what `deltax-pro remote detectors` allowed since the last look.
+    fn refresh(&mut self) {
+        let Some(file) = &self.file else { return };
+        let modified = std::fs::metadata(file).and_then(|m| m.modified()).ok();
+        if modified != self.modified {
+            self.allowed = read_allowed(file);
+            self.modified = modified;
+        }
+    }
+
+    /// Write down which commands wait, when that changed.
+    fn note_waiting(&mut self, waiting: Vec<DetectorRequest>) {
+        let Some(file) = &self.file else { return };
+        if waiting == self.waiting {
+            return;
+        }
+        let path = requests_file(file);
+        let written = if waiting.is_empty() {
+            match std::fs::remove_file(&path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+                _ => Ok(()),
+            }
+        } else {
+            files::write_json(
+                &path,
+                &RequestFile {
+                    waiting: waiting.clone(),
+                },
+            )
+        };
+        match written {
+            Ok(()) => self.waiting = waiting,
+            Err(e) => tracing::warn!(error = %e, "the waiting detector commands were not saved"),
+        }
+    }
+
     fn allows(&self, dir: &Path, start: &DetectorStart) -> bool {
         let project = dir.display().to_string();
         self.allowed
@@ -129,15 +228,14 @@ impl Launcher {
 
     /// Keep the approvals in `file` (read now). Without a file they last until the app quits.
     pub fn use_approvals(&self, file: PathBuf) {
-        // Approvals that cannot be read: every detector asks again.
-        let allowed = match files::load::<ApprovalFile>(&file) {
-            JsonFile::Ok(read) => read.allowed,
-            JsonFile::Missing | JsonFile::Corrupt(_) => Vec::new(),
-        };
-        *self.approvals.lock() = Approvals {
+        let mut approvals = Approvals {
+            // What an earlier run left waiting is written again, or removed, by `sync`.
+            waiting: waiting(&file),
             file: Some(file),
-            allowed,
+            ..Approvals::default()
         };
+        approvals.refresh();
+        *self.approvals.lock() = approvals;
     }
 
     /// Whether `start` may run for the project in `dir` on this computer.
@@ -148,6 +246,7 @@ impl Launcher {
     /// The operator allows `start` for the project in `dir` on this computer.
     pub fn allow(&self, dir: &Path, start: &DetectorStart) -> Result<()> {
         let mut approvals = self.approvals.lock();
+        approvals.refresh();
         if approvals.allows(dir, start) {
             return Ok(());
         }
@@ -158,10 +257,12 @@ impl Launcher {
         let Some(file) = approvals.file.clone() else {
             return Ok(());
         };
-        let approvals = ApprovalFile {
+        let written = ApprovalFile {
             allowed: approvals.allowed.clone(),
         };
-        files::write_json(&file, &approvals)
+        files::write_json(&file, &written)?;
+        approvals.modified = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
+        Ok(())
     }
 
     /// Make the running detectors match the jobs of the project in `dir` (`None`: no project):
@@ -200,7 +301,9 @@ impl Launcher {
                 .collect(),
             None => Vec::new(),
         };
-        let approvals = self.approvals.lock();
+        let mut approvals = self.approvals.lock();
+        approvals.refresh();
+        let mut waiting = Vec::new();
         let mut runs = self.runs.lock();
         runs.retain_mut(|run| {
             let same = wishes
@@ -226,6 +329,14 @@ impl Launcher {
                 let mut info = run.shared.info.lock();
                 info.state = DetectorRunState::NeedsApproval;
                 info.problem = None;
+                waiting.push(DetectorRequest {
+                    project: wish.dir.display().to_string(),
+                    job_name: job.name.clone(),
+                    start: wish.start.clone(),
+                    command_line: info.command_line.clone(),
+                    folder: info.folder.clone(),
+                    env: info.env.clone(),
+                });
                 continue;
             }
             if run.held || run.worker.is_some() {
@@ -233,6 +344,7 @@ impl Launcher {
             }
             launch(run, &job.name);
         }
+        approvals.note_waiting(waiting);
     }
 
     /// The port the detector of `job` answers at, when the app starts it.
@@ -247,7 +359,8 @@ impl Launcher {
     /// The operator starts (`on`) or stops the detector of `job`. Starting also starts again
     /// one that gave up.
     pub fn set_running(&self, job: &str, on: bool) -> Result<()> {
-        let approvals = self.approvals.lock();
+        let mut approvals = self.approvals.lock();
+        approvals.refresh();
         let mut runs = self.runs.lock();
         let run = runs
             .iter_mut()

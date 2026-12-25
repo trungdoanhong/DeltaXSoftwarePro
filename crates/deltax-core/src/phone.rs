@@ -59,7 +59,8 @@ struct Link {
 impl Engine {
     /// Open a new link for a phone: a new code (the old one stops working), and the phone
     /// page's address with each of the remote door's addresses (`doors`) and the code.
-    pub fn phone_link_open(&self, doors: &[String]) -> Result<PhoneLink> {
+    pub fn phone_link_open(&self, doors: &[String], origin: CommandOrigin) -> Result<PhoneLink> {
+        Self::ensure_in_app(&origin, "link a phone")?;
         let code = new_code()?;
         *self.phone.link.lock() = Link {
             code: Some(code.clone()),
@@ -185,7 +186,12 @@ impl Engine {
 
     /// Teach a phone's camera from pictures of the sheet seen from different sides, and keep
     /// it (it replaces the one taught before for the same picture size).
-    pub fn phone_camera_teach(&self, request: &PhoneCameraTeach) -> Result<PhoneCamera> {
+    pub fn phone_camera_teach(
+        &self,
+        request: &PhoneCameraTeach,
+        origin: CommandOrigin,
+    ) -> Result<PhoneCamera> {
+        Self::ensure_in_app(&origin, "teach a phone's camera")?;
         let square = square_mm(request.square_mm)?;
         if request.phone.trim().is_empty() || request.phone.len() > 100 {
             return Err(Error::invalid("a phone needs an id"));
@@ -253,7 +259,12 @@ impl Engine {
     }
 
     /// Forget a phone's taught cameras.
-    pub fn phone_camera_forget(&self, phone: &str) -> Result<Vec<PhoneCamera>> {
+    pub fn phone_camera_forget(
+        &self,
+        phone: &str,
+        origin: CommandOrigin,
+    ) -> Result<Vec<PhoneCamera>> {
+        Self::ensure_in_app(&origin, "forget a phone's camera")?;
         let mut all = self.phone_cameras()?;
         all.retain(|c| c.phone != phone);
         self.save_cameras(all.clone())?;

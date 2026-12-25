@@ -504,7 +504,7 @@ export interface App {
 
   // ── phone (SDK 3) ──
   phone: {
-    /** "phone": a code and a QR code for the phone page; `openDoor` turns on the app's remote door if it is off. */
+    /** "phone": a code and a QR code for the phone page; `openDoor` asks the person at the computer to turn on the remote door if it is off (`cancelled`: they said no). */
     open(options?: { openDoor?: boolean; newCode?: boolean }): Promise<PhoneState>;
     /** "phone": drop the phone and the code. */
     close(): Promise<PhoneState>;

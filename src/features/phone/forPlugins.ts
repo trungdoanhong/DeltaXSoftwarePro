@@ -4,7 +4,7 @@
 // up the app's one drive (`drive.ts`), whose rules stay the app's. The bridge checked the
 // permissions before a call comes here. OWNER: ui-phone.
 import { api } from "../../api";
-import type { ApiError } from "../../api/types";
+import type { ApiError, FollowRequest, JogLease } from "../../api/types";
 import { frameAxes, turnOfPose } from "../../api/armPose";
 import { useApp } from "../../store/app";
 import { recordingTarget, TEACH_NEED } from "./motion";
@@ -110,6 +110,10 @@ export interface PhoneCallContext {
   owner: DriveOwner;
   /** Whether the person at the computer turned on its control switch (`control.state`). */
   controlAllowed(): Promise<boolean>;
+  /** Asks the person at the computer to open the remote door; false when it stays off. */
+  openDoor(): Promise<boolean>;
+  /** The robot follows the phone, in the plugin's name. */
+  follow(request: FollowRequest): Promise<JogLease>;
 }
 
 /** `phone.open`, `phone.close`, `phone.state`, `phone.zero`, `phone.sheet`, `phone.drive`, `phone.stopDrive`. */
@@ -122,7 +126,7 @@ export async function phoneCall(method: string, params: Record<string, unknown>,
       const door = await api.remoteStatus();
       if (!door.running) {
         if (params.openDoor !== true) throw problem("notConnected", "the remote door is off: the phone reaches the app through it (open it with openDoor: true)");
-        await api.remoteSetEnabled(true);
+        if (!(await c.openDoor())) throw problem("cancelled", "the remote door stays off");
       }
       const s = usePhone.getState().status;
       if (s === "closed" || params.newCode === true) await phoneLink.open();
@@ -176,7 +180,7 @@ export async function phoneCall(method: string, params: Record<string, unknown>,
         turnTool: params.turnTool === true,
         spray: params.spray === true,
       };
-      await phoneDrive.set(settings, c.controlAllowed);
+      await phoneDrive.set(settings, c.controlAllowed, c.follow);
       return phoneView(c.owner);
     }
     case "phone.stopDrive":

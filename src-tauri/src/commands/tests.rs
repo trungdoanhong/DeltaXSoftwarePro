@@ -503,6 +503,13 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
         shell.rejected("remote_remove_device", json!({ "id": "nobody" })),
         "notFound"
     );
+    assert_eq!(
+        shell.rejected(
+            "remote_set_grants",
+            json!({ "id": "nobody", "grants": ["jog", "teach"] })
+        ),
+        "notFound"
+    );
 
     // ── AI control: without a controller the switches answer with a proper error ──
     let status = shell.ok("mcp_status", json!({}));

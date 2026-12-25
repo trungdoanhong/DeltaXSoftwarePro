@@ -4,12 +4,12 @@
 //!
 //! - The caller is a person in a paired browser, so the origin is always
 //!   [`CommandOrigin::Api`]: runs are written down under the door `remote`.
-//! - [`level_of`] says who may make a call. The server checks it before [`dispatch`].
+//! - `deltax_core::policy` says who may make a call. The server asks it before [`dispatch`].
 //! - Calls that read or write files, list serial ports or analyse a whole program run on the
 //!   blocking pool, as in the desktop shell.
 //!
-//! When a command is added to `commands.ts`, add it here (or to [`LOCAL`]): the test at the
-//! end reads `commands.ts` and fails for a name this file does not know.
+//! When a command is added to `commands.ts`, give it a row in `deltax_core::policy` and, unless
+//! it is only for the computer, a call here: the test at the end compares the two.
 
 use deltax_core::*;
 use serde::de::DeserializeOwned;
@@ -36,149 +36,44 @@ pub(crate) fn pulse(engine: &Engine, lease: u64, args: &Map<String, Value>) -> R
     Ok(Value::Null)
 }
 
-/// Who may make a call through the remote door.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Level {
-    /// Every paired browser: it changes nothing.
-    Read,
-    /// The operator: run and stop the cell, home, choose the product, leave a fault.
-    Operate,
-    /// The engineer only.
-    Engineer,
-    /// Only at the computer that runs the app (file dialogs, updates, AI access, the doors).
-    Local,
-}
-
 /// Answered by the server itself (they need the session or the door), not by [`dispatch`].
-pub(crate) const SERVER: &[(&str, Level)] = &[
-    ("wait_until_ready", Level::Read),
-    ("access_status", Level::Read),
-    ("pendant_step", Level::Operate),
-    ("pendant_dry_run", Level::Operate),
-    ("pendant_run", Level::Operate),
-    ("pendant_finish", Level::Operate),
-    ("pendant_teach", Level::Operate),
-    ("pendant_connect", Level::Operate),
-    ("pendant_disconnect", Level::Operate),
-    ("pendant_read_mode", Level::Operate),
-    ("pendant_output", Level::Operate),
-    ("pendant_hold_motors", Level::Operate),
-    ("pendant_review_release", Level::Operate),
-    ("pendant_release", Level::Operate),
-    ("review_elbot_home", Level::Engineer),
-    ("save_elbot_home", Level::Engineer),
-    ("review_elbot_drive_reset", Level::Engineer),
-    ("reset_elbot_drive", Level::Engineer),
-    ("review_elbot_output_mode", Level::Engineer),
-    ("set_elbot_output_mode", Level::Engineer),
-    ("access_unlock", Level::Read),
-    ("access_lock", Level::Read),
-    ("access_set_password", Level::Engineer),
-    ("remote_status", Level::Engineer),
-    ("remote_start_pairing", Level::Engineer),
-    ("remote_cancel_pairing", Level::Engineer),
-    ("remote_remove_device", Level::Engineer),
+#[cfg(test)]
+const SERVER: &[&str] = &[
+    "wait_until_ready",
+    "access_status",
+    "pendant_step",
+    "pendant_dry_run",
+    "pendant_run",
+    "pendant_finish",
+    "pendant_teach",
+    "pendant_connect",
+    "pendant_disconnect",
+    "pendant_read_mode",
+    "pendant_output",
+    "pendant_hold_motors",
+    "pendant_review_release",
+    "pendant_release",
+    "review_elbot_home",
+    "save_elbot_home",
+    "review_elbot_drive_reset",
+    "reset_elbot_drive",
+    "review_elbot_output_mode",
+    "set_elbot_output_mode",
+    "access_unlock",
+    "access_lock",
+    "access_set_password",
+    "remote_status",
+    "remote_start_pairing",
+    "remote_cancel_pairing",
+    "remote_remove_device",
+    "remote_set_grants",
     // The phone page's address carries the door's: the server knows it.
-    ("phone_link_open", Level::Engineer),
-];
-
-const READ: &[&str] = &[
-    "app_info",
-    "get_settings",
-    "mcp_status",
-    "list_ports",
-    "list_profiles",
-    "list_devices",
-    "command_status",
-    "log_query",
-    "cell_state",
-    "gscript_validate",
-    "gscript_reference",
-    "list_programs",
-    "get_program",
-    "list_workers",
-    "project_start_list",
-    "operator_setup",
-    "check_operator_pin",
-    "production_setup",
-    "production_report",
-    "production_find_parts",
-    "production_picture",
-    "line_setup",
-    "line_status",
-    "file_problems",
-    "list_vars",
-    "project_info",
-    "recent_projects",
-    "get_layout",
-    "vision_state",
-    "vision_detectors",
-    "vision_frame",
-    "vision_belt_position",
-    "tracked_objects",
-    "cell_layout",
-    "practice_world",
-    "vision_practice_part_file",
-    "vision_practice_part_top",
-];
-
-/// `device_action` is here for **Home** on the operator screen; the server lets an operator
-/// send no other action.
-const OPERATE: &[&str] = &[
-    "stop_device",
-    "stop_all",
-    "stop_program",
-    "stop_all_programs",
-    "cell_reset_fault",
-    "cell_recover_device",
-    "connect_project_devices",
-    "operator_select_product",
-    "operator_run",
-    "operator_stop",
-    "operator_set_value",
-    "device_action",
-];
-
-/// Not offered through the remote door.
-pub(crate) const LOCAL: &[&str] = &[
-    "vision_home",
-    "export_home_board",
-    // The event stream is `GET /api/events`.
-    "subscribe_events",
-    "unsubscribe_events",
-    // The app updates itself only at its own window.
-    "check_update",
-    "install_update",
-    // Who else may control the cell is decided at the computer.
-    "mcp_set_enabled",
-    "mcp_set_allow_control",
-    "mcp_set_port",
-    "mcp_regenerate_token",
-    "mcp_tools",
-    "set_line_settings",
-    "remote_set_enabled",
-    "remote_set_port",
-    // These take a path chosen in a file dialog of the computer.
-    "import_program",
-    "export_project",
-    "export_production",
-    // Plugins are installed and run only at the computer: their pages are not served
-    // through the door.
-    "plugin_list",
-    "plugin_inspect",
-    "plugin_install",
-    "plugin_set_enabled",
-    "plugin_uninstall",
-    "plugin_store",
-    "plugin_store_inspect",
-    "plugin_store_install",
-    "plugin_call",
-    "plugin_set_control",
-    "plugin_set_developer_mode",
+    "phone_link_open",
 ];
 
 /// The calls [`dispatch`] answers.
-pub(crate) const DISPATCHED: &[&str] = &[
+#[cfg(test)]
+const DISPATCHED: &[&str] = &[
     "app_info",
     "get_settings",
     "set_settings",
@@ -242,7 +137,6 @@ pub(crate) const DISPATCHED: &[&str] = &[
     "operator_setup",
     "set_operator_setup",
     "set_operator_pin",
-    "check_operator_pin",
     "operator_select_product",
     "operator_run",
     "operator_stop",
@@ -271,8 +165,6 @@ pub(crate) const DISPATCHED: &[&str] = &[
     "get_layout",
     "set_layout",
     "vision_state",
-    "vision_allow_detector",
-    "vision_create_detector",
     "vision_save_detector_sample",
     "vision_run_detector",
     "vision_save_job",
@@ -305,24 +197,6 @@ pub(crate) const DISPATCHED: &[&str] = &[
     "vision_step_folder",
     "vision_detectors",
 ];
-
-/// Who may make the call `name`, or `None` for a name that is not part of the contract.
-pub(crate) fn level_of(name: &str) -> Option<Level> {
-    if let Some((_, level)) = SERVER.iter().find(|(known, _)| *known == name) {
-        return Some(*level);
-    }
-    if LOCAL.contains(&name) {
-        Some(Level::Local)
-    } else if READ.contains(&name) {
-        Some(Level::Read)
-    } else if OPERATE.contains(&name) {
-        Some(Level::Operate)
-    } else if DISPATCHED.contains(&name) {
-        Some(Level::Engineer)
-    } else {
-        None
-    }
-}
 
 fn task_failed(e: tokio::task::JoinError) -> Error {
     Error::internal(format!("the operation stopped unexpectedly: {e}"))
@@ -403,11 +277,11 @@ pub(crate) async fn dispatch(
         }
         "probe" => {
             let link: LinkConfig = arg(&mut raw, "link")?;
-            let done: Result<ProbeResult> = { engine.probe(link).await };
+            let done: Result<ProbeResult> = { engine.probe(link, ORIGIN).await };
             reply(done)
         }
         "scan_devices" => {
-            let done: Result<Vec<DetectedDevice>> = { engine.scan_devices().await };
+            let done: Result<Vec<DetectedDevice>> = { engine.scan_devices(ORIGIN).await };
             reply(done)
         }
         "list_devices" => {
@@ -519,15 +393,16 @@ pub(crate) async fn dispatch(
         "phone_camera_teach" => {
             let request: PhoneCameraTeach = arg(&mut raw, "request")?;
             let engine = engine.clone();
-            let done = tokio::task::spawn_blocking(move || engine.phone_camera_teach(&request))
-                .await
-                .map_err(|e| Error::internal(e.to_string()))?;
+            let done =
+                tokio::task::spawn_blocking(move || engine.phone_camera_teach(&request, ORIGIN))
+                    .await
+                    .map_err(|e| Error::internal(e.to_string()))?;
             reply(done)
         }
         "phone_cameras" => reply(engine.phone_cameras()),
         "phone_camera_forget" => {
             let phone: String = arg(&mut raw, "phone")?;
-            reply(engine.phone_camera_forget(&phone))
+            reply(engine.phone_camera_forget(&phone, ORIGIN))
         }
         "phone_sheet_svg" => {
             let square_mm: f64 = arg(&mut raw, "squareMm")?;
@@ -568,10 +443,7 @@ pub(crate) async fn dispatch(
         }
         "log_clear" => {
             let device: Option<DeviceId> = arg(&mut raw, "device")?;
-            let done: Result<()> = {
-                engine.log_clear(device);
-                Ok(())
-            };
+            let done: Result<()> = { engine.log_clear(device, ORIGIN) };
             reply(done)
         }
         "cell_state" => {
@@ -728,11 +600,6 @@ pub(crate) async fn dispatch(
                 { blocking(engine, move |e| e.set_operator_pin(pin, ORIGIN)).await };
             reply(done)
         }
-        "check_operator_pin" => {
-            let pin: String = arg(&mut raw, "pin")?;
-            let done: Result<bool> = { Ok(engine.check_operator_pin(&pin)) };
-            reply(done)
-        }
         "operator_select_product" => {
             let id: String = arg(&mut raw, "id")?;
             let done: Result<OperatorSetup> =
@@ -879,7 +746,7 @@ pub(crate) async fn dispatch(
         "connect_project_devices" => {
             let done: Result<Vec<DeviceReconnect>> = {
                 offload(engine, move |e| async move {
-                    Ok(e.connect_project_devices().await)
+                    e.connect_project_devices(ORIGIN).await
                 })
                 .await
             };
@@ -897,7 +764,8 @@ pub(crate) async fn dispatch(
         }
         "set_layout" => {
             let layout: serde_json::Value = arg(&mut raw, "layout")?;
-            let done: Result<()> = { blocking(engine, move |e| e.set_layout(layout)).await };
+            let done: Result<()> =
+                { blocking(engine, move |e| e.set_layout(layout, ORIGIN)).await };
             reply(done)
         }
         "vision_state" => {
@@ -907,21 +775,9 @@ pub(crate) async fn dispatch(
             };
             reply(done)
         }
-        "vision_allow_detector" => {
-            let job: String = arg(&mut raw, "job")?;
-            let done: Result<ExternalState> =
-                { blocking(engine, move |e| e.vision_allow_detector(&job)).await };
-            reply(done)
-        }
-        "vision_create_detector" => {
-            let job: String = arg(&mut raw, "job")?;
-            let done: Result<VisionJob> =
-                { blocking(engine, move |e| e.vision_create_detector(&job)).await };
-            reply(done)
-        }
         "vision_save_detector_sample" => {
             let job: String = arg(&mut raw, "job")?;
-            let done: Result<String> = { engine.vision_save_detector_sample(&job).await };
+            let done: Result<String> = { engine.vision_save_detector_sample(&job, ORIGIN).await };
             reply(done)
         }
         "vision_run_detector" => {
@@ -1159,98 +1015,20 @@ mod tests {
     use super::*;
     use std::collections::BTreeSet;
 
-    /// Invoke names shared with the desktop or specific to a browser session.
-    fn contract_names() -> BTreeSet<String> {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/api/commands.ts");
-        let mut text = std::fs::read_to_string(path).expect("src/api/commands.ts");
-        // The browser also has session-specific calls, unavailable to Tauri.
-        text.push_str(include_str!("../../../src/api/remote.ts"));
-        let mut names = BTreeSet::new();
-        // Pendant-only calls are declared by its C client, not the web UI.
-        let header = std::fs::read_to_string(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../tools/elbot-pendant/main/control.h"
-        ))
-        .unwrap();
-        for line in header.lines().filter(|s| s.starts_with("#define PENDANT_")) {
-            names.insert(line.split('"').nth(1).unwrap().to_owned());
-        }
-        let mut rest = text.as_str();
-        while let Some(at) = rest.find("invoke") {
-            rest = &rest[at + "invoke".len()..];
-            // `invoke("name"`, `invoke<T>("name"`.
-            let Some(open) = rest.find('(') else { break };
-            if !rest[..open].chars().all(|c| c != '\n' && c != ';') {
-                continue;
-            }
-            let after = rest[open + 1..].trim_start();
-            if let Some(quoted) = after.strip_prefix('"') {
-                if let Some(end) = quoted.find('"') {
-                    names.insert(quoted[..end].to_string());
-                }
-            }
-        }
-        names
-    }
-
+    /// The table (`deltax_core::policy`) says which calls a paired device can make at all:
+    /// this file and the server answer exactly those.
     #[test]
-    fn every_call_of_the_contract_has_a_level() {
-        let names = contract_names();
-        assert!(names.len() > 100, "commands.ts was not read: {names:?}");
-        let unknown: Vec<_> = names.iter().filter(|n| level_of(n).is_none()).collect();
-        assert!(
-            unknown.is_empty(),
-            "calls of commands.ts the remote door does not know (add them to dispatch.rs): {unknown:?}"
-        );
-    }
-
-    #[test]
-    fn every_listed_call_is_part_of_the_contract_and_listed_once() {
-        let names = contract_names();
-        let mut seen = BTreeSet::new();
-        let all = SERVER
+    fn every_call_that_is_not_only_for_the_computer_is_answered_here() {
+        let mut answered = BTreeSet::new();
+        for name in SERVER.iter().chain(DISPATCHED) {
+            assert!(answered.insert(*name), "{name} is listed twice");
+        }
+        let offered: BTreeSet<_> = policy::RULES
             .iter()
-            .map(|(name, _)| *name)
-            .chain(LOCAL.iter().copied())
-            .chain(DISPATCHED.iter().copied());
-        for name in all {
-            assert!(names.contains(name), "{name} is not in commands.ts");
-            assert!(seen.insert(name), "{name} is listed twice");
-        }
-        for name in READ.iter().chain(OPERATE) {
-            assert!(DISPATCHED.contains(name), "{name} has a level but no call");
-        }
-    }
-
-    #[test]
-    fn what_an_operator_may_do_is_a_short_list() {
-        // A change here changes what every paired phone can do: look twice.
-        assert_eq!(OPERATE.len(), 12);
-        for name in [
-            "run_program",
-            "finish_program",
-            "review_elbot_home",
-            "save_elbot_home",
-            "review_elbot_drive_reset",
-            "reset_elbot_drive",
-            "review_elbot_output_mode",
-            "set_elbot_output_mode",
-            "send_command",
-            "set_var",
-            "save_program",
-            "jog_start",
-        ] {
-            assert_eq!(level_of(name), Some(Level::Engineer), "{name}");
-        }
-        for name in [
-            "operator_run",
-            "operator_stop",
-            "stop_all",
-            "cell_reset_fault",
-        ] {
-            assert_eq!(level_of(name), Some(Level::Operate), "{name}");
-        }
-        assert_eq!(level_of("install_update"), Some(Level::Local));
-        assert_eq!(level_of("no_such_call"), None);
+            .filter(|rule| rule.person != policy::Need::Computer)
+            .map(|rule| rule.command)
+            .filter(|name| *name != "device_action/home")
+            .collect();
+        assert_eq!(answered, offered);
     }
 }

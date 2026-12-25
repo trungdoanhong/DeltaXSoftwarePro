@@ -209,6 +209,7 @@ async fn a_run_writes_down_every_part_with_its_reasons_codes_pictures_and_spread
             0,
             u64::MAX,
             0,
+            CommandOrigin::Manual,
         )
         .expect("exports");
     let text = std::fs::read_to_string(&csv).expect("csv");

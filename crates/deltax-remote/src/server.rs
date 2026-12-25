@@ -20,14 +20,14 @@
 //!   another web page cannot call the door with the browser's cookie;
 //! - a paired browser is an operator. It becomes an engineer with the engineer password,
 //!   for [`ENGINEER_MS`], in memory only: after a restart everyone is an operator again;
-//! - every call has a level ([`dispatch::level_of`]), checked here.
+//! - every call has a row in the one table of rights (`deltax_core::policy`), asked here.
 //!
 //! What it does not do: encrypt. Anyone who can listen on the network can read the traffic,
 //! the password included. The door is for a network you trust, not for the internet.
 
 mod pendant;
 
-use crate::dispatch::{self, arg, reply, Level};
+use crate::dispatch::{self, arg, reply};
 use crate::store::Store;
 use crate::{Asset, Assets};
 use axum::body::Bytes;
@@ -36,9 +36,10 @@ use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
+use deltax_core::policy::{self, needs_engineer, Caller};
 use deltax_core::{
-    now_ms, AccessDoor, AccessStatus, CoreEvent, Engine, Error, ErrorCode, PairedDevice,
-    PairingCode, RemoteStatus, Result, Role,
+    now_ms, AccessDoor, AccessStatus, CoreEvent, DeviceGrant, Engine, Error, ErrorCode,
+    PairedDevice, PairingCode, RemoteStatus, Result, Role,
 };
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
@@ -101,6 +102,7 @@ pub(crate) struct Door {
 impl Door {
     pub fn new(engine: Arc<Engine>, assets: Assets, headless: bool) -> Self {
         let store = Store::load(engine.data_dir());
+        store.take_over_right_files();
         Self {
             engine,
             store,
@@ -167,6 +169,33 @@ impl Door {
         self.engineers.lock().remove(id);
         self.forget_motor_review(id);
         Ok(self.status(true))
+    }
+
+    /// Give a paired device these extra rights, and take the others away. What it reviewed
+    /// before does not count any more; a jog it holds ends with its next pulse.
+    pub fn set_grants(&self, id: &str, grants: Vec<DeviceGrant>) -> Result<RemoteStatus> {
+        self.store.set_grants(id, grants)?;
+        self.forget_reviews(id);
+        tracing::info!(id, grants = ?self.store.grants(id), "extra rights changed");
+        Ok(self.status(true))
+    }
+
+    /// Whether `device` may make the call `name` now. Not to be asked while `engineers` is
+    /// locked.
+    fn may(&self, device: &PairedDevice, name: &str) -> Result<()> {
+        let caller = Caller::Paired {
+            role: self.role_of(device),
+            grants: &self.store.grants(&device.id),
+        };
+        policy::may(&caller, name)
+    }
+
+    /// Throw away every review `id` waits to confirm.
+    fn forget_reviews(&self, id: &str) {
+        self.forget_motor_review(id);
+        if let Some(session) = self.engineers.lock().get_mut(id) {
+            session.elbot = None;
+        }
     }
 
     fn role_of(&self, device: &PairedDevice) -> Role {
@@ -559,20 +588,6 @@ async fn call(State(shared): Ctx, headers: HeaderMap, body: Bytes) -> Response {
     }
 }
 
-fn needs_engineer() -> Error {
-    Error::new(
-        ErrorCode::PermissionDenied,
-        "Only the engineer can do this. Enter the engineer password first.",
-    )
-}
-
-fn only_at_the_computer() -> Error {
-    Error::new(
-        ErrorCode::Unsupported,
-        "This can only be done at the computer that runs the app.",
-    )
-}
-
 /// One call of a paired browser: check its level, then make it.
 async fn answer(
     door: &Door,
@@ -580,39 +595,33 @@ async fn answer(
     name: &str,
     mut args: Map<String, Value>,
 ) -> Result<Value> {
-    let level = dispatch::level_of(name).ok_or_else(|| {
-        Error::new(
-            ErrorCode::NotFound,
-            format!("There is no call named \"{name}\"."),
-        )
-    })?;
-    let role = door.role_of(device);
-    match level {
-        Level::Local => return Err(only_at_the_computer()),
-        Level::Engineer if role != Role::Engineer => {
-            if matches!(name, "jog_start" | "jog_pulse" | "jog_stop") {
-                return door.pendant_call(device, name, args).await;
-            }
-            return Err(needs_engineer());
+    // An operator homes the robots from the operator screen, and sends no other action.
+    let homes = name == "device_action"
+        && args
+            .get("action")
+            .and_then(|action| action.get("type"))
+            .and_then(Value::as_str)
+            == Some("home");
+    if let Err(refused) = door.may(device, if homes { "device_action/home" } else { name }) {
+        // A refused motor call uses up the review, as a wrong one does.
+        if matches!(
+            name,
+            "pendant_hold_motors" | "pendant_review_release" | "pendant_release"
+        ) {
+            door.forget_reviews(&device.id);
         }
-        // An operator homes the robots from the operator screen, and nothing else.
-        Level::Operate if name == "device_action" && role != Role::Engineer => {
-            let kind = args
-                .get("action")
-                .and_then(|action| action.get("type"))
-                .and_then(Value::as_str);
-            if kind != Some("home") {
-                return Err(needs_engineer());
-            }
-        }
-        _ => {}
+        return Err(refused);
     }
+    let role = door.role_of(device);
     match name {
         "wait_until_ready" => Ok(Value::Null),
         "access_status" => reply(Ok(door.access(device))),
         "pendant_read_mode" | "pendant_output" => door.pendant_io(device, name, args).await,
         "pendant_step" => door.pendant_call(device, name, args).await,
-        "pendant_finish" => door.pendant_finish(device, args),
+        "jog_start" | "jog_pulse" if role != Role::Engineer => {
+            door.pendant_call(device, name, args).await
+        }
+        "pendant_finish" => door.pendant_finish(args),
         "pendant_teach" | "pendant_connect" | "pendant_disconnect" | "pendant_dry_run"
         | "pendant_run" => door.pendant_robot(device, name, args).await,
         "pendant_hold_motors" => door.pendant_motors(device, name, args).await,
@@ -623,9 +632,6 @@ async fn answer(
         | "review_elbot_drive_reset"
         | "review_elbot_output_mode"
         | "pendant_review_release" => {
-            if name == "pendant_review_release" && !door.pendant_allowed(device) {
-                return Err(needs_engineer());
-            }
             let target: String = arg(&mut args, "device")?;
             let nonce = crate::store::random_hex(24)?;
             let mut engineers = door.engineers.lock();
@@ -636,7 +642,7 @@ async fn answer(
             session.elbot = None;
             let origin = deltax_core::CommandOrigin::Api;
             let review = match name {
-                "pendant_review_release" => door.engine.review_elbot_release(&target)?,
+                "pendant_review_release" => door.engine.review_elbot_release(&target, origin)?,
                 "review_elbot_drive_reset" => {
                     let fault: String = arg(&mut args, "fault")?;
                     door.engine
@@ -676,7 +682,7 @@ async fn answer(
             let confirmed: bool = arg(&mut args, "confirmed")?;
             let operation = match name {
                 "pendant_release" => {
-                    if !door.pendant_allowed(device) || !arg::<bool>(&mut args, "supported")? {
+                    if !arg::<bool>(&mut args, "supported")? {
                         return Err(Error::new(
                             ErrorCode::ConfirmRequired,
                             "Support the arm first",
@@ -705,7 +711,7 @@ async fn answer(
             let origin = deltax_core::CommandOrigin::Api;
             match operation {
                 ElbotOperation::ReleaseMotors => {
-                    reply(door.engine.release_elbot(pending.review).await)
+                    reply(door.engine.release_elbot(pending.review, origin).await)
                 }
                 ElbotOperation::SetOutputMode(mode) => reply(
                     door.engine
@@ -755,23 +761,17 @@ async fn answer(
             door.engineers.lock().remove(&device.id);
             door.forget_motor_review(&device.id);
             let mut status = reply(Ok(door.access(device)))?;
-            if door.pendant_allowed(device) {
-                status["pendantJog"] = Value::Bool(true);
-                if door.pendant_programs_allowed(device) {
-                    status["pendantPrograms"] = Value::Bool(true);
-                }
-                if door.pendant_teach_allowed(device) {
-                    status["pendantTeach"] = Value::Bool(true);
-                }
-                if door.pendant_link_allowed(device) {
-                    status["pendantLink"] = Value::Bool(true);
-                }
-                if door.pendant_io_allowed(device) {
-                    status["pendantIo"] = Value::Bool(true);
-                }
-                if door.pendant_motors_allowed(device) {
-                    status["pendantMotors"] = Value::Bool(true);
-                }
+            // What the pendant shows on its screen.
+            for grant in door.store.grants(&device.id) {
+                let shown = match grant {
+                    DeviceGrant::Jog => "pendantJog",
+                    DeviceGrant::Outputs => "pendantIo",
+                    DeviceGrant::Motors => "pendantMotors",
+                    DeviceGrant::Teach => "pendantTeach",
+                    DeviceGrant::Link => "pendantLink",
+                    DeviceGrant::Programs => "pendantPrograms",
+                };
+                status[shown] = Value::Bool(true);
             }
             Ok(status)
         }
@@ -790,12 +790,20 @@ async fn answer(
             reply(Ok(door.access(device)))
         }
         "remote_status" => reply(Ok(door.status(true))),
-        "phone_link_open" => reply(door.engine.phone_link_open(&door.status(true).urls)),
+        "phone_link_open" => reply(
+            door.engine
+                .phone_link_open(&door.status(true).urls, deltax_core::CommandOrigin::Api),
+        ),
         "remote_start_pairing" => reply(door.start_pairing()),
         "remote_cancel_pairing" => reply(door.cancel_pairing()),
         "remote_remove_device" => {
             let id: String = arg(&mut args, "id")?;
             reply(door.remove_device(&id))
+        }
+        "remote_set_grants" => {
+            let id: String = arg(&mut args, "id")?;
+            let grants: Vec<DeviceGrant> = arg(&mut args, "grants")?;
+            reply(door.set_grants(&id, grants))
         }
         _ => dispatch::dispatch(&door.engine, name, args).await,
     }

@@ -7,7 +7,9 @@ import { phoneCall, phoneView, watchPhone } from "./forPlugins";
 import { phoneLink, usePhone } from "./phoneLink";
 
 const api = vi.hoisted(() => ({
-  followStart: vi.fn(async () => ({ id: 17 })),
+  followStart: vi.fn(),
+  remoteStatus: vi.fn(async () => ({ running: false })),
+  remoteSetEnabled: vi.fn(),
   followTarget: vi.fn(async () => {}),
   followStop: vi.fn(async () => {}),
   stopAll: vi.fn(async () => {}),
@@ -31,7 +33,8 @@ const robot = (frames: WorkFrame[]) => ({
 const pose = (x: number) => ({
   found: true, position: [x, 0, 320], rotation: [[1, 0, 0], [0, -1, 0], [0, 0, -1]],
 }) as PhonePose;
-const context = { owner: Symbol("paint"), controlAllowed: async () => true };
+const follow = vi.fn(async () => ({ id: 17, device: "arm", heartbeatMs: 450, maxMs: 30_000 }));
+const context = { owner: Symbol("paint"), controlAllowed: async () => true, openDoor: async () => false, follow };
 const view = () => phoneView(context.owner);
 const arm = (params = {}) => phoneCall("phone.drive", { device: "arm", on: true, frame: "Grid", ...params }, context);
 const setup = (params: object) => phoneCall("phone.sheet", { ...params }, context);
@@ -113,6 +116,25 @@ describe("the window's sheet drive", () => {
     usePhone.setState({ tracking: true, pose: pose(100) });
     expect(view().drive).toMatchObject({ on: false, target: null, sample: null });
   });
+  it("moves the robot in the plugin's name, never in the name of the person at the computer", async () => {
+    await arm({ feed: 35 });
+    usePhone.setState({ hold: true });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(follow).toHaveBeenCalledTimes(1);
+    expect(api.followStart).not.toHaveBeenCalled();
+  });
+  it("opens the remote door only when the person says so", async () => {
+    usePhone.setState({ status: "closed" });
+    const open = (params: object, openDoor = async () => false) => phoneCall("phone.open", { ...params }, { ...context, openDoor });
+    await expect(open({})).rejects.toMatchObject({ code: "notConnected" });
+    await expect(open({ openDoor: true })).rejects.toMatchObject({ code: "cancelled" });
+    expect(usePhone.getState().status).toBe("closed");
+    const asked = vi.fn(async () => true);
+    await open({ openDoor: true }, asked);
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(api.remoteSetEnabled).not.toHaveBeenCalled();
+    phoneLink.close();
+  });
   it("requires sheet alignment, refuses conflicting axes and stops if registration is lost", async () => {
     usePhone.setState({ source: "ar" });
     await expect(arm()).rejects.toMatchObject({ code: "invalidArgument" });
@@ -138,7 +160,7 @@ describe("the window's sheet drive", () => {
     await arm({ feed: 35 });
     usePhone.setState({ hold: true });
     await vi.advanceTimersByTimeAsync(20);
-    expect(api.followStart).toHaveBeenCalledWith({ device: "arm", feed: 35 });
+    expect(follow).toHaveBeenCalledWith({ device: "arm", feed: 35 });
     expect(view().drive.moving).toBe(true);
     await stop();
     expect(api.followStop).toHaveBeenCalledWith(17);
@@ -146,7 +168,7 @@ describe("the window's sheet drive", () => {
     usePhone.setState({ hold: false, status: "connected" });
     usePhone.setState({ hold: true, pose: pose(100) });
     await vi.advanceTimersByTimeAsync(500);
-    expect(api.followStart).toHaveBeenCalledTimes(1);
+    expect(follow).toHaveBeenCalledTimes(1);
     expect(view().drive).toMatchObject({ on: false, moving: false, sample: null, target: null });
   });
 
@@ -157,7 +179,7 @@ describe("the window's sheet drive", () => {
       void stop();
       await expect(request).rejects.toMatchObject({ code: "cancelled" });
       expect(view().drive.on).toBe(false);
-      expect(api.followStart).not.toHaveBeenCalled();
+      expect(follow).not.toHaveBeenCalled();
     },
   );
 

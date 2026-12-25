@@ -2,18 +2,23 @@
 //! Raspberry Pi in the cell). The remote door is then the interface, and it is always open:
 //! a browser on the same network pairs with a code and gets the operator screen.
 //!
-//! Also the two helpers such a computer needs at its command line:
+//! Also the three helpers such a computer needs at its command line:
 //! `deltax-pro remote pair` (a new pairing code) and `deltax-pro remote password` (the
-//! engineer password, which the interface only lets an engineer change).
+//! engineer password, which the interface only lets an engineer change) and `deltax-pro remote
+//! detectors` (allow the commands that start external detectors: any program, so only here).
 
 use crate::{logging, MCP_SHUTDOWN_TIMEOUT, SHUTDOWN_TIMEOUT};
 use deltax_core::access::AccessStore;
+use deltax_core::vision::launch;
 use deltax_core::{CommandOrigin, Engine};
 use deltax_mcp::McpController;
 use deltax_remote::{Headless, RemoteController};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
+
+/// How often `serve` looks for detector commands that were allowed meanwhile.
+const DETECTOR_LOOK: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// `deltax-pro --help`.
 pub const USAGE: &str = "\
@@ -28,6 +33,7 @@ Delta X Software Pro
       --ui <folder>               Serve the interface from this folder (a development build).
   deltax-pro remote pair          Show a new pairing code for a browser.
   deltax-pro remote password      Set, change or remove the engineer password.
+  deltax-pro remote detectors     Show the detector commands that wait, and allow them.
       --data-dir <folder>         The folder `serve` was started with, if any.
   deltax-pro mcp                  The bridge AI assistants start (see Settings → AI control).
   deltax-pro --version";
@@ -218,7 +224,11 @@ async fn run(options: Options) -> Result<(), String> {
     mcp.apply().await;
 
     // Nobody is here to press Connect: connect what the project marks auto-connect.
-    for outcome in engine.connect_project_devices().await {
+    let connected = engine
+        .connect_project_devices(CommandOrigin::Manual)
+        .await
+        .map_err(|e| e.to_string())?;
+    for outcome in connected {
         match outcome.error {
             None => println!(
                 "Connected: {}{}",
@@ -231,11 +241,16 @@ async fn run(options: Options) -> Result<(), String> {
             Some(e) => println!("Not connected: {} ({})", outcome.device, e.message),
         }
     }
+    let detectors = tokio::spawn(watch_detectors(
+        engine.clone(),
+        data_dir.join(deltax_core::DETECTOR_APPROVALS),
+    ));
     println!("Press Ctrl+C to stop.");
     let _ = std::io::stdout().flush();
 
     wait_for_stop().await;
     println!("Stopping…");
+    detectors.abort();
     tracing::info!("shutting down (no window)");
     if tokio::time::timeout(MCP_SHUTDOWN_TIMEOUT, async {
         door.shutdown().await;
@@ -282,7 +297,7 @@ async fn wait_for_stop() {
     }
 }
 
-/// `deltax-pro remote pair|password`: returns the process exit code.
+/// `deltax-pro remote pair|password|detectors`: returns the process exit code.
 pub fn remote_cli(args: impl Iterator<Item = String>) -> i32 {
     let mut args = args;
     let action = args.next();
@@ -303,6 +318,7 @@ pub fn remote_cli(args: impl Iterator<Item = String>) -> i32 {
     let outcome = match action.as_deref() {
         Some("pair") => pair(&data_dir),
         Some("password") => password(&data_dir),
+        Some("detectors") => detectors(&data_dir),
         _ => {
             eprintln!("{USAGE}");
             return 2;
@@ -331,6 +347,55 @@ fn pair(data_dir: &std::path::Path) -> Result<(), String> {
         deltax_remote::PAIRING_TTL_MS / 60_000
     );
     Ok(())
+}
+
+/// Show each detector command the app waits with, and allow those the person agrees to.
+fn detectors(data_dir: &std::path::Path) -> Result<(), String> {
+    let approvals = data_dir.join(deltax_core::DETECTOR_APPROVALS);
+    let waiting = launch::waiting(&approvals);
+    if waiting.is_empty() {
+        println!("No detector is waiting for permission.");
+        return Ok(());
+    }
+    for request in waiting {
+        println!("Project: {}", request.project);
+        println!("Vision job: {}", request.job_name);
+        println!("Command: {}", request.command_line);
+        println!("Folder: {}", request.folder);
+        for (name, value) in &request.env {
+            println!("  {name}={value}");
+        }
+        let answer = ask("Allow it on this computer? It can do anything your account can. [y/N] ")?;
+        if matches!(answer.trim(), "y" | "Y" | "yes") {
+            launch::allow_waiting(&approvals, &request).map_err(|e| e.message)?;
+            println!("Allowed. The app starts it within a few seconds.");
+        } else {
+            println!("Not allowed.");
+        }
+    }
+    Ok(())
+}
+
+/// Print the detector commands that wait, and keep looking for what
+/// `deltax-pro remote detectors` allows: no window asks here.
+async fn watch_detectors(engine: Arc<Engine>, approvals: PathBuf) {
+    let mut told = Vec::new();
+    loop {
+        let (engine, file) = (engine.clone(), approvals.clone());
+        let looked = tokio::task::spawn_blocking(move || {
+            engine.vision_detectors();
+            launch::waiting(&file)
+        });
+        let Ok(waiting) = looked.await else { return };
+        for request in waiting.iter().filter(|r| !told.contains(*r)) {
+            println!(
+                "The Vision job {} waits to start a detector: {}\nTo allow it: deltax-pro remote detectors",
+                request.job_name, request.command_line
+            );
+        }
+        told = waiting;
+        tokio::time::sleep(DETECTOR_LOOK).await;
+    }
 }
 
 fn ask(question: &str) -> Result<String, String> {
@@ -408,8 +473,14 @@ mod tests {
         assert!(parse(args("--open"), SERVE)
             .unwrap_err()
             .contains("Unknown option"));
-        // `remote pair` takes the data folder only.
+        // `remote pair` and its like take the data folder only.
         assert!(parse(args("--port 9000"), &["--data-dir"]).is_err());
+    }
+
+    #[test]
+    fn no_waiting_detector_asks_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(detectors(dir.path()).is_ok());
     }
 
     #[test]

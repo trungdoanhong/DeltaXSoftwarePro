@@ -24,6 +24,7 @@ import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
 import { localText } from "../../features/plugins/bridge";
+import { useAccess } from "../../features/access/accessStore";
 import { useInstalledPlugins } from "../../features/plugins/catalog";
 import { openPanel } from "../../workspace/panels";
 import { CommitNumber } from "./fields";
@@ -560,6 +561,7 @@ const RUN_CHIP = { needsApproval: "warn", running: "ok", restarting: "warn", sto
  */
 export function DetectorLaunch({ job, run, saveJobNow, setExternal, editingAtFirst = false, onClose }: LaunchProps) {
   const t = useT();
+  const atComputer = useAccess((s) => s.status?.door !== "remote");
   const start = job.detector?.start ?? null;
   const [editing, setEditing] = useState(editingAtFirst);
   const close = () => {
@@ -595,8 +597,9 @@ export function DetectorLaunch({ job, run, saveJobNow, setExternal, editingAtFir
           const saved = await saveJobNow(withStart(job, next));
           if (!saved) return;
           close();
-          // Typed here by the operator, on this computer: that is the permission.
-          await act(() => api.visionAllowDetector(saved.id));
+          // Typed here by the operator, on this computer: that is the permission. A paired
+          // browser cannot give it.
+          await act(() => (atComputer ? api.visionAllowDetector(saved.id) : api.visionDetectors()));
         }}
       />
     );
@@ -624,12 +627,14 @@ export function DetectorLaunch({ job, run, saveJobNow, setExternal, editingAtFir
       </div>
       {state === "needsApproval" ? (
         <>
-          <p className="small faint">{t("vision.launch.askWhy")}</p>
+          <p className="small faint">{t(atComputer ? "vision.launch.askWhy" : "vision.launch.atComputer")}</p>
           <div className="row vis-wrap">
-            <button type="button" className="btn sm primary" disabled={busy} onClick={() => void act(() => api.visionAllowDetector(job.id))}>
-              <IconPlayerPlay size={14} aria-hidden />
-              {t("vision.launch.allow")}
-            </button>
+            {atComputer && (
+              <button type="button" className="btn sm primary" disabled={busy} onClick={() => void act(() => api.visionAllowDetector(job.id))}>
+                <IconPlayerPlay size={14} aria-hidden />
+                {t("vision.launch.allow")}
+              </button>
+            )}
             <button type="button" className="btn ghost sm" onClick={() => setEditing(true)}>
               {t("vision.launch.edit")}
             </button>

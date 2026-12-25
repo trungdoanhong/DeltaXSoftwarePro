@@ -10,7 +10,7 @@
 // pending requests. It tells the phone what to show. OWNER: ui-phone.
 import { create } from "zustand";
 import { turnOfPose } from "../../api/armPose";
-import type { ApiError, FollowTarget, WorkFrame } from "../../api/types";
+import type { ApiError, FollowRequest, FollowTarget, JogLease, WorkFrame } from "../../api/types";
 import { t } from "../../i18n";
 import { controlBlock, deviceBlock, motionBlock } from "../../panels/control/guard";
 import { Follower } from "../../panels/workspace/useFollow";
@@ -266,8 +266,12 @@ function watch(on: boolean) {
 }
 
 export const phoneDrive = {
-  /** An arm request belongs to one page and one setup until the switch check answers. */
-  async set(next: DriveSettings, controlAllowed: () => Promise<boolean>) {
+  /**
+   * An arm request belongs to one page and one setup until the switch check answers.
+   * `follow` starts the motion in the plugin's name: the core journals it and ends it when
+   * the plugin's control switch goes off.
+   */
+  async set(next: DriveSettings, controlAllowed: () => Promise<boolean>, follow: (request: FollowRequest) => Promise<JogLease>) {
     const prev = usePhoneDrive.getState().settings;
     if ((pending && pending.owner !== next.owner) || (prev?.on && prev.owner !== next.owner)) {
       throw { code: "conflict", message: "another plugin's page drives the robot with the phone now" } satisfies ApiError;
@@ -293,7 +297,7 @@ export const phoneDrive = {
       pending = null;
     }
     letGo();
-    follower = new Follower(next.device, next.feed, followChanged, streamFresh);
+    follower = new Follower(next.device, next.feed, followChanged, streamFresh, follow);
     set({ settings: next, blocked: blockOf(next), moving: false, ended: false });
     watch(true);
     recheck();

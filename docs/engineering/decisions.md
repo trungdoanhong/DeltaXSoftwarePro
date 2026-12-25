@@ -13,7 +13,7 @@ each believe they own a connection. The Rust Engine coordinates work and the
 shell adapts commands. The UI uses a typed API with a separate browser mock.
 The cost is keeping multiple adapters in sync. For every new command, review
 the [frontend contract](../../ARCHITECTURE.md#frontend-contract), shell tests,
-mock behaviour and explicit [remote classification](../../crates/deltax-remote/src/dispatch.rs).
+mock behaviour and its row in the [table of rights](../../crates/deltax-core/src/policy.rs).
 Revisit before adding a transport or a second process that owns devices.
 
 ### 02 · An ambiguous reply stops progress
@@ -98,3 +98,15 @@ goes to or the robot's setup changes. A variable that two programs write is
 still shared on purpose, because programs coordinate that way; what the app
 and its plugins write takes a name of its own in front. The cost is one more
 tick after each edit of such a program.
+
+### 11 · One table says who may do what
+
+The window, the browser door, the AI tools and the plugin pages each kept a
+list of what they let through, and the rights of an Elbot pendant were six
+files made by hand. One [table](../../crates/deltax-core/src/policy.rs) now
+has a row for every command and every door asks it. A command without a row is
+refused, and a test names it. Changing methods of the Engine take their caller,
+so the check that matters stays in the core. A pendant's rights live with its
+pairing, are given in Settings and go when it is unpaired. A plugin that moves
+a robot by phone does so in its own name. The cost is one more row for each
+new command.

@@ -6,6 +6,7 @@
 import type { Api } from "../commands";
 import type { RemoteSession } from "../remote";
 import type { AccessStatus, PairedDevice, RemoteStatus, Role } from "../types";
+import { DEVICE_GRANTS } from "../../features/access/model";
 import { db, delay, emit, fail, now } from "./state";
 
 type Slice = Pick<
@@ -20,6 +21,7 @@ type Slice = Pick<
   | "remoteStartPairing"
   | "remoteCancelPairing"
   | "remoteRemoveDevice"
+  | "remoteSetGrants"
 >;
 
 export const MOCK_PAIRING_CODE = "123456";
@@ -43,8 +45,8 @@ let lockedUntil = 0;
 
 const HOUR = 60 * 60 * 1000;
 let devices: PairedDevice[] = [
-  { id: "mock-phone", name: "Line 2 phone", pairedAt: now() - 30 * 24 * HOUR, lastSeen: now() - 2 * 60 * 1000 },
-  { id: "mock-laptop", name: "Office laptop", pairedAt: now() - 3 * 24 * HOUR, lastSeen: null },
+  { id: "mock-phone", name: "Line 2 phone", pairedAt: now() - 30 * 24 * HOUR, lastSeen: now() - 2 * 60 * 1000, grants: [] },
+  { id: "mock-laptop", name: "Office laptop", pairedAt: now() - 3 * 24 * HOUR, lastSeen: null, grants: [] },
 ];
 let pairing: RemoteStatus["pairing"] = null;
 
@@ -99,7 +101,7 @@ function engineerOnly() {
   }
 }
 
-function atTheComputer() {
+export function atTheComputer() {
   if (mockIsRemote) fail("unsupported", "This can only be done at the computer that runs the app.");
 }
 
@@ -174,6 +176,15 @@ export const accessMock: Slice = {
     devices = devices.filter((d) => d.id !== id);
     return remote();
   },
+  remoteSetGrants: async (id, asked) => {
+    engineerOnly();
+    const grants = asked.includes("jog") ? DEVICE_GRANTS.filter((g) => asked.includes(g)) : [];
+    const other = devices.find((d) => d.id !== id && d.grants.length > 0);
+    if (grants.length && other) fail("conflict", `${other.name} already has extra rights: take them from it, or unpair it, first.`);
+    if (!devices.some((d) => d.id === id)) fail("notFound", "This browser is not paired.");
+    devices = devices.map((d) => (d.id === id ? { ...d, grants } : d));
+    return remote();
+  },
 };
 
 /** The pairing side of `?door=remote`. */
@@ -183,7 +194,7 @@ export const mockRemoteSession: RemoteSession = {
     await delay(300);
     if (code !== MOCK_PAIRING_CODE) fail("permissionDenied", "That is not the code shown at the app.");
     paired = true;
-    devices = [...devices, { id: "mock-this", name: name.trim() || "Browser", pairedAt: now(), lastSeen: now() }];
+    devices = [...devices, { id: "mock-this", name: name.trim() || "Browser", pairedAt: now(), lastSeen: now(), grants: [] }];
     return access();
   },
   forget: async () => {

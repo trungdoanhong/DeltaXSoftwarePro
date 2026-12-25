@@ -72,7 +72,10 @@ async fn a_phone_connects_only_with_the_links_code() {
     // No link open: refused.
     assert!(engine.phone_offer_put("whatever12", "v=0\r\n").is_err());
     let link = engine
-        .phone_link_open(&["http://192.168.1.7:8787".to_string()])
+        .phone_link_open(
+            &["http://192.168.1.7:8787".to_string()],
+            CommandOrigin::Manual,
+        )
         .unwrap();
     assert_eq!(link.links.len(), 1);
     let url = &link.links[0].url;
@@ -106,7 +109,7 @@ async fn a_phone_connects_only_with_the_links_code() {
     assert!(engine.phone_answer_get("wrongcode0", id).is_err());
 
     // A new link: the old code no longer works.
-    let again = engine.phone_link_open(&[]).unwrap();
+    let again = engine.phone_link_open(&[], CommandOrigin::Manual).unwrap();
     assert_ne!(again.code, link.code);
     assert!(engine.phone_offer_put(&link.code, "v=0\r\n").is_err());
     engine.phone_link_close();
@@ -184,12 +187,15 @@ async fn a_phones_camera_is_taught_kept_and_used() {
         .map(|(eye, up)| picture(&cam, &looking(*eye, mid, *up)))
         .collect();
     let taught = engine
-        .phone_camera_teach(&PhoneCameraTeach {
-            phone: "phone-a".into(),
-            label: "Test phone".into(),
-            frames,
-            square_mm: SQUARE,
-        })
+        .phone_camera_teach(
+            &PhoneCameraTeach {
+                phone: "phone-a".into(),
+                label: "Test phone".into(),
+                frames,
+                square_mm: SQUARE,
+            },
+            CommandOrigin::Manual,
+        )
         .unwrap();
     assert!((taught.focal - 1010.0).abs() < 10.0, "{taught:?}");
     assert!(taught.rms_px < 0.5, "{taught:?}");
@@ -222,7 +228,10 @@ async fn a_phones_camera_is_taught_kept_and_used() {
     let kept = engine.phone_cameras().unwrap();
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].label, "Test phone");
-    assert!(engine.phone_camera_forget("phone-a").unwrap().is_empty());
+    assert!(engine
+        .phone_camera_forget("phone-a", CommandOrigin::Manual)
+        .unwrap()
+        .is_empty());
     assert!(engine.phone_cameras().unwrap().is_empty());
     // The sheet to print is drawn at true size.
     assert!(engine

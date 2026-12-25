@@ -21,6 +21,7 @@ import type {
   Detection,
   DeviceAction,
   DeviceConfig,
+  DeviceGrant,
   DeviceId,
   DeviceInfo,
   DeviceReconnect,
@@ -137,6 +138,8 @@ export interface Api {
   remoteCancelPairing(): Promise<RemoteStatus>;
   /** Unpair a browser. */
   remoteRemoveDevice(id: string): Promise<RemoteStatus>;
+  /** Give a paired device exactly these extra rights (an Elbot pendant's). */
+  remoteSetGrants(id: string, grants: DeviceGrant[]): Promise<RemoteStatus>;
 
   // ── AI control (MCP) — operator UI only ──
   mcpStatus(): Promise<McpStatus>;
@@ -488,6 +491,7 @@ export function makeApi({ invoke, subscribeEvents, native }: Transport): Api {
   remoteStartPairing: () => invoke("remote_start_pairing"),
   remoteCancelPairing: () => invoke("remote_cancel_pairing"),
   remoteRemoveDevice: (id) => invoke("remote_remove_device", { id }),
+  remoteSetGrants: (id, grants) => invoke("remote_set_grants", { id, grants }),
 
   appInfo: () => invoke("app_info"),
   checkUpdate: () => invoke("check_update"),

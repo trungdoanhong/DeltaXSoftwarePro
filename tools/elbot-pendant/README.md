@@ -58,43 +58,29 @@ while being composed and then masked.
 ## Operation
 
 Start with a simulated Elbot on an isolated test system. Pairing grants Operator access.
-A host administrator can allow Jog for one existing pairing by putting its public
-paired device ID alone in `elbot-pendant.id` in the host data directory. Verify the
-pairing on the host first. Never use a display name, password, cookie or pairing code.
-Keep this file writable only by the service owner. Reconnect the pendant to pick up
-the grant. Removing the file or unpairing revokes it. A new pairing needs a new grant.
+An engineer can give the pendant extra rights in the app: Settings > Access > Paired
+browsers, the key button next to the pendant. They are kept with the pairing. Unpairing
+removes them, and a new pairing starts without any. Only one paired device at a time can
+have extra rights. The host checks them on each request. Reconnect the pendant to show a
+new right.
 
-With the grant, a ready Elbot can be jogged directly at 1, 2, 5, 10 or 20 mm/s on
-X, Y and Z. Rotations and joint jogs remain limited to 1, 2 or 5 degrees/s.
-The higher speeds and live readout require the updated Remote host.
+| Right | What it allows without Engineer |
+|---|---|
+| Jog | Direct jog of a ready Elbot. The other rights need this one. |
+| Outputs | ON, OFF and Read M12 on a connected, homed and ready Elbot. Mode changes, analog outputs and arbitrary commands stay with the engineer. |
+| Motors on and release | Hold the motors, and release them after a review. |
+| Save points P1 to P16 | Save the current pose. No other variables. |
+| Connect and disconnect the Elbot | The link of the Elbot only. No ports or device setup. |
+| Dry run, run and finish programs | The saved programs of the active project. They can control other devices and outputs, so review them first. |
 
-To grant direct digital output control to the same Operator, put the same paired
-device ID alone in `elbot-pendant-io.id` in the host data directory. Protect it
-like the Jog file and reconnect the pendant. Both files must match this pairing.
-The host checks them on each request. Removing the I/O file revokes only this
-extra access. Unpairing revokes both grants. The I/O grant allows ON, OFF and
-Read M12 on a connected, homed and ready Elbot. Mode changes, analog outputs
-and arbitrary commands are outside the grant.
+X, Y and Z jog at 1, 2, 5, 10 or 20 mm/s. Rotations and joint jogs remain limited to 1, 2
+or 5 degrees/s. The higher speeds and live readout require the updated Remote host.
+Taking a right away ends a held jog, blocks further requests, and does not change the
+state of the motors or end a running program.
 
-To allow motor control without Engineer, place that same device ID alone in
-`elbot-pendant-motors.id` next to the Jog file, writable only by the service
-owner. Reconnect the pendant. Both the Jog and motor files must match the
-current pairing. The I/O grant is independent. Removing the motor file blocks
-further Operator motor requests, including a pending release. Removing a grant
-does not change the physical motor state.
-
-For direct Teach and Elbot link control, use `elbot-pendant-teach.id` and
-`elbot-pendant-link.id` respectively. Each optional file must contain the same
-public device ID as the Jog file. Protect them like the Jog file and reconnect
-the pendant. Removing either file revokes that Operator permission. These
-permissions do not grant access to arbitrary variables, ports or device setup.
-
-To grant saved program control, put the same paired device ID alone in
-`elbot-pendant-programs.id` alongside the Jog file. Restrict writes to the service
-owner and reconnect the pendant. Both files must match this pairing. This grants
-Dry run, Run and graceful finish in the active project. Review the saved programs
-before granting access. They can control other devices and outputs. Removing the
-grant prevents further Operator requests and does not end a running program.
+Hosts before this version kept the rights in `elbot-pendant.id`, `-io.id`, `-motors.id`,
+`-teach.id`, `-link.id` and `-programs.id` in the host data directory. The first start of
+the new version takes them over and deletes the files. Files written later do nothing.
 
 Manual drive queries still require Engineer. The pendant locks
 Engineer after two minutes without an accepted action and on loss of the session.

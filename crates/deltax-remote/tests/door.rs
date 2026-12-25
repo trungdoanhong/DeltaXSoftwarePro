@@ -64,6 +64,24 @@ fn http() -> reqwest::Client {
     reqwest::Client::new()
 }
 
+/// Give the paired device `id` one right more, or take it away.
+async fn right(cell: &Cell, id: &str, grant: DeviceGrant, on: bool) {
+    let mut grants = cell
+        .door
+        .status()
+        .await
+        .devices
+        .into_iter()
+        .find(|d| d.id == id)
+        .expect("paired")
+        .grants;
+    grants.retain(|g| *g != grant);
+    if on {
+        grants.push(grant);
+    }
+    cell.door.set_grants(id, grants).await.unwrap();
+}
+
 /// A browser: an HTTP client and the cookie it was given.
 struct Browser {
     base: String,
@@ -953,9 +971,8 @@ async fn only_the_granted_pairing_can_jog_an_elbot_as_operator() {
     let id = cell.door.status().await.devices[0].id.clone();
     let mut other = Browser::new(&cell);
     other.pair(&cell, "Elbot Touch 1.83").await;
-    let grant = cell.engine.data_dir().join("elbot-pendant.id");
     assert!(pad.ok("access_lock", json!({})).await["pendantJog"].is_null());
-    std::fs::write(&grant, &id).unwrap();
+    right(&cell, &id, DeviceGrant::Jog, true).await;
     let access = pad.ok("access_lock", json!({})).await;
     assert_eq!(access["role"], "operator");
     assert_eq!(access["pendantJog"], true);
@@ -986,16 +1003,142 @@ async fn only_the_granted_pairing_can_jog_an_elbot_as_operator() {
             .0,
         403
     );
-    for name in ["jog_pulse", "jog_stop"] {
-        assert_eq!(pad.refused(name, json!({"lease":1})).await.0, 403);
-    }
-    std::fs::remove_file(&grant).unwrap();
+    assert_eq!(pad.refused("jog_pulse", json!({"lease":1})).await.0, 403);
+    right(&cell, &id, DeviceGrant::Jog, false).await;
     assert!(pad.ok("access_lock", json!({})).await["pendantJog"].is_null());
-    std::fs::write(&grant, &id).unwrap();
+    right(&cell, &id, DeviceGrant::Jog, true).await;
     cell.door.remove_device(&id).await.unwrap();
     assert_eq!(pad.call("access_lock", json!({})).await.0, 401);
     pad.pair(&cell, "Elbot Touch 1.83").await;
     assert!(pad.ok("access_lock", json!({})).await["pendantJog"].is_null());
+    cell.door.shutdown().await;
+    cell.engine.shutdown().await;
+}
+
+/// The rights of a pendant are given by an engineer, one device at a time, and end with the
+/// pairing.
+#[tokio::test(flavor = "multi_thread")]
+async fn rights_are_given_and_taken_by_an_engineer() {
+    let cell = cell().await;
+    cell.engine
+        .access_set_password(None, Some("test engineer"), manual())
+        .unwrap();
+    let mut pad = Browser::new(&cell);
+    pad.pair(&cell, "Pendant").await;
+    let id = cell.door.status().await.devices[0].id.clone();
+    let all = json!(["programs", "jog", "outputs", "jog"]);
+    let give = json!({ "id": id, "grants": all });
+    assert_eq!(pad.refused("remote_set_grants", give.clone()).await.0, 403);
+
+    let mut engineer = Browser::new(&cell);
+    engineer.pair(&cell, "Laptop").await;
+    engineer
+        .ok("access_unlock", json!({"password":"test engineer"}))
+        .await;
+    let status = engineer.ok("remote_set_grants", give).await;
+    assert_eq!(
+        status["devices"][0]["grants"],
+        json!(["jog", "outputs", "programs"])
+    );
+    // Without Jog there are no others, and another device must wait its turn.
+    let laptop = cell.door.status().await.devices[1].id.clone();
+    let both = json!({ "id": laptop, "grants": ["jog"] });
+    let refused = engineer.refused("remote_set_grants", both.clone()).await;
+    assert_eq!(refused.1, "conflict");
+    engineer
+        .ok(
+            "remote_set_grants",
+            json!({ "id": id, "grants": ["outputs"] }),
+        )
+        .await;
+    assert!(cell.door.status().await.devices[0].grants.is_empty());
+    engineer.ok("remote_set_grants", both).await;
+
+    // Being an engineer gives no right: a pendant's call asks for its own.
+    for name in [
+        "pendant_output",
+        "pendant_teach",
+        "pendant_connect",
+        "pendant_run",
+    ] {
+        assert_eq!(engineer.refused(name, json!({})).await.0, 403, "{name}");
+    }
+    // Gone with the pairing.
+    cell.door.remove_device(&laptop).await.unwrap();
+    engineer.pair(&cell, "Laptop").await;
+    assert!(cell
+        .door
+        .status()
+        .await
+        .devices
+        .iter()
+        .all(|d| d.grants.is_empty()));
+    cell.door.shutdown().await;
+    cell.engine.shutdown().await;
+}
+
+/// Until now a pendant's rights were six files with its id. They are taken over once.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_old_right_files_are_taken_over_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(
+        data.join("remote.json"),
+        r#"{"version":1,"devices":[
+            {"id":"a1","name":"Pendant","token":"00","pairedAt":1},
+            {"id":"b2","name":"Phone","token":"01","pairedAt":2}]}"#,
+    )
+    .unwrap();
+    let file = |name: &str| data.join(format!("elbot-pendant{name}.id"));
+    std::fs::write(file(""), "a1\n").unwrap();
+    std::fs::write(file("-io"), "a1").unwrap();
+    std::fs::write(file("-motors"), "b2").unwrap();
+    let engine = Engine::with_dirs(data.clone(), dir.path().join("projects"))
+        .await
+        .unwrap();
+    let door = || {
+        RemoteController::new(
+            engine.clone(),
+            assets_from_dir(dir.path().to_path_buf()),
+            Some(Headless { port: Some(0) }),
+        )
+    };
+    let devices = door().status().await.devices;
+    assert_eq!(
+        devices[0].grants,
+        vec![DeviceGrant::Jog, DeviceGrant::Outputs]
+    );
+    assert!(devices[1].grants.is_empty());
+    assert!(!file("").exists() && !file("-io").exists() && !file("-motors").exists());
+    // A file made later does nothing.
+    std::fs::write(file("-link"), "a1").unwrap();
+    let again = door().status().await.devices;
+    assert_eq!(again[0].grants, devices[0].grants);
+    engine.shutdown().await;
+}
+
+/// A detector's command is any program of the computer: a browser cannot allow one, engineer
+/// or not. Neither can it try the operator PIN.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_engineer_browser_cannot_allow_a_detector() {
+    let cell = cell().await;
+    cell.engine
+        .access_set_password(None, Some("test engineer"), manual())
+        .unwrap();
+    let mut laptop = Browser::new(&cell);
+    laptop.pair(&cell, "Laptop").await;
+    laptop
+        .ok("access_unlock", json!({"password":"test engineer"}))
+        .await;
+    for name in [
+        "vision_allow_detector",
+        "vision_create_detector",
+        "check_operator_pin",
+    ] {
+        let refused = laptop.refused(name, json!({"job":"job1","pin":"1"})).await;
+        assert_eq!(refused, (422, "unsupported".to_string()), "{name}");
+    }
     cell.door.shutdown().await;
     cell.engine.shutdown().await;
 }
@@ -1072,25 +1215,23 @@ async fn pendant_controller() {
         .into_iter()
         .find(|d| d.name == "Operator pendant")
         .unwrap();
-    std::fs::write(cell.engine.data_dir().join("elbot-pendant.id"), &paired.id).unwrap();
+    right(&cell, &paired.id, DeviceGrant::Jog, true).await;
     let access = pad.ok("access_lock", json!({})).await;
     assert_eq!(access["role"], "operator");
     assert_eq!(access["pendantJog"], true);
     assert!(access.get("pendantIo").is_none());
-    let io_grant = cell.engine.data_dir().join("elbot-pendant-io.id");
     let output = json!({"device":id,"bank":0,"index":1,"on":true,"previous":-1,"mode":"pnp"});
     assert_eq!(pad.refused("pendant_output", output.clone()).await.0, 403);
     pad.refused("pendant_read_mode", json!({"device":id})).await;
-    std::fs::write(&io_grant, &paired.id).unwrap();
+    right(&cell, &paired.id, DeviceGrant::Outputs, true).await;
     let access = pad.ok("access_lock", json!({})).await;
     assert_eq!(access["role"], "operator");
     assert_eq!(access["pendantIo"], true);
     assert!(access.get("pendantMotors").is_none());
-    let motors = cell.engine.data_dir().join("elbot-pendant-motors.id");
     let target = json!({"device":id});
     pad.refused("pendant_review_release", target.clone()).await;
     pad.refused("pendant_hold_motors", target.clone()).await;
-    std::fs::write(&motors, &paired.id).unwrap();
+    right(&cell, &paired.id, DeviceGrant::Motors, true).await;
     let access = pad.ok("access_lock", json!({})).await;
     assert_eq!(access["role"], "operator");
     assert_eq!(access["pendantMotors"], true);
@@ -1148,9 +1289,9 @@ async fn pendant_controller() {
         json!({"device":id,"bank":1,"index":2,"previous":-1,"on":true}),
     )
     .await;
-    std::fs::remove_file(&io_grant).unwrap();
+    right(&cell, &paired.id, DeviceGrant::Outputs, false).await;
     pad.refused("pendant_output", output).await;
-    std::fs::write(&io_grant, &paired.id).unwrap();
+    right(&cell, &paired.id, DeviceGrant::Outputs, true).await;
     for (field, bad) in [
         ("device", json!("another")),
         ("feed", json!(21)),
@@ -1182,8 +1323,6 @@ async fn pendant_controller() {
         .spawn()
         .unwrap();
     let mut stdin = child.stdin.take().unwrap();
-    let teach_grant = cell.engine.data_dir().join("elbot-pendant-teach.id");
-    let link_grant = cell.engine.data_dir().join("elbot-pendant-link.id");
     let endpoint =
         json!({"device":id,"project":cell.engine.project_info().path,"link":arm.config.link});
     let mut teach = endpoint.clone();
@@ -1200,9 +1339,9 @@ async fn pendant_controller() {
     teach["shown"] = json!([p.x + 0.01, p.y, p.z, p.w, p.u, p.v]);
     pad.refused("pendant_teach", teach.clone()).await;
     pad.refused("pendant_disconnect", endpoint.clone()).await;
-    std::fs::write(&teach_grant, &paired.id).unwrap();
+    right(&cell, &paired.id, DeviceGrant::Teach, true).await;
     pad.refused("pendant_disconnect", endpoint.clone()).await;
-    std::fs::write(&link_grant, &paired.id).unwrap();
+    right(&cell, &paired.id, DeviceGrant::Link, true).await;
     let access = pad.ok("access_lock", json!({})).await;
     assert_eq!(access["pendantTeach"], true);
     assert_eq!(access["pendantLink"], true);
@@ -1266,16 +1405,15 @@ async fn pendant_controller() {
         cell.engine.get_var("P15").unwrap().value,
         VarValue::Number(3.)
     );
-    std::fs::remove_file(&teach_grant).unwrap();
+    right(&cell, &paired.id, DeviceGrant::Teach, false).await;
     pad.refused("pendant_teach", teach.clone()).await;
-    std::fs::write(&teach_grant, &paired.id).unwrap();
-    let programs = cell.engine.data_dir().join("elbot-pendant-programs.id");
+    right(&cell, &paired.id, DeviceGrant::Teach, true).await;
     assert!(pad
         .ok("access_lock", json!({}))
         .await
         .get("pendantPrograms")
         .is_none());
-    std::fs::write(&programs, &paired.id).unwrap();
+    right(&cell, &paired.id, DeviceGrant::Programs, true).await;
     let access = pad.ok("access_lock", json!({})).await;
     assert_eq!(access["role"], "operator");
     assert_eq!(access["pendantPrograms"], true);
@@ -1329,9 +1467,9 @@ async fn pendant_controller() {
         if matches!(name, "pendant_run" | "pendant_dry_run" | "pendant_finish") {
             let args = &req["args"];
             other.refused(name, args.clone()).await;
-            std::fs::remove_file(&programs).unwrap();
+            right(&cell, &paired.id, DeviceGrant::Programs, false).await;
             pad.refused(name, args.clone()).await;
-            std::fs::write(&programs, &paired.id).unwrap();
+            right(&cell, &paired.id, DeviceGrant::Programs, true).await;
             for (key, value) in [
                 ("project", json!("stale")),
                 ("program", json!("other")),
@@ -1367,9 +1505,9 @@ async fn pendant_controller() {
         }
         if name == "pendant_connect" {
             other.refused(name, endpoint.clone()).await;
-            std::fs::remove_file(&link_grant).unwrap();
+            right(&cell, &paired.id, DeviceGrant::Link, false).await;
             pad.refused(name, endpoint.clone()).await;
-            std::fs::write(&link_grant, &paired.id).unwrap();
+            right(&cell, &paired.id, DeviceGrant::Link, true).await;
         }
         if name == "jog_pulse" && legacy_pulse {
             pad.refused("pendant_disconnect", endpoint.clone()).await;
@@ -1392,13 +1530,25 @@ async fn pendant_controller() {
                 .into_iter()
                 .find(|d| d.name == "Simulated pendant")
                 .unwrap();
-            std::fs::write(cell.engine.data_dir().join("elbot-pendant.id"), engineer.id).unwrap();
+            // One device at a time holds rights.
+            let held = cell
+                .door
+                .status()
+                .await
+                .devices
+                .into_iter()
+                .find(|d| d.id == paired.id)
+                .unwrap()
+                .grants;
+            cell.door.set_grants(&paired.id, vec![]).await.unwrap();
+            right(&cell, &engineer.id, DeviceGrant::Jog, true).await;
             let nonce = remote.ok(name, target.clone()).await;
             let mut check = json!({"nonce":nonce,"supported":false,"confirmed":true,"device":id});
             remote.refused("pendant_release", check.clone()).await;
             check["supported"] = json!(true);
             remote.refused("pendant_release", check).await;
-            std::fs::write(cell.engine.data_dir().join("elbot-pendant.id"), &paired.id).unwrap();
+            cell.door.set_grants(&engineer.id, vec![]).await.unwrap();
+            cell.door.set_grants(&paired.id, held).await.unwrap();
             let release = "pendant_release";
             for field in ["supported", "confirmed", "extra", "lock", "revoke"] {
                 let nonce = pad.ok(name, target.clone()).await;
@@ -1408,11 +1558,11 @@ async fn pendant_controller() {
                     "lock" => {
                         pad.ok("access_lock", json!({})).await;
                     }
-                    "revoke" => std::fs::remove_file(&motors).unwrap(),
+                    "revoke" => right(&cell, &paired.id, DeviceGrant::Motors, false).await,
                     _ => invalid[field] = json!(false),
                 }
                 pad.refused(release, invalid).await;
-                std::fs::write(&motors, &paired.id).unwrap();
+                right(&cell, &paired.id, DeviceGrant::Motors, true).await;
                 pad.refused(release, valid).await;
             }
         }
@@ -1424,9 +1574,9 @@ async fn pendant_controller() {
             pad.refused(name, json!({"device":id,"enabled":false}))
                 .await;
             pad.refused(name, json!({"device":"wrong"})).await;
-            std::fs::remove_file(&motors).unwrap();
+            right(&cell, &paired.id, DeviceGrant::Motors, false).await;
             pad.refused(name, target.clone()).await;
-            std::fs::write(&motors, &paired.id).unwrap();
+            right(&cell, &paired.id, DeviceGrant::Motors, true).await;
         }
         let home = name == "device_action" && req["args"]["action"]["type"] == "home";
         let client = if matches!(

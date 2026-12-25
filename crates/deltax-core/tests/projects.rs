@@ -153,7 +153,11 @@ async fn a_cell_left_for_another_project_connects_again_when_it_is_reopened_even
         .await
         .expect("new project");
     assert!(engine.list_devices().is_empty());
-    assert!(engine.connect_project_devices().await.is_empty());
+    assert!(engine
+        .connect_project_devices(CommandOrigin::Manual)
+        .await
+        .unwrap()
+        .is_empty());
 
     // Back to the belt cell, with the cables in other sockets: the robot is now where the
     // conveyor was, the conveyor on a new port.
@@ -168,7 +172,10 @@ async fn a_cell_left_for_another_project_connects_again_when_it_is_reopened_even
         .list_devices()
         .iter()
         .all(|d| d.connection == ConnectionState::Disconnected));
-    let report = engine.connect_project_devices().await;
+    let report = engine
+        .connect_project_devices(CommandOrigin::Manual)
+        .await
+        .unwrap();
     println!("{report:#?}");
     assert!(report.iter().all(|r| r.error.is_none()), "{report:#?}");
     let robot = device(&engine, "Delta X 2");
@@ -187,7 +194,10 @@ async fn a_cell_left_for_another_project_connects_again_when_it_is_reopened_even
     );
 
     // Connecting again changes nothing.
-    let again = engine.connect_project_devices().await;
+    let again = engine
+        .connect_project_devices(CommandOrigin::Manual)
+        .await
+        .unwrap();
     assert!(again
         .iter()
         .all(|r| r.error.is_none() && r.moved_from.is_none()));
@@ -197,7 +207,10 @@ async fn a_cell_left_for_another_project_connects_again_when_it_is_reopened_even
     let engine = engine_again(dir.path(), bench.clone()).await;
     let robot = device(&engine, "Delta X 2");
     assert_eq!(port_of(&robot), "/dev/cu.usbserial-1130");
-    let report = engine.connect_project_devices().await;
+    let report = engine
+        .connect_project_devices(CommandOrigin::Manual)
+        .await
+        .unwrap();
     assert!(report
         .iter()
         .all(|r| r.error.is_none() && r.moved_from.is_none()));
@@ -226,7 +239,10 @@ async fn a_device_that_is_not_there_is_reported_and_the_others_connect() {
         .open_project(&path, CommandOrigin::Manual)
         .await
         .unwrap();
-    let report = engine.connect_project_devices().await;
+    let report = engine
+        .connect_project_devices(CommandOrigin::Manual)
+        .await
+        .unwrap();
     assert!(report[0].error.is_none(), "{report:#?}");
     let missing = report[1].error.as_ref().expect("the conveyor is missing");
     assert_eq!(missing.code, ErrorCode::NotFound);
@@ -239,6 +255,44 @@ async fn a_device_that_is_not_there_is_reported_and_the_others_connect() {
         device(&engine, "X Conveyor").connection,
         ConnectionState::Disconnected
     );
+    engine.shutdown().await;
+}
+
+/// "Check new ports automatically" is off: a port that is not known to be the device's is not
+/// opened, and the message says why the device was not looked for there.
+#[tokio::test(start_paused = true)]
+async fn with_the_port_check_off_only_known_ports_are_opened() {
+    let dir = tempfile::tempdir().unwrap();
+    let bench = Arc::new(Bench::default());
+    let engine = engine(dir.path(), bench.clone()).await;
+    belt_cell(&engine, &bench).await;
+    let path = engine.project_info().path;
+    engine
+        .new_project("Other", None, CommandOrigin::Manual)
+        .await
+        .unwrap();
+    let mut settings = engine.get_settings();
+    settings.safety.auto_probe_ports = false;
+    engine
+        .set_settings(settings, CommandOrigin::Manual)
+        .unwrap();
+
+    // The conveyor is on another socket; its adapter has no serial number.
+    bench.unplug_all();
+    bench.plug("/dev/cu.usbserial-1140", CH340, None, "delta-x-2");
+    bench.plug("/dev/cu.usbserial-9", CH340, None, "x-conveyor");
+    engine
+        .open_project(&path, CommandOrigin::Manual)
+        .await
+        .unwrap();
+    let report = engine
+        .connect_project_devices(CommandOrigin::Manual)
+        .await
+        .unwrap();
+    assert!(report[0].error.is_none(), "{report:#?}");
+    let missing = report[1].error.as_ref().expect("not looked for elsewhere");
+    assert_eq!(missing.code, ErrorCode::NotFound);
+    assert!(missing.message.contains("by hand"), "{}", missing.message);
     engine.shutdown().await;
 }
 
@@ -277,7 +331,10 @@ async fn two_identical_robots_that_both_moved_are_left_to_the_user() {
         .open_project(&path, CommandOrigin::Manual)
         .await
         .unwrap();
-    let report = engine.connect_project_devices().await;
+    let report = engine
+        .connect_project_devices(CommandOrigin::Manual)
+        .await
+        .unwrap();
     for line in &report {
         let error = line.error.as_ref().expect("not guessed");
         assert_eq!(error.code, ErrorCode::Conflict, "{error:?}");
@@ -679,6 +736,7 @@ async fn the_production_journal_keeps_runs_counts_and_faults_over_a_restart() {
             0,
             u64::MAX,
             7 * 60,
+            CommandOrigin::Manual,
         )
         .unwrap();
     let text = std::fs::read_to_string(csv.with_extension("csv")).unwrap();
@@ -702,7 +760,9 @@ async fn the_production_journal_keeps_runs_counts_and_faults_over_a_restart() {
 
     // A project file carries the setup to another cell, not this cell's history.
     let file = dir.path().join("cell.dxproject");
-    engine.export_project(file.to_str().unwrap()).unwrap();
+    engine
+        .export_project(file.to_str().unwrap(), CommandOrigin::Manual)
+        .unwrap();
     engine
         .open_project(file.to_str().unwrap(), manual())
         .await
@@ -743,7 +803,7 @@ async fn a_project_file_opens_on_another_computer_with_its_programs_and_devices(
         .unwrap();
     let file = here.path().join("Belt cell");
     engine
-        .export_project(file.to_str().unwrap())
+        .export_project(file.to_str().unwrap(), CommandOrigin::Manual)
         .expect("exported");
     let file = here.path().join("Belt cell.dxproject");
     assert!(file.is_file());
@@ -763,7 +823,10 @@ async fn a_project_file_opens_on_another_computer_with_its_programs_and_devices(
     assert!(info
         .path
         .starts_with(there.path().join("projects").to_str().unwrap()));
-    let report = engine.connect_project_devices().await;
+    let report = engine
+        .connect_project_devices(CommandOrigin::Manual)
+        .await
+        .unwrap();
     assert!(report.iter().all(|r| r.error.is_none()), "{report:#?}");
     assert_eq!(port_of(&device(&engine, "Delta X 2")), "COM7");
     assert_eq!(port_of(&device(&engine, "X Conveyor")), "COM3");

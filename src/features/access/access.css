@@ -206,3 +206,23 @@
   text-align: center;
   box-shadow: var(--shadow);
 }
+
+/* ── the extra rights of a paired device ── */
+.acc-rights {
+  display: flex;
+  flex-direction: column;
+  margin: var(--gap-sm) 0;
+  padding: 0;
+  list-style: none;
+}
+.acc-rights li {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-md);
+  padding: var(--gap-sm) 0;
+  border-bottom: 1px solid var(--border);
+}
+.acc-rights-note {
+  color: var(--warning);
+  font-weight: 500;
+}

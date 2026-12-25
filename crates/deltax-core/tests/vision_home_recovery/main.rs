@@ -361,7 +361,7 @@ async fn true_size_prints_for_each_simulated_mount() {
             };
             let path = dest.with_extension(ext);
             engine
-                .export_home_board(&id, request, path.to_str().unwrap())
+                .export_home_board(&id, request, path.to_str().unwrap(), Manual)
                 .unwrap();
             let page = std::fs::read_to_string(path).unwrap();
             prints::check_grid(&page, width, height, square, parity);
@@ -416,12 +416,12 @@ async fn true_size_prints_for_each_simulated_mount() {
     }
     let out = dest.to_str().unwrap();
     std::fs::write(out, "keep").unwrap();
-    assert!(engine.export_home_board(&id, request, out).is_err()); // SVG with a PDF suffix
+    assert!(engine.export_home_board(&id, request, out, Manual).is_err()); // SVG with a PDF suffix
     request.format = Pdf;
     request.squares = HomeSquares::default();
-    assert!(engine.export_home_board(&id, request, out).is_err()); // too large for A4
+    assert!(engine.export_home_board(&id, request, out, Manual).is_err()); // too large for A4
     engine.disconnect_device(&id, Manual).await.unwrap();
     request.paper = A3;
-    assert!(engine.export_home_board(&id, request, out).is_err());
+    assert!(engine.export_home_board(&id, request, out, Manual).is_err());
     assert_eq!(std::fs::read_to_string(out).unwrap(), "keep");
 }

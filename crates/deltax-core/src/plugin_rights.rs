@@ -32,11 +32,13 @@
 //! | `control.act` | `devices.control` | `{ device, action }` | the outcome |
 //! | `control.run` | `devices.control` | `{ program, device? }` | the program's worker |
 //! | `control.stopProgram` | `devices.control` | `{ program }` | the program's worker |
+//! | `phone.follow` | `phone` + `devices.control` | `{ device, feed? }` | the lease of the follow |
 //! | `helper.state` | `helper` | – | how the app runs its helper program |
 //! | `helper.fetch` | `helper` | like `net.fetch`, `{ path }` instead of `url` | like `net.fetch` |
 //!
 //! `picked.*` are reached only by the window's side of the bridge, after the user chose the
-//! file in the system's dialog: the page cannot name a path itself.
+//! file in the system's dialog: the page cannot name a path itself. So is `phone.follow`: the
+//! window's drive keeps the rules of a robot that follows a phone.
 //!
 //! OWNER: ui-plugins with lead (the control gate is the engine's).
 
@@ -354,7 +356,7 @@ impl Engine {
 
     /// Turn developer mode on or off. Only the person at the computer.
     pub fn plugin_set_developer_mode(&self, on: bool, origin: CommandOrigin) -> Result<Settings> {
-        crate::plugins::only_at_the_computer(&origin)?;
+        Self::ensure_at_the_computer(&origin, "install, run or change plugins")?;
         let saved = self
             .settings
             .set_plugins(PluginSettings { developer_mode: on })?;
@@ -386,7 +388,7 @@ impl Engine {
         on: bool,
         origin: CommandOrigin,
     ) -> Result<PluginInfo> {
-        crate::plugins::only_at_the_computer(&origin)?;
+        Self::ensure_at_the_computer(&origin, "install, run or change plugins")?;
         let info = self.plugins.get(id)?;
         if on {
             if !info
@@ -588,7 +590,6 @@ impl Engine {
         };
         match method {
             "vision.jobs" => {
-                needs(PluginPermission::CameraRead)?;
                 let jobs: Vec<Value> = self
                     .vision_state()
                     .jobs
@@ -610,7 +611,6 @@ impl Engine {
                 Ok(Value::Array(jobs))
             }
             "vision.picture" => {
-                needs(PluginPermission::CameraRead)?;
                 let arg: JobArg = params(method, value)?;
                 let (vision, tool) = (
                     self.vision.clone(),
@@ -629,7 +629,6 @@ impl Engine {
                 }))
             }
             "vision.found" => {
-                needs(PluginPermission::CameraRead)?;
                 let arg: JobArg = params(method, value)?;
                 let (vision, tool) = (
                     self.vision.clone(),
@@ -672,7 +671,6 @@ impl Engine {
                 }))
             }
             "vision.useFinder" => {
-                needs(PluginPermission::Helper)?;
                 if !plugin.manifest.helper.as_ref().is_some_and(|h| h.finder) {
                     return Err(refused(format!(
                         "plugin {id} brings no finder for Vision (\"helper\": {{ \"finder\": true }})"
@@ -682,19 +680,16 @@ impl Engine {
                 self.plugin_use_finder(id, args)
             }
             "journal.picture" => {
-                needs(PluginPermission::CameraRead)?;
                 let arg: PathArg = params(method, value)?;
                 Ok(json!({ "dataUrl": self.production_picture(&arg.path)? }))
             }
             "journal.report" => {
-                needs(PluginPermission::JournalRead)?;
                 let args: ReportArgs = params(method, value)?;
                 let to = args.to.unwrap_or_else(|| now_ms() + 1);
                 let from = args.from.unwrap_or(to.saturating_sub(24 * 3600 * 1000));
                 Ok(serde_json::to_value(self.production_report(from, to))?)
             }
             "devices.list" => {
-                needs(PluginPermission::DevicesRead)?;
                 let devices: Vec<Value> = self
                     .list_devices()
                     .into_iter()
@@ -713,7 +708,6 @@ impl Engine {
                 Ok(Value::Array(devices))
             }
             "devices.log" => {
-                needs(PluginPermission::DevicesRead)?;
                 let args: LogArgs = params(method, value)?;
                 let page = self.log_query(LogQuery {
                     device: args.device,
@@ -724,7 +718,6 @@ impl Engine {
                 Ok(serde_json::to_value(page)?)
             }
             "programs.dryRun" => {
-                needs(PluginPermission::ProgramsTry)?;
                 let args: TryArgs = params(method, value)?;
                 if args.show {
                     // The window shows it; the core only checks the plugin may.
@@ -753,34 +746,28 @@ impl Engine {
                 Ok(serde_json::to_value(report)?)
             }
             "view.show" => {
-                needs(PluginPermission::ViewDraw)?;
                 let args: ShowPath = params(method, value)?;
                 self.plugin_path(args)
             }
             "variables.list" => {
-                needs(PluginPermission::VariablesRead)?;
                 let args: PrefixArg = params(method, value)?;
                 Ok(serde_json::to_value(self.list_vars(args.prefix))?)
             }
             "variables.get" => {
-                needs(PluginPermission::VariablesRead)?;
                 let arg: NameArg = params(method, value)?;
                 Ok(serde_json::to_value(self.get_var(&arg.name)?)?)
             }
             "variables.set" => {
-                needs(PluginPermission::VariablesWrite)?;
                 let set: SetVar = params(method, value)?;
                 self.plugin_set_var(plugin, set)?;
                 Ok(Value::Null)
             }
             "files.list" | "files.read" | "files.write" | "files.delete" => {
-                needs(PluginPermission::Files)?;
                 let folder = self.plugin_folder(id)?;
                 let method = method.to_string();
                 crate::vision_ext::blocking(move || files_call(&folder, &method, value)).await
             }
             "picked.read" => {
-                needs(PluginPermission::FilesPick)?;
                 let args: ReadArgs = params(method, value)?;
                 let size = std::fs::metadata(&args.path)?.len();
                 if size > MAX_CHUNK as u64 {
@@ -791,15 +778,12 @@ impl Engine {
                 Ok(encoded(std::fs::read(&args.path)?, args.encoding))
             }
             "picked.write" => {
-                needs(PluginPermission::FilesPick)?;
                 let args: WriteArgs = params(method, value)?;
                 let bytes = decode(args.text, args.base64)?;
                 std::fs::write(&args.path, bytes)?;
                 Ok(Value::Null)
             }
             "picked.export" => {
-                needs(PluginPermission::FilesPick)?;
-                needs(PluginPermission::Files)?;
                 let args: ExportArgs = params(method, value)?;
                 let folder = self.plugin_folder(id)?;
                 let from = if args.from.trim().is_empty() || args.from.trim() == "." {
@@ -812,7 +796,6 @@ impl Engine {
                 Ok(json!({ "files": files }))
             }
             "net.fetch" => {
-                needs(PluginPermission::Network)?;
                 let args: FetchArgs = params(method, value)?;
                 let url = args
                     .url
@@ -826,14 +809,10 @@ impl Engine {
                 }
                 self.plugin_fetch(plugin, &url, args).await
             }
-            "helper.state" => {
-                needs(PluginPermission::Helper)?;
-                Ok(serde_json::to_value(
-                    self.plugin_now(plugin.clone()).helper_run,
-                )?)
-            }
+            "helper.state" => Ok(serde_json::to_value(
+                self.plugin_now(plugin.clone()).helper_run,
+            )?),
             "helper.fetch" => {
-                needs(PluginPermission::Helper)?;
                 let args: FetchArgs = params(method, value)?;
                 let port = self.plugin_now.helpers.port_of(id).ok_or_else(|| {
                     Error::new(
@@ -846,15 +825,11 @@ impl Engine {
                 let url = format!("http://127.0.0.1:{port}/{path}");
                 self.plugin_fetch(plugin, &url, args).await
             }
-            "control.state" => {
-                needs(PluginPermission::DevicesControl)?;
-                Ok(json!({
-                    "allowed": self.plugin_may_control(id),
-                    "cell": self.cell_state(),
-                }))
-            }
-            "control.act" | "control.run" | "control.stopProgram" => {
-                needs(PluginPermission::DevicesControl)?;
+            "control.state" => Ok(json!({
+                "allowed": self.plugin_may_control(id),
+                "cell": self.cell_state(),
+            })),
+            "control.act" | "control.run" | "control.stopProgram" | "phone.follow" => {
                 self.plugin_control(plugin, method, value).await
             }
             _ => Err(Error::unsupported(format!(
@@ -1136,6 +1111,15 @@ impl Engine {
                         origin,
                     )
                     .and_then(|worker| Ok(serde_json::to_value(worker)?));
+                (what, result)
+            }
+            "phone.follow" => {
+                let args: FollowRequest = params(method, value)?;
+                let what = format!("{} follows the phone", args.device.trim());
+                let result = self
+                    .follow_start(args, origin)
+                    .await
+                    .and_then(|lease| Ok(serde_json::to_value(lease)?));
                 (what, result)
             }
             _ => {

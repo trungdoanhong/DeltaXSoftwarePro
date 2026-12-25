@@ -7,13 +7,24 @@
 //! `deltax-pro remote pair` reaches a door that is already running.
 
 use deltax_core::files::{self, JsonFile};
-use deltax_core::{now_ms, Error, ErrorCode, PairedDevice, PairingCode, Result};
+use deltax_core::{now_ms, DeviceGrant, Error, ErrorCode, PairedDevice, PairingCode, Result};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 const FILE: &str = "remote.json";
+/// 2: the extra rights are here, not in the `elbot-pendant*.id` files.
+const VERSION: u32 = 2;
+/// Where the rights were until version 2, each file with the id of one paired device.
+const RIGHT_FILES: [(&str, DeviceGrant); 6] = [
+    ("elbot-pendant.id", DeviceGrant::Jog),
+    ("elbot-pendant-io.id", DeviceGrant::Outputs),
+    ("elbot-pendant-motors.id", DeviceGrant::Motors),
+    ("elbot-pendant-teach.id", DeviceGrant::Teach),
+    ("elbot-pendant-link.id", DeviceGrant::Link),
+    ("elbot-pendant-programs.id", DeviceGrant::Programs),
+];
 /// How long a pairing code can be used.
 pub const PAIRING_TTL_MS: u64 = 5 * 60 * 1000;
 /// Wrong codes before the waiting code is thrown away.
@@ -42,6 +53,8 @@ struct StoredDevice {
     paired_at: u64,
     #[serde(default)]
     last_seen: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    grants: Vec<DeviceGrant>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -84,9 +97,96 @@ impl Store {
     }
 
     fn write(&self, stored: &Stored) -> Result<()> {
-        let mut stored = stored.clone();
-        stored.version = 1;
-        files::write_private(&self.path, &files::to_pretty_json(&stored)?)
+        // The version stays as it is: `deltax-pro remote pair` may write this file before a
+        // door took the rights over.
+        files::write_private(&self.path, &files::to_pretty_json(stored)?)
+    }
+
+    /// Bring the rights of the `elbot-pendant*.id` files into this file, once. Files made
+    /// later do nothing. Called when a door is made.
+    pub fn take_over_right_files(&self) {
+        let mut inner = self.inner.lock();
+        if inner.stored.version >= VERSION {
+            return;
+        }
+        let dir = self.path.parent().unwrap_or(Path::new("."));
+        let holder = |file: &str| {
+            std::fs::read_to_string(dir.join(file))
+                .ok()
+                .map(|id| id.trim().to_string())
+        };
+        let mut stored = inner.stored.clone();
+        stored.version = VERSION;
+        if let Some(id) = holder(RIGHT_FILES[0].0) {
+            if let Some(device) = stored.devices.iter_mut().find(|d| d.id == id) {
+                device.grants = RIGHT_FILES
+                    .iter()
+                    .filter(|(file, _)| holder(file).as_ref() == Some(&id))
+                    .map(|(_, grant)| *grant)
+                    .collect();
+                tracing::info!(device = %device.name, grants = ?device.grants, "extra rights taken over from the pendant's files");
+            }
+        }
+        let old: Vec<PathBuf> = RIGHT_FILES
+            .iter()
+            .map(|(file, _)| dir.join(file))
+            .filter(|path| path.exists())
+            .collect();
+        if !old.is_empty() || self.path.exists() {
+            if let Err(e) = self.write(&stored) {
+                // Tried again at the next start; the files stay until then.
+                tracing::warn!(error = %e, "the pendant's rights could not be saved");
+                inner.stored.devices = stored.devices;
+                return;
+            }
+        }
+        inner.stored = stored;
+        for path in old {
+            if let Err(e) = std::fs::remove_file(&path) {
+                tracing::debug!(error = %e, path = %path.display(), "old rights file not removed");
+            }
+        }
+    }
+
+    /// The extra rights of the paired device `id` now.
+    pub fn grants(&self, id: &str) -> Vec<DeviceGrant> {
+        let inner = self.inner.lock();
+        let device = inner.stored.devices.iter().find(|d| d.id == id);
+        device.map(|d| d.grants.clone()).unwrap_or_default()
+    }
+
+    /// Give the device `id` exactly these extra rights: none without Jog, and only one device
+    /// at a time holds any, so that two cannot take a moving arm from each other.
+    pub fn set_grants(&self, id: &str, mut grants: Vec<DeviceGrant>) -> Result<()> {
+        grants.sort_unstable();
+        grants.dedup();
+        if !grants.contains(&DeviceGrant::Jog) {
+            grants.clear();
+        }
+        let mut inner = self.inner.lock();
+        let mut stored = inner.stored.clone();
+        if !grants.is_empty() {
+            if let Some(other) = stored
+                .devices
+                .iter()
+                .find(|d| d.id != id && !d.grants.is_empty())
+            {
+                return Err(Error::new(
+                    ErrorCode::Conflict,
+                    format!(
+                        "{} already has extra rights: take them from it, or unpair it, first.",
+                        other.name
+                    ),
+                ));
+            }
+        }
+        let Some(device) = stored.devices.iter_mut().find(|d| d.id == id) else {
+            return Err(not_paired_any_more());
+        };
+        device.grants = grants;
+        self.write(&stored)?;
+        inner.stored = stored;
+        Ok(())
     }
 
     pub fn devices(&self) -> Vec<PairedDevice> {
@@ -191,6 +291,7 @@ impl Store {
             token: hash(&["device token", &token]),
             paired_at: now,
             last_seen: Some(now),
+            grants: Vec::new(),
         };
         inner.stored.pairing = None;
         inner.stored.devices.push(device.clone());
@@ -234,10 +335,7 @@ impl Store {
         let before = inner.stored.devices.len();
         inner.stored.devices.retain(|d| d.id != id);
         if inner.stored.devices.len() == before {
-            return Err(Error::new(
-                ErrorCode::NotFound,
-                "That browser is not paired any more.",
-            ));
+            return Err(not_paired_any_more());
         }
         self.write(&inner.stored)
     }
@@ -249,7 +347,12 @@ fn public(device: &StoredDevice) -> PairedDevice {
         name: device.name.clone(),
         paired_at: device.paired_at,
         last_seen: device.last_seen,
+        grants: device.grants.clone(),
     }
+}
+
+fn not_paired_any_more() -> Error {
+    Error::new(ErrorCode::NotFound, "That browser is not paired any more.")
 }
 
 /// `last_seen` lives in memory between saves: carry it over a fresh read of the file.

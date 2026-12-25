@@ -179,7 +179,7 @@ With `"sdk": 3`, a phone (needs an app of SDK 3 or newer):
 
 | Call | Needs | What |
 |---|---|---|
-| `app.phone.open({ openDoor? })`, `.close()`, `.state()`, `.zero()` | `phone` | Link a phone: `link.links[].qrSvg` is the QR code to show (an SVG text), the phone scans it. Then `pose` (mm, the camera's axes), `seen`, `hold`, `spray`. `openDoor: true` turns on the app's remote door, which the phone reaches. |
+| `app.phone.open({ openDoor? })`, `.close()`, `.state()`, `.zero()` | `phone` | Link a phone: `link.links[].qrSvg` is the QR code to show (an SVG text), the phone scans it. Then `pose` (mm, the camera's axes), `seen`, `hold`, `spray`. `openDoor: true` asks the person at the computer to turn on the app's remote door, which the phone reaches; `cancelled` when they say no. |
 | `app.phone.onChange(fn)` | `phone` | The phone moved or a button changed: up to about 30 times a second, after the first phone call. |
 | `app.phone.drive({ device, on, scale?, turn?, feed?, turnTool?, spray? })`, `.stopDrive()` | `phone`, `devices.control` | The app's own drive: while `on`, the plugin's switch is on and the phone's *Hold to move* is held, the robot's tip follows the phone (scaled, within 150 mm, at most `feed` mm/s). `drive.target` in the state is where the tip is sent. It stops on release, a lost phone, Esc, the window losing focus, the switch, and when the page closes. `spray: true` shows a *Spray* button on the phone (`spray` in the state). |
 

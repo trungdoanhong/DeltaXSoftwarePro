@@ -3,10 +3,10 @@
 // the addresses to type, pairing a browser with a code, and the browsers that are paired.
 // OWNER: ui-access.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { IconAlertTriangle, IconDeviceMobile, IconShieldLock, IconTrash } from "@tabler/icons-react";
+import { IconAlertTriangle, IconDeviceMobile, IconKey, IconShieldLock, IconTrash } from "@tabler/icons-react";
 import { api, remoteSession } from "../../api";
 import { hasCode, toApiError } from "../../api/errors";
-import type { PairedDevice, RemoteStatus } from "../../api/types";
+import type { DeviceGrant, PairedDevice, RemoteStatus } from "../../api/types";
 import { useT } from "../../i18n";
 import { ui } from "../../store/ui";
 import { CopyButton, Group, NumberField, Row } from "../settings/parts";
@@ -14,7 +14,9 @@ import { checkPort } from "../settings/validate";
 import { Switch } from "../ui/controls";
 import { Dialog } from "../ui/Dialog";
 import { access, useAccess } from "./accessStore";
+import { DoorConfirm } from "./DoorConfirm";
 import { codeInGroups, PASSWORD_CHARS, passwordProblem, timeLeft, whenText } from "./model";
+import { RightsDialog } from "./RightsDialog";
 import "./access.css";
 
 /** How often the door's state is read while this page is open (it sends no events). */
@@ -190,6 +192,7 @@ function DoorGroup() {
   const [busy, setBusy] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [removing, setRemoving] = useState<PairedDevice | null>(null);
+  const [rightsOf, setRightsOf] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const serial = useRef(0);
 
@@ -336,7 +339,22 @@ function DoorGroup() {
                     {" · "}
                     {device.lastSeen === null ? t("access.devices.neverSeen") : t("access.devices.seen", { when: whenText(device.lastSeen, now, t) })}
                   </div>
+                  <div className="set-row-hint">
+                    {device.grants.length === 0
+                      ? t("access.rights.none")
+                      : t("access.rights", { list: device.grants.map((g) => t(`access.rights.${g}`)).join(" · ") })}
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  className="ws-icon-btn"
+                  disabled={busy}
+                  aria-label={t("access.rights.change", { name: device.name })}
+                  title={t("access.rights.change", { name: device.name })}
+                  onClick={() => setRightsOf(device.id)}
+                >
+                  <IconKey size={14} />
+                </button>
                 <button
                   type="button"
                   className="ws-icon-btn"
@@ -362,31 +380,22 @@ function DoorGroup() {
         <div>{t("access.door.limits")}</div>
       </div>
 
-      <Dialog
+      <DoorConfirm
         open={confirmOpen}
-        title={t("access.door.confirm.title")}
-        onClose={() => setConfirmOpen(false)}
-        strict
+        onDone={(next) => {
+          serial.current++;
+          if (next) setStatus(next);
+          setConfirmOpen(false);
+        }}
+      />
+
+      <RightsDialog
+        device={status.devices.find((d) => d.id === rightsOf) ?? null}
+        other={status.devices.find((d) => d.id !== rightsOf && d.grants.length > 0) ?? null}
         busy={busy}
-        footer={
-          <>
-            <button type="button" className="btn" data-autofocus onClick={() => setConfirmOpen(false)} disabled={busy}>
-              {t("common.cancel")}
-            </button>
-            <button
-              type="button"
-              className="btn danger"
-              disabled={busy}
-              onClick={() => void change(() => api.remoteSetEnabled(true)).then(() => setConfirmOpen(false))}
-            >
-              {t("access.door.confirm.yes")}
-            </button>
-          </>
-        }
-      >
-        <p>{t("access.door.confirm.body")}</p>
-        <p className="muted">{t("access.door.warning")}</p>
-      </Dialog>
+        onChange={(device: PairedDevice, grants: DeviceGrant[]) => void change(() => api.remoteSetGrants(device.id, grants))}
+        onClose={() => setRightsOf(null)}
+      />
 
       <Dialog
         open={removing !== null}

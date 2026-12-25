@@ -178,7 +178,8 @@ Người dùng có thể chỉ cần mở script trong terminal. Nếu muốn ap
 - Sự cho phép nằm trong `detector-approvals.json` ở thư mục dữ liệu của app: mỗi mục là
   đường dẫn project + toàn bộ `start` (lệnh, tham số, thư mục, biến). Project chép sang thư
   mục khác, mở trên máy khác, hoặc lệnh đổi một chữ: hỏi lại. Lệnh `vision_allow_detector`
-  chỉ có trong giao diện app, AI không có công cụ này.
+  chỉ dùng được ở cửa sổ app trên chính máy đó; trình duyệt đã ghép đôi và AI không cho phép
+  được. App chạy không cửa sổ thì dùng `deltax-pro remote detectors`.
 - Người vận hành tự gõ lệnh ở bước Vật rồi bấm **Lưu và chạy**: đó là sự cho phép. Lệnh có
   sẵn trong project vừa mở: ô vàng "Project này muốn chạy lệnh sau trên máy này", hiện đủ
   lệnh, thư mục, biến, nút **Cho phép trên máy này và chạy**.

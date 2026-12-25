@@ -1,4 +1,14 @@
 // Small pure helpers of the Access page. OWNER: ui-access.
+import type { DeviceGrant } from "../../api/types";
+
+/** A paired device's extra rights, in the order they are shown and kept. */
+export const DEVICE_GRANTS: readonly DeviceGrant[] = ["jog", "outputs", "motors", "teach", "link", "programs"];
+
+/** The rights after one switch: the others need Jog, so they go with it. */
+export function withGrant(grants: readonly DeviceGrant[], grant: DeviceGrant, on: boolean): DeviceGrant[] {
+  if (grant === "jog" && !on) return [];
+  return DEVICE_GRANTS.filter((g) => (g === grant ? on : grants.includes(g)));
+}
 
 /** Shortest and longest engineer password, in characters (the core checks the same). */
 export const PASSWORD_CHARS = { min: 6, max: 128 };

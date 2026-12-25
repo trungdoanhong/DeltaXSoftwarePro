@@ -240,6 +240,26 @@ pub struct AccessStatus {
     pub device: Option<String>,
 }
 
+/// What a paired device may do beyond an operator, without the engineer password: the rights
+/// of an Elbot pendant. Given one by one in Settings → Access; [`DeviceGrant::Jog`] is part
+/// of all the others.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[serde(rename_all = "camelCase")]
+pub enum DeviceGrant {
+    /// Hold to jog, and steps of 1 mm or 1°.
+    Jog,
+    /// Switch digital outputs.
+    Outputs,
+    /// Turn the motors on, and release them after a review.
+    Motors,
+    /// Save the points P1 to P16.
+    Teach,
+    /// Connect and disconnect the Elbot of the project.
+    Link,
+    /// Dry run, run and finish saved programs.
+    Programs,
+}
+
 /// A browser that was paired with the remote door.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -249,6 +269,9 @@ pub struct PairedDevice {
     pub paired_at: u64,
     /// The last time it called, in ms since the Unix epoch.
     pub last_seen: Option<u64>,
+    /// Its extra rights, if any.
+    #[serde(default)]
+    pub grants: Vec<DeviceGrant>,
 }
 
 /// A pairing code that is waiting to be typed into a browser.
@@ -1443,7 +1466,7 @@ pub enum CommandOrigin {
     },
     /// An AI client through MCP.
     Mcp,
-    /// Reserved for the remote Control API.
+    /// A person in a browser (or at a pendant) paired with the remote door.
     Api,
     /// The app itself (handshake, status queries, cautious-motion setup).
     System,

@@ -3,6 +3,7 @@
 // the same rules the core applies to pixels: the finder must accept the part's colour, the
 // size must fit within the tolerance, parts that touch are unclear. OWNER: ui-vision.
 
+import { atTheComputer } from "./access";
 import { homeMock } from "./vision/home";
 import type {
   Calibration,
@@ -1714,11 +1715,13 @@ export const visionMock: VisionApi = {
   },
   visionDetectors: async () => detectorState(),
   visionAllowDetector: async (job) => {
+    atTheComputer();
     const { start } = runFor(job);
     approvals.add(startKey(start));
     return detectorState();
   },
   visionCreateDetector: async (job) => {
+    atTheComputer();
     const found = jobOf(job);
     if (!found.detector) fail("invalidArgument", `Vision job "${found.name}" finds its parts itself: choose "External detector" first.`);
     const start: DetectorStart = { command: "python3", args: ["detector.py"], folder: "detectors", env: {} };

@@ -518,6 +518,7 @@ const project: ProjectAccess = {
     cell: () => devicesMock.cellState(),
     act: (id, device, action) => controlled(id, `${device} ${JSON.stringify(action)}`, () => devicesMock.deviceAction(device, action as DeviceAction)),
     run: (id, program, device) => controlled(id, `run program ${program}`, () => programsMock.runProgram(program, device ? { defaultDevice: device } : undefined)),
+    follow: (id, request) => controlled(id, `${request.device} follows the phone`, () => devicesMock.followStart(request)),
     stopProgram: (id, program) => controlled(id, `stop program ${program}`, () => programsMock.stopProgram(program)),
     namespaces: () => [...installed.values()].map((p) => ({ id: p.info.manifest.id, namespace: p.info.manifest.namespace })),
   },

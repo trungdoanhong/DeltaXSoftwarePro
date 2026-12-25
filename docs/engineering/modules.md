@@ -14,7 +14,7 @@ physical equipment.
 | --- | --- | --- |
 | Public types, engine state, orchestration | [contract](../../crates/deltax-contract/src/), [core](../../crates/deltax-core/src/lib.rs) | Platform · engine [integration tests](../../crates/deltax-core/tests/) |
 | Desktop IPC and window integration | [shell](../../src-tauri/src/), [commands](../../src-tauri/src/commands.rs), [command tests](../../src-tauri/src/commands/tests.rs) | Platform + Frontend · command coverage and desktop build |
-| Browser access, roles, AI tools | [remote dispatch](../../crates/deltax-remote/src/dispatch.rs), [MCP](../../crates/deltax-mcp/src/), [access UI](../../src/features/access/) | Platform · role denials, local-only calls, disconnect |
+| Browser access, roles, AI tools | [table of rights](../../crates/deltax-core/src/policy.rs), [remote dispatch](../../crates/deltax-remote/src/dispatch.rs), [MCP](../../crates/deltax-mcp/src/), [access UI](../../src/features/access/) | Platform · role denials, local-only calls, disconnect |
 | Projects, saved data and migrations | [project](../../crates/deltax-project/src/), [project UI](../../src/features/project/) | Platform · round trip a temporary copy and an old fixture |
 | Device identity, transport, wire format | [profiles](../../profiles/), [link](../../crates/deltax-link/src/), [protocol](../../crates/deltax-protocol/src/) | Robotics · compare [device evidence](../reference/devices/README.md) and protocol tests |
 | Command ordering, faults and STOP | [device](../../crates/deltax-device/src/), [STOP UI](../../src/features/stop/) | Robotics + Platform · dropped replies and recovery |
@@ -40,7 +40,7 @@ The [board spec](../../shared/vision/charuco.json) feeds both UI and native code
 For geometry changes run the [independent tests](../../crates/deltax-core/tests/vision_home_recovery/)
 and regenerate [mock replays](../../src/api/mock/vision/home/) as described
 in the [handoff](../handoff.md#local-vision-home-recovery-work-after-beta6).
-Check that remote dispatch still classifies both commands as local.
+Check that the table of rights still keeps both commands at the computer.
 
 ### A simulated Elbot move
 

@@ -6,7 +6,7 @@
 // `useFollow` holds one for a view and lets go when the window loses focus. OWNER: ui-core.
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api";
-import type { FollowTarget } from "../../api/types";
+import type { FollowRequest, FollowTarget, JogLease } from "../../api/types";
 import { t } from "../../i18n";
 import { ui } from "../../store/ui";
 
@@ -41,6 +41,8 @@ export class Follower {
     private readonly changed: (state: FollowState) => void = () => {},
     /** A live stream must still be fresh when a delayed lease arrives. */
     private readonly streamFresh?: () => boolean,
+    /** Who starts it: the person here, or a plugin (the phone's drive) in its own name. */
+    private readonly begin: (request: FollowRequest) => Promise<JogLease> = (request) => api.followStart(request),
   ) {}
 
   private set(state: FollowState) {
@@ -89,8 +91,7 @@ export class Follower {
     const which = this.press;
     this.latest = first;
     this.set("starting");
-    api
-      .followStart({ device: this.device, feed: this.feed })
+    this.begin({ device: this.device, feed: this.feed })
       .then((granted) => {
         if (which !== this.press) {
           // Released before the lease came: give it back at once.
