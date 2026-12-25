@@ -3,8 +3,8 @@
 // OWNER: ui-workspace.
 
 import { create } from "zustand";
-import { ui, useUi } from "../../store/ui";
-import { setPanelOpener } from "../../workspace/panels";
+import { ui, useUi } from "../store/ui";
+import { setPanelOpener } from "./panels";
 
 export interface OpenPanelOptions {
   /** Passed to the panel as `PanelProps.params`. */

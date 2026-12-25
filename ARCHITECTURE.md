@@ -359,10 +359,17 @@ dry-runs the ones that move a robot on a simulated Delta X 3.
   every screen, and `src/store/inUse.ts` says which device a screen means when nobody
   named one. The engine still checks commands. `src/api/programState.ts`
   defines active worker states and the ordered start list shared with the mock.
-- `npm run check:architecture` checks normal workspace crate dependencies, static
-  runtime import cycles under `src`, direct Tauri core imports outside `src/api`
-  and imports of the plugin panel outside registration. Type-only edges and lazy
-  imports do not count toward cycles.
+- `src/api/contract.test.ts` reads the core's Rust source and holds `types.ts`, the
+  arguments and answers of every command, the remote door, the plugin rights and the PLC
+  addresses against it. A serde form it does not know fails the test
+  (`src/testing/rust.ts`).
+- `npm run check:architecture` checks workspace crate dependencies, static runtime import
+  cycles under `src`, Tauri imports outside `src/api`, imports of the plugin panel outside
+  registration, and the order of the folders. From the top: `App.tsx` and
+  `panels/index.ts`, `screens`, `panels`, `features`, then `workspace` `store`
+  `components` `i18n` `styles`, `api`, `shared`. A file imports from its own layer or a
+  lower one, types included, and two features do not import each other. What broke this
+  before it was checked is in `scripts/architecture-exceptions.json`, which only shrinks.
 
 ## Ownership
 

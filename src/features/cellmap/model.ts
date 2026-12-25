@@ -4,7 +4,7 @@
 // `cellLayout`: nothing here works it out again. Pure: from the variables `detect` writes and
 // the open program's text. Nothing here asks a device anything. OWNER: ui-cellmap.
 import type { Belt, CameraSetup, LayoutBelt, LayoutCamera, PlacedRobot, VarEntry, VarValue, VisionJob } from "../../api/types";
-import type { Extent } from "../../panels/workspace/geometry";
+import type { Extent } from "../../api/geometry";
 import { evaluate } from "../paths/programPath";
 
 export type Xy = [number, number];

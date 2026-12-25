@@ -4,8 +4,8 @@
 
 import type { SerializedDockview } from "dockview-react";
 import { create } from "zustand";
-import { api } from "../../api";
-import { getPanel } from "../../workspace/panels";
+import { api } from "../api";
+import { getPanel } from "./panels";
 import { parseStoredLayout, sameLayout, serializeLayout, type StoredLayout } from "./layout";
 
 export const SAVE_DEBOUNCE_MS = 500;

@@ -1,6 +1,6 @@
 import type { DockviewApi } from "dockview-react";
 import { getPanel, listPanels } from "../../workspace/panels";
-import { panelKindOf } from "./layout";
+import { panelKindOf } from "../../workspace/layout";
 import { NARROW_QUERY } from "./useNarrow";
 
 export function armPair() {

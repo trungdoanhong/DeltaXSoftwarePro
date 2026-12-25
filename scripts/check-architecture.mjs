@@ -2,7 +2,9 @@
 // participate in module initialization. TypeScript handles extension/index lookup.
 import { execFileSync } from "node:child_process";
 import { relative, resolve, sep } from "node:path";
+import { readFileSync } from "node:fs";
 import ts from "typescript";
+import { against, violations } from "./layers.mjs";
 
 const errors = [];
 const report = (message) => errors.push(message);
@@ -18,19 +20,23 @@ const allowed = {
   remote: ["core"],
   pro: ["core", "mcp", "remote"],
 };
+/** Tests may also use these: a crate that talks to devices is tried on the simulator. */
+const allowedInTests = { protocol: ["sim"], remote: ["sim"] };
 const { packages } = JSON.parse(execFileSync("cargo", [
   "metadata", "--format-version", "1", "--locked", "--offline", "--no-deps",
 ], { encoding: "utf8" }));
 const crates = new Set(packages.map((pkg) => pkg.name));
 for (const pkg of packages) {
-  const rule = allowed[pkg.name.replace(/^deltax-/, "")];
+  const name = pkg.name.replace(/^deltax-/, "");
+  const rule = allowed[name];
   if (!rule) {
     report(`Review the dependency policy for new crate ${pkg.name}`);
     continue;
   }
   for (const dep of pkg.dependencies) {
-    if (dep.kind || !crates.has(dep.name)) continue;
-    if (!rule.includes(dep.name.replace(/^deltax-/, ""))) report(`Forbidden dependency: ${pkg.name} -> ${dep.name}`);
+    if (!crates.has(dep.name)) continue;
+    const may = dep.kind === "dev" ? [...rule, ...(allowedInTests[name] ?? [])] : rule;
+    if (!may.includes(dep.name.replace(/^deltax-/, ""))) report(`Forbidden dependency: ${pkg.name} -> ${dep.name}`);
   }
 }
 
@@ -42,18 +48,21 @@ function typeOnly(statement) {
 
 const files = ts.sys.readDirectory(resolve("src"), [".ts", ".tsx"], ["**/*.test.*", "**/*.d.ts"]);
 const graph = new Map(files.map((file) => [localPath(file), []]));
+/** Every import between source files, also of types only and lazy ones. */
+const edges = [];
 const options = { moduleResolution: ts.ModuleResolutionKind.Bundler };
 for (const file of files) {
   const from = localPath(file);
   const ast = ts.createSourceFile(file, ts.sys.readFile(file), ts.ScriptTarget.Latest);
   function checkImport(spec) {
-    if (spec === "@tauri-apps/api/core" && !from.startsWith("src/api/")) {
-      report(`${from} must use the frontend API for IPC`);
+    if (spec.startsWith("@tauri-apps/") && !from.startsWith("src/api/")) {
+      report(`${from} must reach Tauri through src/api`);
     }
     if (!spec.startsWith(".")) return;
     const target = ts.resolveModuleName(spec, file, options, ts.sys).resolvedModule;
     if (!target) return;
     const to = localPath(target.resolvedFileName);
+    if (/\.tsx?$/.test(to)) edges.push([from, to]);
     if (to === "src/features/plugins/PluginsPanel.tsx" && from !== "src/panels/index.ts") {
       report(`${from} must use the plugin catalog instead of importing PluginsPanel`);
     }
@@ -61,10 +70,9 @@ for (const file of files) {
   }
   function visit(node) {
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
-      if (node.moduleSpecifier && !typeOnly(node)) {
-        const to = checkImport(node.moduleSpecifier.text);
-        if (graph.has(to)) graph.get(from).push(to);
-      }
+      if (!node.moduleSpecifier) return;
+      const to = checkImport(node.moduleSpecifier.text);
+      if (graph.has(to) && !typeOnly(node)) graph.get(from).push(to);
       return;
     }
     if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword
@@ -89,9 +97,12 @@ function visitModule(from) {
   done.add(from);
 }
 for (const from of graph.keys()) visitModule(from);
+
+const exceptions = JSON.parse(readFileSync("scripts/architecture-exceptions.json", "utf8"));
+against(violations(edges), exceptions).forEach(report);
 if (errors.length) {
   console.error(errors.join("\n"));
   process.exitCode = 1;
 } else {
-  console.log(`Architecture OK: ${packages.length} crates, ${graph.size} frontend modules.`);
+  console.log(`Architecture OK: ${packages.length} crates, ${graph.size} frontend modules, ${exceptions.upward.length + exceptions.mutual.length} old exceptions.`);
 }

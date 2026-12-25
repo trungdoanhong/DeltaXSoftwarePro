@@ -3,7 +3,7 @@ import type { DeviceConfig, DeviceInfo, ProfileInfo } from "../../api/types";
 import { asModel, deviceNameProblem, hostProblem, MAX_DEVICE_NAME, modelChoices, parseTcpPort, simulatorSizes } from "./deviceForm";
 import { programName } from "../../api/programState";
 import { deviceTone } from "./deviceText";
-import { humanizeId, panelTitle, panelTitleKey } from "./panelTitle";
+import { humanizeId, panelTitle, panelTitleKey } from "../../workspace/panelTitle";
 
 describe("hostProblem", () => {
   it("accepts addresses and host names", () => {

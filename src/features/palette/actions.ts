@@ -5,8 +5,8 @@
 
 import type { Language, Theme } from "../../api/types";
 import { operatorSetupUi } from "../../screens/operator/OperatorSetupDialog";
-import { openPanel, resetDockLayout } from "../../screens/workbench/dockHost";
-import { panelTitleKey } from "../../screens/workbench/panelTitle";
+import { openPanel, resetDockLayout } from "../../workspace/dockHost";
+import { panelTitleKey } from "../../workspace/panelTitle";
 import { useApp } from "../../store/app";
 import { SETTINGS_SECTIONS, ui, useUi, type SettingsSection } from "../../store/ui";
 import { registerAction } from "../../workspace/actions";

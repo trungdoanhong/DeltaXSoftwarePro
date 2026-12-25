@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { programsHoldCell } from "../../api/motionReadiness";
 import { api } from "../../api";
 import type { CellLayout, VarEntry, VisionState, Workspace } from "../../api/types";
-import type { Extent } from "../../panels/workspace/geometry";
+import type { Extent } from "../../api/geometry";
 import { useApp } from "../../store/app";
 import { useOpenProgramText } from "../paths/PathLayer";
 import { projectLists, projectNumbers } from "../paths/programPath";

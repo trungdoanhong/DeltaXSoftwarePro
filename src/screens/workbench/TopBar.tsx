@@ -44,8 +44,8 @@ import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
 import { listPanels } from "../../workspace/panels";
 import { programName } from "../../api/programState";
-import { openPanel, resetDockLayout, useDock } from "./dockHost";
-import { panelTitle } from "./panelTitle";
+import { openPanel, resetDockLayout, useDock } from "../../workspace/dockHost";
+import { panelTitle } from "../../workspace/panelTitle";
 import { readinessHint } from "./readiness";
 import { RunProjectButton } from "./RunProject";
 

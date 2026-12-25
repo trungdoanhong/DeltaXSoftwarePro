@@ -7,7 +7,7 @@ import { mockProfiles } from "../../api/mock/devices/profiles";
 import { validateGScript } from "../../api/mock/programs/checker";
 import type { Point3, VarValue, Workspace } from "../../api/types";
 import { templates } from "../../i18n/templates";
-import { inside } from "../../panels/workspace/geometry";
+import { inside } from "../../api/geometry";
 import { listPoints } from "../paths/tray";
 import {
   answersProblem,

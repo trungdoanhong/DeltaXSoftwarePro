@@ -6,7 +6,7 @@ import type { VarEntry } from "../../api/types";
 import { useT } from "../../i18n";
 import { programName } from "../../api/programState";
 import { sessionFor } from "../../panels/program/sessions";
-import type { Box } from "../../panels/workspace/geometry";
+import type { Box } from "../../api/geometry";
 import { useApp } from "../../store/app";
 import { useUi } from "../../store/ui";
 import { MAX_MOVES, programPath, projectLists, projectNumbers, workHeight, type ProgramPath, type Xyz } from "./programPath";

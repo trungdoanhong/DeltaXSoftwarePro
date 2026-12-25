@@ -1,0 +1,36 @@
+{
+  "upward": [
+    "src/api/mock/access.ts -> src/features/access/model.ts",
+    "src/api/mock/plugins.ts -> src/features/plugins/calls.ts",
+    "src/api/mock/plugins.ts -> src/panels/vision/model.ts",
+    "src/api/mock/vision.ts -> src/panels/vision/model.ts",
+    "src/features/academy/Exam.tsx -> src/panels/program/programActions.ts",
+    "src/features/academy/Guide.tsx -> src/panels/program/programActions.ts",
+    "src/features/academy/elbot/ElbotGuide.tsx -> src/panels/program/programActions.ts",
+    "src/features/line/SignalsControl.tsx -> src/panels/control/guard.ts",
+    "src/features/line/SignalsControl.tsx -> src/panels/control/useDeviceActions.ts",
+    "src/features/palette/actions.ts -> src/screens/operator/OperatorSetupDialog.tsx",
+    "src/features/paths/DrawingDialog.tsx -> src/panels/program/examples.ts",
+    "src/features/paths/DrawingDialog.tsx -> src/panels/program/programActions.ts",
+    "src/features/paths/DrawingDialog.tsx -> src/panels/variables/values.ts",
+    "src/features/paths/PathLayer.tsx -> src/panels/program/sessions.ts",
+    "src/features/paths/TrayDialog.tsx -> src/panels/control/points.ts",
+    "src/features/paths/TrayDialog.tsx -> src/panels/program/programActions.ts",
+    "src/features/paths/TrayDialog.tsx -> src/panels/variables/values.ts",
+    "src/features/phone/drive.ts -> src/panels/control/guard.ts",
+    "src/features/phone/drive.ts -> src/panels/workspace/useFollow.ts",
+    "src/features/templates/apply.ts -> src/panels/vision/model.ts",
+    "src/features/templates/plan.ts -> src/panels/program/examples.ts",
+    "src/panels/control/PortMissing.tsx -> src/screens/workbench/DeviceDialogs.tsx",
+    "src/store/eventLoop.ts -> src/features/access/accessStore.ts",
+    "src/store/eventLoop.ts -> src/features/project/projectActions.ts"
+  ],
+  "mutual": [
+    "src/features/academy <-> src/features/templates",
+    "src/features/access <-> src/features/settings",
+    "src/features/dryview <-> src/features/robot3d",
+    "src/features/line <-> src/features/settings",
+    "src/features/project <-> src/features/templates",
+    "src/screens/operator <-> src/screens/workbench"
+  ]
+}

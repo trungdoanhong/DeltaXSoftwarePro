@@ -16,7 +16,7 @@ Do not paste secrets, pairing codes, customer files or private paths. -->
 
 | Layer | Result and evidence |
 | --- | --- |
-| Unit checks, lint, build and CI | |
+| `npm run check` and CI | |
 | Browser mock, including narrow layout and themes for UI changes | |
 | Rust engine and simulator, including negative cases | |
 | Desktop or installer, if applicable | |

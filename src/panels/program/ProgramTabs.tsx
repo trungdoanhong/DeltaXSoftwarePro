@@ -15,7 +15,7 @@ import {
 } from "@tabler/icons-react";
 import { useEffect, useRef, useState } from "react";
 import type { ProgramId, ProgramMeta, WorkerInfo } from "../../api/types";
-import { useMakers } from "../../features/paths/makers";
+import { useMakers } from "./makers";
 import { useT } from "../../i18n";
 import { EXAMPLES, type ExampleId } from "./examples";
 import { Menu, type MenuAnchor, type MenuEntry } from "../../components/Menu";

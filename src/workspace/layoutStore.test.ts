@@ -1,7 +1,7 @@
 import type { SerializedDockview } from "dockview-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "../../api";
-import { registerPanel } from "../../workspace/panels";
+import { api } from "../api";
+import { registerPanel } from "./panels";
 import { LAYOUT_VERSION } from "./layout";
 import {
   flushLayoutSave,

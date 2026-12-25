@@ -7,11 +7,11 @@ import { onCoreEvent } from "../../store/events";
 import { Guide, useGuideSession } from "../../features/academy/Guide";
 import { FileProblems } from "../../features/project/FileProblems";
 import { operatorSetupUi } from "../operator/OperatorSetupDialog";
-import { useDock } from "./dockHost";
+import { useDock } from "../../workspace/dockHost";
 import { DeviceRail } from "./DeviceRail";
 import { Dock } from "./Dock";
 import { FaultBanner } from "./FaultBanner";
-import { loadLayout } from "./layoutStore";
+import { loadLayout } from "../../workspace/layoutStore";
 import { TopBar } from "./TopBar";
 import "./workbench.css";
 

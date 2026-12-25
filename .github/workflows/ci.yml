@@ -42,7 +42,9 @@ jobs:
           node-version: 22
           cache: npm
 
-      - uses: dtolnay/rust-toolchain@stable
+      # The version package.json's check:clippy names: a new Rust release does not break a
+      # release day. Change both together, and release.yml.
+      - uses: dtolnay/rust-toolchain@1.100.0
         with:
           components: rustfmt, clippy
 
@@ -53,38 +55,13 @@ jobs:
       - name: npm ci
         run: npm ci
 
-      - name: Same version in every file
-        if: runner.os == 'Linux'
-        run: node scripts/bump-version.mjs --check
+      # The same command as before a commit. Hardware is never touched: tests use in-memory
+      # links, PTYs, loopback TCP and the device simulators.
+      - name: Fetch the crates
+        run: cargo fetch --locked
 
-      - name: Check engineering handover
-        if: runner.os == 'Linux'
-        run: npm run check:handover
-
-      - name: Check architecture boundaries
-        if: runner.os == 'Linux'
-        run: npm run check:architecture
-
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Frontend tests
-        run: npm test -- --passWithNoTests
-
-      # tauri::generate_context!() needs the frontend bundle (../dist) to exist.
-      - name: Build frontend
-        run: npm run build
-
-      - name: cargo fmt
-        run: cargo fmt --all --check
-
-      - name: cargo clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
-
-      # Hardware is never touched: tests use in-memory links, PTYs, loopback TCP and the
-      # device simulators.
-      - name: cargo test
-        run: cargo test --workspace
+      - name: npm run check
+        run: npm run check
 
       - name: Tauri smoke build (debug, no bundle)
         if: runner.os == 'Linux'

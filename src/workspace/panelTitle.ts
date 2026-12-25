@@ -3,7 +3,7 @@
 // a raw key in a tab.
 // OWNER: ui-workspace.
 
-import { t } from "../../i18n";
+import { t } from "../i18n";
 
 interface Titled {
   id: string;

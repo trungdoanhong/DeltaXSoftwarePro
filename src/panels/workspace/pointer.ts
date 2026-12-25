@@ -3,7 +3,7 @@
 // the robot moves when the operator confirms it. OWNER: ui-core.
 import type { Workspace } from "../../api/types";
 import type { TaughtPoint } from "../control/points";
-import { inside, type Box } from "./geometry";
+import { inside, type Box } from "../../api/geometry";
 
 export type View = "top" | "side";
 

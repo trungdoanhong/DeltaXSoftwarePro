@@ -2,7 +2,7 @@
 // robot of the project. OWNER: ui-paths.
 import type { DeviceInfo, Position, ToolInfo, Workspace } from "../../api/types";
 import { robotInUse } from "../../store/inUse";
-import { effectiveWorkspace } from "../../panels/workspace/geometry";
+import { effectiveWorkspace } from "../../api/geometry";
 import { useApp, useDevices } from "../../store/app";
 import { useUi } from "../../store/ui";
 

@@ -15,7 +15,7 @@ import { hasCode, toApiError } from "../../api/errors";
 import { NumberField } from "../../components/NumberField";
 import { Spinner } from "../../components/Spinner";
 import { useT } from "../../i18n";
-import { flushLayoutSave } from "../../screens/workbench/layoutStore";
+import { flushLayoutSave } from "../../workspace/layoutStore";
 import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
 import { access } from "../access/accessStore";

@@ -4,7 +4,7 @@
 import { useId } from "react";
 import { formatPlain } from "../../components/format";
 import { useT } from "../../i18n";
-import type { Box } from "../../panels/workspace/geometry";
+import type { Box } from "../../api/geometry";
 import { ageOf, type CellBelt, type CellPart, type Xy } from "./model";
 import type { CellView } from "./useCellMap";
 import "./cellmap.css";

@@ -5,9 +5,9 @@ import { IconFileVector, IconGridDots, IconPuzzle } from "@tabler/icons-react";
 import type { MenuEntry } from "../../components/Menu";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
-import { localText } from "../plugins/bridge";
-import { openPlugin, usePanelPlugins } from "../plugins/catalog";
-import { pathsUi } from "./pathsUi";
+import { localText } from "../../features/plugins/bridge";
+import { openPlugin, usePanelPlugins } from "../../features/plugins/catalog";
+import { pathsUi } from "../../features/paths/pathsUi";
 
 export function useMakers(): MenuEntry[] {
   const t = useT();

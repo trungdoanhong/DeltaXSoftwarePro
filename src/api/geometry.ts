@@ -1,7 +1,7 @@
 // Pure geometry for the workspace view: the reach the app checks moves against (the
 // profile's cylinder, narrowed by the device's own limits) and where things land on the
 // drawing. OWNER: ui-core.
-import type { Workspace } from "../../api/types";
+import type { Workspace } from "./types";
 
 /** The reach moves are checked against: the profile's, narrowed by the device options. */
 export function effectiveWorkspace(profile: Workspace | null, device: Workspace | null): Workspace | null {

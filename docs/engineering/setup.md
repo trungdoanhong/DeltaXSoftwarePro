@@ -100,32 +100,27 @@ Keep the desktop closed for this exercise.
 
 ## Full local checks
 
-Run these in order, stopping on failure. The desktop shell embeds the frontend
-from `dist/`. Build it before workspace checks in a fresh clone.
+One command runs every check, in the order they depend on each other, and stops at
+the first failure. CI runs the same one on macOS, Windows and Linux.
 
 ```sh
-npm run check:handover
-npm run check:architecture
-node scripts/bump-version.mjs --check
-npm run typecheck
-npm test
-npm run build
-cargo fmt --all --check
-cargo clippy --workspace --all-targets --locked --offline -- -D warnings
-cargo test --workspace --locked --offline
-cargo build --locked --offline -p deltax-pro
-git status -sb
+npm run check
 ```
 
-This builds an unsigned development binary without launching it. For changes
-to a plugin, also run `npm run plugins` and inspect the tracked SDK host diff.
-Use [plugin instructions](../../plugins/README.md) for packaging. Before a push
-run the extra Clippy version required by [AGENTS.md](../../AGENTS.md) in a
-separate target directory, e.g. on an already provisioned machine
+It checks the version numbers, the links and headings of the guides, the order of
+the folders and crates, the interface (types, tests, build) and the Rust
+workspace (format, Clippy, tests). The interface comes first because the desktop
+shell embeds `dist/`. Each part also runs alone: `check:version`,
+`check:handover`, `check:architecture`, `check:ui`, `check:rust`, `check:clippy`.
 
-```sh
-cargo +1.100.0 clippy --target-dir target-ci-clippy --locked --offline --workspace --all-targets -- -D warnings
-```
+Clippy uses the version CI names, once installed with
+`rustup toolchain install 1.100.0 --component clippy`. It keeps its own folder,
+`target/clippy`; delete it when the disk is full.
+
+`cargo build --locked --offline -p deltax-pro` builds an unsigned development
+binary without launching it. For changes to a plugin, also run
+`npm run plugins` and inspect the tracked SDK host diff. Use
+[plugin instructions](../../plugins/README.md) for packaging.
 
 For desktop development on an isolated machine use `npm run tauri dev` after
 closing the browser dev server. The GUI loads the current user's settings.

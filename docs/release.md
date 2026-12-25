@@ -128,6 +128,8 @@ release can never be signed with a key the app does not know.
    In `CHANGELOG.md`, move the notes from `## [Unreleased]` to `## [3.1.0] - YYYY-MM-DD`.
    The release text is copied from that section.
 
+   Run `npm run check` from a clean tree.
+
 3. Stage only the version and release note changes and inspect the staged diff.
    Commit locally with a reason and any applicable co-author trailer. After
    approval, push the release commit through the agreed review workflow and wait

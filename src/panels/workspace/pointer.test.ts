@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Workspace } from "../../api/types";
-import { sideBox, topBox } from "./geometry";
+import { sideBox, topBox } from "../../api/geometry";
 import { nudgeZ, reachable, snapPointer, targetFrom, targetLine, travel, type SnapOptions } from "./pointer";
 
 // Delta X 2: radius 160, Z −450 … −235.

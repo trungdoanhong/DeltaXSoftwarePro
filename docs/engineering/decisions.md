@@ -120,3 +120,15 @@ times and behaved differently, and one notion had several names: a tool was
 [glossary](../../src/i18n/glossary.ts), and tests fail on a second copy or a
 word that was given up. The cost: a new control goes through the shared folder
 first, and a new notion gets its word there before its texts are written.
+
+### 13 · The rules are checked, not only written
+
+`types.ts` stays written by hand, because its comments are what people read,
+but a [test](../../src/api/contract.test.ts) reads the core's Rust source and
+compares every type, argument and answer. The order of the folders is a script
+with a list of old exceptions that only shrinks: moving everything at once
+would have broken more than it fixed. Recordings of the simulator that the
+Academy and the browser mock replay are compared on every run. `npm run check`
+is the one command, here and in CI, and it names its Clippy version so that a
+new Rust release does not stop a release. The cost: a new serde form, folder
+or toolchain must be taught to the check before it can be used.

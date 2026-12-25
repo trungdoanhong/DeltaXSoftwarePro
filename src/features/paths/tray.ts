@@ -2,7 +2,7 @@
 // points a program walks with FOR EACH. Pure. OWNER: ui-paths.
 import { own, robotPrefix } from "../../api/gscriptText";
 import type { Point3, VarEntry, VarValue, Workspace } from "../../api/types";
-import { inside } from "../../panels/workspace/geometry";
+import { inside } from "../../api/geometry";
 
 /** `rows`: every row from its first place. `snake`: every other row backwards (shorter moves). */
 export type TrayOrder = "rows" | "snake";

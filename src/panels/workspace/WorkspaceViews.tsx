@@ -7,7 +7,7 @@ import type { CellView } from "../../features/cellmap/useCellMap";
 import { PathLayer, type PathView } from "../../features/paths/PathLayer";
 import { useT } from "../../i18n";
 import type { TaughtPoint } from "../control/points";
-import { inside, placeLabels, rings, sideBox, topBox, type Box } from "./geometry";
+import { inside, placeLabels, rings, sideBox, topBox, type Box } from "../../api/geometry";
 import { viewOf, type Target, type View, type Xyz } from "./pointer";
 
 /** Where the pointer is over a view, after snapping. */

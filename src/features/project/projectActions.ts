@@ -8,7 +8,7 @@ import type { ProjectInfo } from "../../api/types";
 import { t } from "../../i18n";
 import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
-import { flushLayoutSave } from "../../screens/workbench/layoutStore";
+import { flushLayoutSave } from "../../workspace/layoutStore";
 
 /** Which project dialog is open (they are global so the palette can open them anywhere). */
 export const useProjectUi = create<{ dialog: "new" | "rename" | null }>(() => ({ dialog: null }));

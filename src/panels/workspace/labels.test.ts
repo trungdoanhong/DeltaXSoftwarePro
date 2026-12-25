@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { placeLabels } from "./geometry";
+import { placeLabels } from "../../api/geometry";
 
 describe("names of the taught points", () => {
   it("puts a lone name above right of its diamond", () => {

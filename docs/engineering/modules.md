@@ -22,9 +22,10 @@ physical equipment.
 | Independent device behaviour | [simulator](../../crates/deltax-sim/src/), [assumptions](../../crates/deltax-sim/ASSUMPTIONS.md) | Robotics · loopback and fault injection |
 | Imaging, calibration and detection | [vision](../../crates/deltax-vision/src/), [panel](../../src/panels/vision/), [detector samples](../../examples/detectors/) | Vision/QA · known images, measurement errors and rejected inputs |
 | App startup, state and UI | [screens](../../src/screens/), [store](../../src/store/), [workspace](../../src/workspace/), [panels](../../src/panels/), [features](../../src/features/) | Frontend · mock, narrow width, both themes and languages |
-| UI contract and presentation | [API](../../src/api/), [mock](../../src/api/mock/), [components](../../src/components/), [styles](../../src/styles/), [text](../../src/i18n/), [glossary](../../src/i18n/glossary.ts) | Frontend · typecheck, mock parity, dictionary, glossary and shared-control tests |
+| UI contract and presentation | [API](../../src/api/), [mock](../../src/api/mock/), [components](../../src/components/), [styles](../../src/styles/), [text](../../src/i18n/), [glossary](../../src/i18n/glossary.ts) | Frontend · typecheck, [contract test](../../src/api/contract.test.ts), mock parity, dictionary, glossary and shared-control tests |
 | Extensions and 3D | [plugins](../../plugins/README.md), [SDK](../../plugins/sdk/), [host](../../src/features/plugins/), [shared renderer](../../shared/robot3d/) | Frontend + Platform · plugin build, import boundaries and core permission checks |
 | Phone teaching | [page](../../web/phone/), [client](../../src/features/phone/), [engine](../../crates/deltax-core/src/phone.rs), [Paint](../../plugins/paint/src/) | Frontend + Robotics · pose loss, access, frame and playback tests |
+| Elbot pendant | [firmware](../../tools/elbot-pendant/), [door](../../crates/deltax-remote/src/server/pendant.rs) | Robotics + Platform · `tools/elbot-pendant/tests/check.sh` and the `deltax-remote` tests |
 | Build, distribution and docs | [scripts](../../scripts/), [workflows](../../.github/workflows/), [release](../release.md), [handoff](../handoff.md) | Platform + Vision/QA · clean build, version check and documented test gaps |
 
 ## Trace a change

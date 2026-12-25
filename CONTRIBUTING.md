@@ -52,7 +52,7 @@ are in Vietnamese. The [user guide](docs/user-guide.md) covers operation.
   access, permissions, persistence, remote or plugin changes, check the refusal
   path and the recovery path as well as success. Record what happens on STOP,
   disconnect, stale input and partial failure where relevant.
-- Run the [local gates](docs/engineering/setup.md#full-local-checks) and inspect
+- Run `npm run check` ([what it covers](docs/engineering/setup.md#full-local-checks)) and inspect
   the [CI matrix](.github/workflows/ci.yml). Require evidence for the affected
   platforms and resolve failures before merging. These are team practices.
   Repository branch protection is managed separately.

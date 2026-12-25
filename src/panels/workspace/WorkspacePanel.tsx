@@ -65,7 +65,7 @@ import { fittedAxes } from "../control/axes";
 import { controlBlock, deviceBlock, motionBlock } from "../control/guard";
 import { moveLine, nextPointName, taughtPoints } from "../control/points";
 import { useDeviceActions } from "../control/useDeviceActions";
-import { effectiveWorkspace, type Box } from "./geometry";
+import { effectiveWorkspace, type Box } from "../../api/geometry";
 import {
   nudgeZ,
   reachable,

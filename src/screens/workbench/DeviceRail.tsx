@@ -31,7 +31,7 @@ import { ChangeModelDialog, EditLinkDialog, RemoveDeviceDialog, RenameDeviceDial
 import { DeviceIcon } from "../../components/DeviceIcon";
 import { describeLink } from "../../components/format";
 import { deviceTone } from "./deviceText";
-import { setRailCollapsed, useLayout } from "./layoutStore";
+import { setRailCollapsed, useLayout } from "../../workspace/layoutStore";
 import { useNarrow } from "./useNarrow";
 
 type DeviceDialog = { type: "rename" | "link" | "model" | "remove"; id: string } | null;
