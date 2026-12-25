@@ -128,7 +128,7 @@ export function ArmWorkspace({ device, profile, robot, settings, actions, positi
           <Robot3DView controlView profile={device.config.profile} profileName={profile.name}
             geometry={profile.geometry ?? null} pos={sample ?? pos}
             joints={sample ? sample.joints : pos ? robot.joints : null} moving={!preview && robot.moving}
-            ws={options.workspace ?? profile.workspace} points={points} axes={profile.axes}
+            ws={profile.workspace} points={points} axes={profile.axes}
             cell={cell} effector={options.endEffector} toolLength={options.toolLength}
             toolOffset={options.toolOffset} toolOn={sample ? sample.tool : robot.endEffector.on}
             tcpAxes={tool && !joint && tab === "jog" ? "tool" : "robot"}

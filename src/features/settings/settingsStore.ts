@@ -1,6 +1,6 @@
-// Changing settings from the UI: every change is saved at once (`api.setSettings`); there
-// is no Save button. Changes made faster than the core answers build on each other instead
-// of overwriting one another.
+// Changing settings from the UI, the only place that does: every change shows and is saved at
+// once (`api.setSettings`); there is no Save button. Changes made faster than the core answers
+// build on each other instead of overwriting one another.
 // OWNER: ui-workspace.
 
 import { api } from "../../api";
@@ -18,6 +18,7 @@ export async function patchSettings(change: (current: Settings) => Settings): Pr
   if (!base) return false;
   const next = change(base);
   draft = next;
+  useApp.setState({ settings: next });
   try {
     const saved = await api.setSettings(next);
     // The core also announces the change; folding the answer in here keeps the UI right
@@ -29,8 +30,13 @@ export async function patchSettings(change: (current: Settings) => Settings): Pr
     }
     return true;
   } catch (e) {
-    if (draft === next) draft = null;
     ui.toastError(e);
+    if (draft === next) {
+      draft = null;
+      // Show what the core holds: this change is not in it, an earlier one may be.
+      const held = await api.getSettings().catch(() => null);
+      if (held && draft === null) useApp.setState({ settings: held });
+    }
     return false;
   }
 }

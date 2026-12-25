@@ -31,7 +31,7 @@ import { useAccess } from "../../features/access/accessStore";
 import { ElbotReview } from "../../features/elbot/ElbotReview";
 import type { CommandOrigin, ConfirmCommand, DeviceId, LogLine } from "../../api/types";
 import { formatTime } from "../../components/format";
-import { updateSettings } from "../../components/settings";
+import { patchSettings } from "../../features/settings/settingsStore";
 import { useT } from "../../i18n";
 import { confirmFor } from "../../components/confirm";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -346,7 +346,7 @@ export function ConsolePanel(_props: PanelProps) {
           className="btn ghost sm con-toggle"
           aria-pressed={timestamps}
           title={t("console.timestampsHint")}
-          onClick={() => updateSettings((s) => ({ ...s, console: { ...s.console, timestamps: !timestamps } }))}
+          onClick={() => void patchSettings((s) => ({ ...s, console: { ...s.console, timestamps: !timestamps } }))}
         >
           <IconClock size={14} aria-hidden />
           <span className="con-label">{t("console.timestamps")}</span>
@@ -356,7 +356,7 @@ export function ConsolePanel(_props: PanelProps) {
           className="btn ghost sm con-toggle"
           aria-pressed={showSystem}
           title={t("console.systemHint")}
-          onClick={() => updateSettings((s) => ({ ...s, console: { ...s.console, showSystem: !showSystem } }))}
+          onClick={() => void patchSettings((s) => ({ ...s, console: { ...s.console, showSystem: !showSystem } }))}
         >
           <IconRobot size={14} aria-hidden />
           <span className="con-label">{t("console.system")}</span>

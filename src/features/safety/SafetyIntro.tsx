@@ -5,9 +5,11 @@
 import { IconAlertTriangle, IconHandStop, IconKeyboard, IconRuler2, IconShieldCheck } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import { create } from "zustand";
+import { api } from "../../api";
 import { setConnectGate, type ConnectTarget } from "../../api/connectGate";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
+import { useAccess } from "../access/accessStore";
 import { patchSettings } from "../settings/settingsStore";
 import { Dialog } from "../../components/Dialog";
 import { LIMITS } from "../settings/limits";
@@ -21,16 +23,24 @@ interface IntroState {
 const useIntro = create<IntroState>(() => ({ pending: null }));
 
 /** A connection to something that can move for real. */
-function isReal(target: ConnectTarget): boolean {
+async function isReal(target: ConnectTarget): Promise<boolean> {
+  if ("project" in target) {
+    // Asked of the core: a project just opened may not be in the store yet.
+    const devices = await api.listDevices();
+    return devices.some((d) => d.config.autoConnect && d.config.link.type !== "simulated");
+  }
   if ("link" in target) return target.link.type !== "simulated";
   const device = useApp.getState().devices[target.device];
   return device ? device.config.link.type !== "simulated" : true;
 }
 
 /** Ask once; resolves false when the operator cancels. */
-function gate(target: ConnectTarget): Promise<boolean> {
+async function gate(target: ConnectTarget): Promise<boolean> {
   const settings = useApp.getState().settings;
-  if (!settings || settings.safetyIntroDone || !isReal(target)) return Promise.resolve(true);
+  if (!settings || settings.safetyIntroDone) return true;
+  // An operator's screen cannot save the answer: whoever set the cell up gave it.
+  if ("project" in target && useAccess.getState().status?.role === "operator") return true;
+  if (!(await isReal(target))) return true;
   return new Promise((resolve) => {
     useIntro.getState().pending?.(false);
     useIntro.setState({ pending: resolve });

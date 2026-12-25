@@ -15,8 +15,9 @@ import { NumberField } from "../../components/NumberField";
 import { Segmented } from "../../components/Segmented";
 import { Spinner } from "../../components/Spinner";
 import { formatCoord, formatPlain, inRange } from "../../components/format";
-import { updateSettings } from "../../components/settings";
+import { patchSettings } from "../../features/settings/settingsStore";
 import { api } from "../../api";
+import { effectiveWorkspace } from "../../api/geometry";
 import { canReviewHome, useReveal } from "./navigation";
 import { VisionHome } from "./VisionHome";
 import { useT } from "../../i18n";
@@ -61,7 +62,8 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
   // The axes the robot has fitted (the user's choice, W, U, V in that order): only those are
   // shown. Changing it sends nothing to the robot.
   const axes = fittedAxes(profile, device.config.options);
-  const shown = axes === profile.axes ? profile : { ...profile, axes };
+  const own = device.config.options.workspace;
+  const shown = axes === profile.axes && !own ? profile : { ...profile, axes, workspace: effectiveWorkspace(profile.workspace, own) };
   const counts = axisCounts(profile);
   const setAxisCount = (count: number) => {
     const options = { ...device.config.options, extraAxes: count - counts[0] };
@@ -221,7 +223,7 @@ function DeltaJog({ id, profile, settings, counts, setAxisCount, moveReason, hom
   const feedOk = feed != null && inRange(feed, 0.1, maxFeed);
   const jogFeed = feedOk ? feed : settings.jog.feed;
   const saveFeed = () => {
-    if (feedOk && feed !== settings.jog.feed) updateSettings((s) => ({ ...s, jog: { ...s.jog, feed } }));
+    if (feedOk && feed !== settings.jog.feed) void patchSettings((s) => ({ ...s, jog: { ...s.jog, feed } }));
   };
   const step = settings.jog.step;
   const steps = settings.jog.steps.includes(step) ? settings.jog.steps : [...settings.jog.steps, step].sort((a, b) => a - b);
@@ -243,7 +245,7 @@ function DeltaJog({ id, profile, settings, counts, setAxisCount, moveReason, hom
               label={t("control.jog.step")}
               options={steps.map((value) => ({ value, label: stepLabel(value), task: "step-" + value }))}
               value={step}
-              onChange={(value) => updateSettings((s) => ({ ...s, jog: { ...s.jog, step: value } }))}
+              onChange={(value) => void patchSettings((s) => ({ ...s, jog: { ...s.jog, step: value } }))}
             />
             <span className="ctl-unit">{"mm"}</span>
           </div>

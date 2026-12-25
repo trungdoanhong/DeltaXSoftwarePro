@@ -123,41 +123,48 @@ describe("vision steps", () => {
   it("calibrates before teaching parts", () => {
     expect(STEPS).toEqual(["image", "calibration", "parts", "output", "run"]);
     // A job on a camera that is not calibrated yet opens at calibration, before parts.
-    const states = stepStates({ ...job, parts: [] }, undefined, false);
+    const states = stepStates({ ...job, parts: [] }, [], false);
     expect(firstOpenStep(states)).toBe("calibration");
   });
 
   it("a new job has everything to do, its output too until it has parts", () => {
-    const states = stepStates(emptyJob("Job 1"), undefined, false);
+    const states = stepStates(emptyJob("Job 1"), [], false);
     expect(states).toEqual({ image: "todo", parts: "todo", calibration: "todo", output: "todo", run: "todo" });
     expect(firstOpenStep(states)).toBe("image");
   });
 
   it("is ready once it has a camera, a part and a calibration", () => {
-    const states = stepStates(job, setup(fit(0.4)), false);
+    const states = stepStates(job, [setup(fit(0.4))], false);
     expect(states.run).toBe("done");
     expect(firstOpenStep(states)).toBe("run");
   });
 
   it("opens at calibration while the camera has none", () => {
-    const states = stepStates(job, undefined, false);
+    const states = stepStates(job, [], false);
     expect(states.calibration).toBe("todo");
     expect(states.run).toBe("todo");
     expect(firstOpenStep(states)).toBe("calibration");
   });
 
+  it("calibrates every camera of the job", () => {
+    const two = { ...job, moreCameras: ["second"] };
+    expect(stepStates(two, [setup(fit(0.4))], false)).toMatchObject({ calibration: "todo", run: "todo" });
+    const second: CameraSetup = { ...setup(fit(0.4)), camera: "second" };
+    expect(stepStates(two, [setup(fit(0.4)), second], false)).toMatchObject({ calibration: "done", run: "done" });
+  });
+
   it("warns, but still runs, with a doubtful calibration", () => {
-    const states = stepStates(job, setup(fit(0.4, 6)), false);
+    const states = stepStates(job, [setup(fit(0.4, 6))], false);
     expect(states.calibration).toBe("warn");
     expect(states.run).toBe("warn");
   });
 
   it("is not ready without a picture, a part switched on or a usable list name", () => {
-    expect(stepStates(job, setup(fit(0.4)), true)).toMatchObject({ image: "warn", run: "todo" });
+    expect(stepStates(job, [setup(fit(0.4))], true)).toMatchObject({ image: "warn", run: "todo" });
     const off = { ...job, parts: [part({ enabled: false })] };
-    expect(stepStates(off, setup(fit(0.4)), false)).toMatchObject({ parts: "todo", run: "todo" });
+    expect(stepStates(off, [setup(fit(0.4))], false)).toMatchObject({ parts: "todo", run: "todo" });
     const named = { ...job, output: { ...job.output, list: "my list" } };
-    expect(stepStates(named, setup(fit(0.4)), false)).toMatchObject({ output: "warn", run: "todo" });
+    expect(stepStates(named, [setup(fit(0.4))], false)).toMatchObject({ output: "warn", run: "todo" });
   });
 
   it("judges a calibration by its worst error, check points included", () => {

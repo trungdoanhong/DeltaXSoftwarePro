@@ -4,6 +4,7 @@
 import { runKey, taskReporter, useTask } from "../../workspace/tasks";
 import { robotInUse } from "../../store/inUse";
 import { programName } from "../../api/programState";
+import { effectiveWorkspace } from "../../api/geometry";
 import { api } from "../../api";
 import type { DeviceId, ProgramId, ProgramMeta, WorkerInfo } from "../../api/types";
 import { t } from "../../i18n";
@@ -148,7 +149,7 @@ function exampleRobot(): ExampleRobot | null {
   if (!device) return null;
   const profile = app.profiles.find((p) => p.id === device.config.profile);
   return {
-    workspace: device.config.options.workspace ?? profile?.workspace ?? null,
+    workspace: effectiveWorkspace(profile?.workspace ?? null, device.config.options.workspace),
     tools: profile?.tools ?? [],
     id: device.config.id,
   };

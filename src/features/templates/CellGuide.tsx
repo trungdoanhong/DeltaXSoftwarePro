@@ -9,7 +9,7 @@ import { Spinner } from "../../components/Spinner";
 import cellPicture from "./guide/cell.svg";
 import plcPicture from "./guide/plc.svg";
 import { getLanguage, useT } from "../../i18n";
-import { setGuideStep, useCellGuide } from "./guideStore";
+import { setGuideStep, useGuideStep } from "./guideStore";
 import { inline, parseGuide, type Block, type GuideText } from "./guideText";
 
 const PICTURES: Record<string, string> = { "cell.svg": cellPicture, "plc.svg": plcPicture };
@@ -55,7 +55,7 @@ export function CellGuide() {
   const language = getLanguage();
   const [loaded, setLoaded] = useState<{ language: Language; guide: GuideText } | null>(null);
   const [failed, setFailed] = useState(false);
-  const wanted = useCellGuide((s) => s.step);
+  const wanted = useGuideStep();
   const body = useRef<HTMLDivElement>(null);
 
   useEffect(() => {

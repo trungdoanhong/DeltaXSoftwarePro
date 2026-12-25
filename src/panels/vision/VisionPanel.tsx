@@ -181,7 +181,7 @@ export function VisionPanel(_props: PanelProps) {
     setPending(null);
     setSure(false);
     const current = vision.state?.jobs.find((j) => j.id === jobId);
-    if (current) setStep(firstOpenStep(stepStates(current, setupOf(current, vision.state?.setups ?? []), false)));
+    if (current) setStep(firstOpenStep(stepStates(current, vision.state?.setups ?? [], false)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jobId]);
 
@@ -226,7 +226,7 @@ export function VisionPanel(_props: PanelProps) {
   }
 
   const saveJob = (next: VisionJob) => void vision.saveJob(next);
-  const states = stepStates(job, setup, picture.error !== null);
+  const states = stepStates(job, vision.state?.setups ?? [], picture.error !== null);
   const allCalibrations = job.camera ? (vision.state?.setups ?? []).filter((s) => s.camera === job.camera).map((s) => s.calibration) : [];
   const calibration =
     step === "calibration" && job.camera

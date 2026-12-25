@@ -5,8 +5,9 @@
 import type { Api } from "./commands";
 import type { ApiError, DeviceId, LinkConfig } from "./types";
 
-/** What is about to be connected: a device already in the project, or a new link. */
-export type ConnectTarget = { device: DeviceId } | { link: LinkConfig };
+/** What is about to be connected: a device already in the project, a new link, or every device
+ *  of the open project that connects by itself. */
+export type ConnectTarget = { device: DeviceId } | { link: LinkConfig } | { project: true };
 
 /** Resolves true to go ahead, false to call the connection off. */
 export type ConnectGate = (target: ConnectTarget) => Promise<boolean>;
@@ -43,6 +44,10 @@ export function gatedApi(base: Api): Api {
     quickConnect: async (link, profile) => {
       await pass({ link });
       return base.quickConnect(link, profile);
+    },
+    connectProjectDevices: async () => {
+      await pass({ project: true });
+      return base.connectProjectDevices();
     },
   };
 }

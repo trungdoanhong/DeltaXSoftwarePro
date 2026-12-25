@@ -1,12 +1,16 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { gatedApi, isDeclined, setConnectGate, type ConnectTarget } from "./connectGate";
-import type { Api } from "./commands";
+import { api as tauriApi, type Api } from "./commands";
 
 const calls: string[] = [];
 const base = {
   connectDevice: async (id: string) => {
     calls.push(`connect ${id}`);
     return { id } as never;
+  },
+  connectProjectDevices: async () => {
+    calls.push("project");
+    return [];
   },
   quickConnect: async (link: { type: string }) => {
     calls.push(`quick ${link.type}`);
@@ -44,6 +48,15 @@ describe("connect gate", () => {
     setConnectGate(async () => true);
     await gatedApi(base).quickConnect({ type: "serial", port: "COM5", baud: 115200 });
     expect(calls).toEqual(["quick serial"]);
+  });
+
+  it("asks before every call that connects something", async () => {
+    const connecting = Object.keys(tauriApi).filter((name) => /^(connect|quick)/.test(name)).sort();
+    expect(connecting).toEqual(["connectDevice", "connectProjectDevices", "quickConnect"]);
+    setConnectGate(async () => false);
+    const api = gatedApi(base) as unknown as Record<string, (arg: unknown) => Promise<unknown>>;
+    for (const name of connecting) expect(isDeclined(await api[name]({}).catch((e: unknown) => e)), name).toBe(true);
+    expect(calls).toEqual([]);
   });
 
   it("tells a declined connection from other cancellations", () => {

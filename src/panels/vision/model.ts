@@ -97,20 +97,22 @@ export const waitingMark = (p: CalibrationPoint) => p.beltImage != null && p.bel
  */
 export function stepStates(
   job: VisionJob,
-  setup: CameraSetup | undefined,
+  setups: readonly CameraSetup[],
   pictureFailed: boolean,
 ): Record<StepId, StepState> {
   const image: StepState = !job.camera ? "todo" : pictureFailed ? "warn" : "done";
   const parts: StepState = job.parts.some((p) => p.enabled) ? "done" : "todo";
   // A bin job's depth camera is calibrated in the job itself (more than 2 mm off on average is poor).
   const binFit = job.bin ? job.bin.fit : null;
-  const cameraFit = job.bin ? null : (setup?.calibration.fit ?? null);
+  const cameraFit = job.bin ? null : (setupOf(job, setups)?.calibration.fit ?? null);
+  // Every camera of the job gives places: a program is refused while one has no calibration.
+  const others = job.bin || (job.moreCameras ?? []).every((id) => setups.some((s) => s.camera === id && s.calibration.fit));
   const fit = binFit ?? cameraFit;
   const poor = binFit ? binFit.rmsMm > 2 : cameraFit ? fitQuality(cameraFit) === "poor" : false;
-  const calibration: StepState = !fit ? "todo" : poor ? "warn" : "done";
+  const calibration: StepState = !fit || !others ? "todo" : poor ? "warn" : "done";
   // A list name alone is not a finished step: it is ticked once there are parts to give out.
   const output: StepState = !LIST_NAME.test(job.output.list) ? "warn" : parts === "done" ? "done" : "todo";
-  const usable = image === "done" && parts === "done" && fit !== null && output === "done";
+  const usable = image === "done" && parts === "done" && calibration !== "todo" && output === "done";
   const run: StepState = !usable ? "todo" : calibration === "warn" ? "warn" : "done";
   return { image, parts, calibration, output, run };
 }
