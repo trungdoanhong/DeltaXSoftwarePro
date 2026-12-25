@@ -5,34 +5,41 @@ import { taskReporter } from "../../workspace/tasks";
 import { IconEdit, IconPlus, IconArrowRight, IconMapPinPlus, IconRefresh, IconTextPlus, IconTrash } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import { api } from "../../api";
-import type { Point3, RobotState } from "../../api/types";
+import type { DeviceId, Point3, RobotState } from "../../api/types";
 import { formatCoord } from "../../components/format";
 import { useT } from "../../i18n";
-import { useApp } from "../../store/app";
+import { useApp, useDevices } from "../../store/app";
 import { programInsert } from "../../store/programInsert";
 import { ui } from "../../store/ui";
 import { cleanName, isValidName } from "../variables/values";
-import { hasTurn, moveLine, nextPointName, pointFromPosition, pointTarget, taughtPoints } from "./points";
+import { hasTurn, moveLine, nextPointName, pointFromPosition, pointFor, pointTarget, taughtPoints } from "./points";
 import type { DeviceActions } from "./useDeviceActions";
 
 interface Props {
+  /** The robot that is shown: it teaches the points and goes to them. */
+  id: DeviceId;
   robot: RobotState;
-  /** Why the robot cannot move now (tooltip on Go), or null. */
   /** A six-joint arm: a point keeps the tool's turn too. */
   arm?: boolean;
   onAppend?: (name: string) => void;
   onEdit?: (name: string) => void;
   captureBlocked?: string | null;
+  /** Why the robot cannot move now (tooltip on Go), or null. */
   moveReason: string | null;
   actions: DeviceActions;
 }
 
-export function PointsSection({ robot, arm = false, moveReason, actions, onAppend, onEdit, captureBlocked }: Props) {
+export function PointsSection({ id, robot, arm = false, moveReason, actions, onAppend, onEdit, captureBlocked }: Props) {
   const t = useT();
   const vars = useApp((s) => s.vars);
   const points = useMemo(() => taughtPoints(vars), [vars]);
   const [draft, setDraft] = useState("");
   const [armed, setArmed] = useState<string | null>(null);
+  const devices = useDevices();
+  const robots = devices.filter((d) => d.config.kind === "robot");
+  const robotName = (of: DeviceId) => robots.find((d) => d.config.id === of)?.config.name ?? of;
+  // The point nobody knows the robot of, pressed once.
+  const [asked, setAsked] = useState<string | null>(null);
 
   const here = captureBlocked ? null : pointFromPosition(robot.position, arm);
   const suggested = nextPointName(vars);
@@ -49,7 +56,7 @@ export function PointsSection({ robot, arm = false, moveReason, actions, onAppen
     if (!here) return;
     try {
       const record = taskReporter();
-      await api.setVar(target, here, true);
+      await api.setVar(target, here, true, id);
       record("taught", target);
       setDraft("");
     } catch (e) {
@@ -78,6 +85,12 @@ export function PointsSection({ robot, arm = false, moveReason, actions, onAppen
     } catch {
       ui.toast("warning", t("control.points.noProgram"), line);
     }
+  };
+
+  const go = (target: string, point: Point3, whose: ReturnType<typeof pointFor>) => {
+    if (whose === "ask" && asked !== target) return setAsked(target);
+    setAsked(null);
+    void actions.run(`point-${target}`, { type: "moveTo", target: pointTarget(point), relative: false, motion: null });
   };
 
   return (
@@ -112,36 +125,32 @@ export function PointsSection({ robot, arm = false, moveReason, actions, onAppen
         <p className="ctl-foot-note">{t("control.points.empty")}</p>
       ) : (
         <ul className="ctl-points-list" aria-label={t("control.points.title")}>
-          {points.map(({ name: pointName, point }) => (
-            <li key={pointName} className="ctl-point">
+          {points.map(({ name: pointName, point, taughtBy }) => {
+            const whose = pointFor(taughtBy, id, robots.map((d) => d.config.id));
+            const others = whose === "other" && taughtBy ? t("control.points.otherRobot", { name: pointName, robot: robotName(taughtBy) }) : null;
+            return <li key={pointName} className="ctl-point">
               <span className="ctl-point-name selectable">{pointName}</span>
               <span className="ctl-point-xyz selectable">
                 X{formatCoord(point.x)} Y{formatCoord(point.y)} Z{formatCoord(point.z)}
                 {hasTurn(point) ? ` W${formatCoord(point.w ?? 0)} U${formatCoord(point.u ?? 0)} V${formatCoord(point.v ?? 0)}` : null}
               </span>
               <span className="ctl-point-actions">
-                {onAppend && <button type="button" className="btn sm" disabled={!hasTurn(point)}
-                  title={t(hasTurn(point) ? "arm.append" : "arm.missing", { name: pointName })}
+                {onAppend && <button type="button" className="btn sm" disabled={!hasTurn(point) || others != null}
+                  title={others ?? t(hasTurn(point) ? "arm.append" : "arm.missing", { name: pointName })}
                   aria-label={t("arm.append", { name: pointName })} onClick={() => onAppend(pointName)}>
                   <IconPlus size={15} aria-hidden />{t("arm.path")}
                 </button>}
                 {onEdit && hasTurn(point) && <button type="button" className="btn ghost sm icon"
-                  title={t("arm.edit", { name: pointName })} aria-label={t("arm.edit", { name: pointName })}
+                  disabled={others != null} title={others ?? t("arm.edit", { name: pointName })} aria-label={t("arm.edit", { name: pointName })}
                   onClick={() => onEdit(pointName)}><IconEdit size={15} aria-hidden /></button>}
                 <button
                   type="button"
                   className="btn ghost sm ctl-point-btn"
-                  disabled={moveReason != null || actions.isPending(`point-${pointName}`)}
-                  title={moveReason ?? t("control.points.go", { name: pointName })}
+                  disabled={moveReason != null || others != null || actions.isPending(`point-${pointName}`)}
+                  title={others ?? moveReason ?? t("control.points.go", { name: pointName })}
                   aria-label={t("control.points.go", { name: pointName })}
-                  onClick={() =>
-                    void actions.run(`point-${pointName}`, {
-                      type: "moveTo",
-                      target: pointTarget(point),
-                      relative: false,
-                      motion: null,
-                    })
-                  }
+                  onBlur={() => setAsked((a) => (a === pointName ? null : a))}
+                  onClick={() => go(pointName, point, whose)}
                 >
                   <IconArrowRight size={15} aria-hidden />
                   <span className="ctl-point-label">{t("control.points.goShort")}</span>
@@ -179,8 +188,11 @@ export function PointsSection({ robot, arm = false, moveReason, actions, onAppen
                   {armed === pointName ? t("control.points.confirmDelete") : <IconTrash size={15} aria-hidden />}
                 </button>
               </span>
-            </li>
-          ))}
+              {asked === pointName && <span className="ctl-point-note" role="alert">
+                {t("control.points.unknownRobot", { name: pointName, robot: robotName(id) })}
+              </span>}
+            </li>;
+          })}
         </ul>
       )}
       <p className="ctl-foot-note">{t("control.points.hint")}</p>

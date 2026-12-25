@@ -175,7 +175,7 @@ export function ArmWorkspace({ device, profile, robot, settings, actions, positi
           <p className="ctl-hint">{blocked ?? t(joint ? "control.joints.hint" : user ? "arm.stepOnly" : "control.jog.hint")}</p>
           {motion}
         </>}
-        {tab === "teach" && <ArmTeaching model={teaching} robot={robot} actions={actions} moveReason={moveReason ?? (warning && t("arm." + warning))} />}
+        {tab === "teach" && <ArmTeaching id={id} model={teaching} robot={robot} actions={actions} moveReason={moveReason ?? (warning && t("arm." + warning))} />}
         {tab === "io" && <IoSection device={device} robot={robot} elbot={profile.family === "elbot"} reason={reason} readReason={readReason} actions={actions} />}
         {tab === "setup" && <>{effector}<CellSection device={device} robot={robot} arm /></>}
         {tab === "health" && <ArmHealth device={device} profile={profile} robot={robot} actions={actions} reason={reason} readReason={diagnosticReason} />}

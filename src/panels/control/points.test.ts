@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { VarEntry, VarValue } from "../../api/types";
-import { moveLine, nextPointName, pointForTool, pointFromPosition, pointTarget, taughtPoints, toolTipOf } from "./points";
+import { moveLine, movablePoints, nextPointName, pointFor, pointForTool, pointFromPosition, pointTarget, taughtPoints, toolTipOf } from "./points";
 
 const entry = (name: string, value: VarValue): VarEntry => ({ name, value, persistent: true, updatedAt: 0 });
 const point = (x: number, y: number, z: number): VarValue => ({ type: "point3", value: { x, y, z } });
@@ -61,5 +61,36 @@ describe("an arm's points and its tool", () => {
     expect(pointForTool(turned, null, [40, 0, 0])).toEqual({ ...turned, y: 640 });
     // A point without a turn cannot be moved.
     expect(pointForTool({ x: 0, y: 0, z: -300 }, null, [0, 0, 100])).toBeNull();
+  });
+});
+
+describe("whose point it is", () => {
+  it("lets a robot go to its own points, asks for unknown ones and refuses another robot's", () => {
+    const both = ["robot0", "robot1"];
+    expect(pointFor("robot0", "robot0", both)).toBe("own");
+    expect(pointFor("robot0", "robot1", both)).toBe("other");
+    expect(pointFor(null, "robot1", both)).toBe("ask");
+    // The robot that taught it is gone from the project.
+    expect(pointFor("robot7", "robot1", both)).toBe("ask");
+    // One robot: nothing to mix up.
+    expect(pointFor(null, "robot0", ["robot0"])).toBe("own");
+    expect(pointFor("robot7", "robot0", ["robot0"])).toBe("own");
+  });
+
+  it("moves only the arm's own points with its tool", () => {
+    const at = { x: 0, y: 600, z: 400, w: 180, u: 0, v: 0 };
+    const points = [
+      { name: "A", point: at, taughtBy: "robot0" },
+      { name: "B", point: at, taughtBy: "robot1" },
+      { name: "C", point: at, taughtBy: null },
+      { name: "Delta", point: { x: 0, y: 0, z: -300 }, taughtBy: null },
+    ];
+    const names = (arms: string[]) => {
+      const { mine, left } = movablePoints(points, "robot0", arms, null, [0, 0, 100]);
+      return [mine.map((p) => p.name).join(), left];
+    };
+    expect(names(["robot0", "robot1"])).toEqual(["A", 2]);
+    // The only arm: what an arm that is gone taught, and what nobody knows, goes with it.
+    expect(names(["robot0"])).toEqual(["A,B,C", 0]);
   });
 });

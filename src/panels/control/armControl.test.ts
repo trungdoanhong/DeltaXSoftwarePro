@@ -4,7 +4,7 @@ import { armWarning, driveStatus, nearLimit, teachingSource } from "./armControl
 
 describe("arm controls", () => {
   const point = { x: 1, y: 2, z: 3, w: 180, u: 0, v: -10 };
-  const points = [{ name: "P1", point }, { name: "P2", point: { ...point, x: 5 } }];
+  const points = [{ name: "P1", point, taughtBy: null }, { name: "P2", point: { ...point, x: 5 }, taughtBy: null }];
 
   it("keeps all six base coordinates in travel order including a return", () => {
     const first = "G01 X1 Y2 Z3 W180 U0 V-10 F50";
@@ -15,9 +15,9 @@ describe("arm controls", () => {
 
   it("refuses incomplete paths instead of skipping a move", () => {
     expect(teachingSource(points, ["P1", "deleted", "P2"], 50)).toBeNull();
-    expect(teachingSource([{ name: "A", point: { x: 0, y: 0, z: 0 } }], ["A"], 50)).toBeNull();
+    expect(teachingSource([{ name: "A", point: { x: 0, y: 0, z: 0 }, taughtBy: null }], ["A"], 50)).toBeNull();
     for (const feed of [NaN, 0, -5, 301]) expect(teachingSource(points, ["P1"], feed)).toBeNull();
-    expect(teachingSource([{ name: "B", point: { ...point, v: NaN } }], ["B"], 50)).toBeNull();
+    expect(teachingSource([{ name: "B", point: { ...point, v: NaN }, taughtBy: null }], ["B"], 50)).toBeNull();
   });
 
   it("distinguishes a missing sample, a disabled drive and a fault", () => {

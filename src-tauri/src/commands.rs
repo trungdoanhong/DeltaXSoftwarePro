@@ -952,9 +952,15 @@ pub async fn list_vars(engine: Eng<'_>, prefix: Option<String>) -> Cmd<Vec<VarEn
 }
 
 #[tauri::command]
-pub async fn set_var(engine: Eng<'_>, name: String, value: VarValue, persistent: bool) -> Cmd<()> {
+pub async fn set_var(
+    engine: Eng<'_>,
+    name: String,
+    value: VarValue,
+    persistent: bool,
+    robot: Option<DeviceId>,
+) -> Cmd<()> {
     blocking(&engine, move |e| {
-        e.set_var(&name, value, persistent, MANUAL)
+        e.set_var_taught(&name, value, persistent, robot, MANUAL)
     })
     .await
 }

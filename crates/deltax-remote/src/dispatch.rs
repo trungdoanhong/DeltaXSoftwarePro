@@ -705,8 +705,13 @@ pub(crate) async fn dispatch(
             let name: String = arg(&mut raw, "name")?;
             let value: VarValue = arg(&mut raw, "value")?;
             let persistent: bool = arg(&mut raw, "persistent")?;
-            let done: Result<()> =
-                { blocking(engine, move |e| e.set_var(&name, value, persistent, ORIGIN)).await };
+            let robot: Option<DeviceId> = arg(&mut raw, "robot")?;
+            let done: Result<()> = {
+                blocking(engine, move |e| {
+                    e.set_var_taught(&name, value, persistent, robot, ORIGIN)
+                })
+                .await
+            };
             reply(done)
         }
         "delete_var" => {

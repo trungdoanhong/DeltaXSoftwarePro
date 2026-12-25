@@ -10,10 +10,10 @@ import { NumberField } from "../../components/NumberField";
 import { formatPlain } from "../../components/format";
 import { usualToolLength } from "../../features/robot3d/toolLength";
 import { useT } from "../../i18n";
-import { useApp } from "../../store/app";
+import { useApp, useDevices } from "../../store/app";
 import { ui } from "../../store/ui";
 import { FrameList, ToolList, frameDraftOf, framesOf, toolDraftOf, toolsOf, type FrameDraft, type ToolDraft } from "./armSetup";
-import { pointForTool, taughtPoints, toolTipOf } from "./points";
+import { movablePoints, pointForTool, taughtPoints, toolTipOf } from "./points";
 
 const MAX_BOXES = 20;
 type Coord = "xMin" | "xMax" | "yMin" | "yMax" | "topZ";
@@ -117,7 +117,13 @@ export function CellSection({ device, robot, arm = false }: Props) {
   const tool = toolOf(draft);
   const after = toolTipOf(tool.toolLength, tool.toolOffset);
   const toolChanged = arm && JSON.stringify(before) !== JSON.stringify(after);
-  const movable = toolChanged ? taughtPoints(vars).filter((p) => pointForTool(p.point, before, after) != null) : [];
+  const id = device.config.id;
+  const profiles = useApp((s) => s.profiles);
+  const arms = useDevices()
+    .filter((d) => profiles.find((p) => p.id === d.config.profile)?.joints?.length === 6)
+    .map((d) => d.config.id);
+  // Another arm's points are places in its own coordinates: they stay.
+  const { mine: movable, left } = movablePoints(toolChanged ? taughtPoints(vars) : [], id, arms, before, after);
 
   const save = async () => {
     if (!boxes || !tools || !frames) return;
@@ -133,9 +139,11 @@ export function CellSection({ device, robot, arm = false }: Props) {
         if (movePoints) {
           for (const p of movable) {
             const moved = pointForTool(p.point, before, after);
-            if (moved) await api.setVar(p.name, { type: "point3", value: moved }, true);
+            if (moved) await api.setVar(p.name, { type: "point3", value: moved }, true, id);
           }
-          if (movable.length > 0) ui.toast("success", t("control.cell.toolMoved", { n: movable.length }));
+          const stayed = left > 0 ? t("control.cell.toolLeft", { n: left }) : undefined;
+          if (movable.length > 0) ui.toast("success", t("control.cell.toolMoved", { n: movable.length }), stayed);
+          else if (stayed) ui.toast("info", stayed);
         }
         // The robot reports its flange: ask again, so the readout shows the new tip now.
         await api.sendCommand(device.config.id, "Position").catch(() => undefined);

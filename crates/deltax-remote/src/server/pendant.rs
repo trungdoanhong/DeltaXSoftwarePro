@@ -221,7 +221,14 @@ impl Door {
                         {
                             return Err(needs_engineer());
                         }
-                        engine.compare_and_set_var(&key, previous, point, true, origin)
+                        engine.compare_and_set_var(
+                            &key,
+                            previous,
+                            point,
+                            true,
+                            Some(&target),
+                            origin,
+                        )
                     })
                     .await,
                 )

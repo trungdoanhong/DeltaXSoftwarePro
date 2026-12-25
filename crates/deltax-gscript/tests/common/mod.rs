@@ -548,6 +548,7 @@ impl VarStore for MemoryVars {
                 value: write.value,
                 persistent: write.persistent,
                 updated_at: now_ms(),
+                taught_by: None,
             },
         );
         Ok(())
@@ -571,6 +572,7 @@ impl VarStore for MemoryVars {
                 value,
                 persistent,
                 updated_at: now_ms(),
+                taught_by: None,
             },
         );
         Ok(())

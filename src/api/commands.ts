@@ -305,7 +305,8 @@ export interface Api {
 
   // ── variables ──
   listVars(prefix?: string): Promise<VarEntry[]>;
-  setVar(name: string, value: VarValue, persistent: boolean): Promise<void>;
+  /** `robot`: the one a point was taught with; without it a changed point is of no known robot. */
+  setVar(name: string, value: VarValue, persistent: boolean, robot?: DeviceId | null): Promise<void>;
   deleteVar(name: string): Promise<void>;
 
   // ── project ──
@@ -599,7 +600,7 @@ export function makeApi({ invoke, subscribeEvents, native }: Transport): Api {
   setDeviceSignals: (id, table) => invoke("set_device_signals", { id, table }),
 
   listVars: (prefix) => invoke("list_vars", { prefix: prefix ?? null }),
-  setVar: (name, value, persistent) => invoke("set_var", { name, value, persistent }),
+  setVar: (name, value, persistent, robot) => invoke("set_var", { name, value, persistent, robot: robot ?? null }),
   deleteVar: (name) => invoke("delete_var", { name }),
 
   projectInfo: () => invoke("project_info"),

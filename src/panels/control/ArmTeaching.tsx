@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { taskReporter } from "../../workspace/tasks";
 import { api } from "../../api";
-import type { DeviceInfo, RobotState } from "../../api/types";
+import type { DeviceId, DeviceInfo, RobotState } from "../../api/types";
 import { NumberField } from "../../components/NumberField";
 import { DryRunTimeline } from "../../features/dryview/Timeline";
 import { dryView, useDryView, type DryShown } from "../../features/dryview/store";
@@ -78,7 +78,7 @@ export function useTeaching(device: DeviceInfo, points: TaughtPoint[], enabled: 
   return { points, order, setOrder, feed, setFeed, source, enabled, sample, played, busy, preview, check, create };
 }
 
-function PoseEditor({ entry, close }: { entry: TaughtPoint; close: () => void }) {
+function PoseEditor({ id, entry, close }: { id: DeviceId; entry: TaughtPoint; close: () => void }) {
   const t = useT();
   const [draft, setDraft] = useState<(number | null)[]>(() => poseAxes.map(axis => entry.point[axis] ?? null));
   const valid = draft.every(Number.isFinite);
@@ -87,7 +87,7 @@ function PoseEditor({ entry, close }: { entry: TaughtPoint; close: () => void })
     const [x, y, z, w, u, v] = draft.map(Number);
     try {
       const report = taskReporter();
-      await api.setVar(entry.name, { type: "point3", value: { x, y, z, w, u, v } }, true);
+      await api.setVar(entry.name, { type: "point3", value: { x, y, z, w, u, v } }, true, id);
       report("taught", entry.name);
       close();
     } catch (e) {
@@ -109,8 +109,8 @@ function PoseEditor({ entry, close }: { entry: TaughtPoint; close: () => void })
   </div>;
 }
 
-export function ArmTeaching({ model, robot, actions, moveReason }: {
-  model: ReturnType<typeof useTeaching>; robot: RobotState; actions: DeviceActions; moveReason: string | null;
+export function ArmTeaching({ id, model, robot, actions, moveReason }: {
+  id: DeviceId; model: ReturnType<typeof useTeaching>; robot: RobotState; actions: DeviceActions; moveReason: string | null;
 }) {
   const t = useT();
   const { order, setOrder, source, preview, feed, setFeed, busy } = model;
@@ -139,8 +139,8 @@ export function ArmTeaching({ model, robot, actions, moveReason }: {
         </>}
       </> : <p className="ctl-hint">{t("arm.teachHint")}</p>}
     </div>
-    {selected && <PoseEditor key={selected.name} entry={selected} close={() => setEdit("")} />}
-    <PointsSection robot={robot} arm actions={actions} moveReason={blocked} captureBlocked={blocked}
+    {selected && <PoseEditor id={id} key={selected.name} entry={selected} close={() => setEdit("")} />}
+    <PointsSection id={id} robot={robot} arm actions={actions} moveReason={blocked} captureBlocked={blocked}
       onEdit={setEdit} onAppend={name => setOrder([...order, name])} />
   </>;
 }

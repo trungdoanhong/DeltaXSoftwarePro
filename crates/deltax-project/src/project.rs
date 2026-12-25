@@ -307,6 +307,8 @@ struct VarOut<'a> {
     value: &'a VarValue,
     #[serde(rename = "updatedAt")]
     updated_at: u64,
+    #[serde(rename = "taughtBy", skip_serializing_if = "Option::is_none")]
+    taught_by: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -373,6 +375,7 @@ fn build_jobs(st: &State, dirty: Dirty) -> Result<Vec<Job>> {
                     VarOut {
                         value: &entry.value,
                         updated_at: entry.updated_at,
+                        taught_by: entry.taught_by.as_deref(),
                     },
                 )
             })
@@ -613,12 +616,17 @@ fn parse_var_entry(name: &str, entry: Value) -> Option<VarEntry> {
         .remove("updatedAt")
         .and_then(|v| v.as_u64())
         .unwrap_or(0);
+    let taught_by = match map.remove("taughtBy") {
+        Some(Value::String(robot)) => Some(robot),
+        _ => None,
+    };
     let value = serde_json::from_value::<VarValue>(Value::Object(map)).ok()?;
     Some(VarEntry {
         name,
         value,
         persistent: true,
         updated_at,
+        taught_by,
     })
 }
 
@@ -1094,6 +1102,7 @@ impl Shared {
         value: VarValue,
         persistent: bool,
         writer: Writer,
+        robot: Option<&str>,
     ) -> Result<()> {
         let name = normalize_var_name(name)?;
         if persistent && !is_finite_value(&value) {
@@ -1125,8 +1134,17 @@ impl Shared {
                 }
             }
             let current = st.vars.get(&write.name);
-            let same =
-                current.is_some_and(|c| c.value == write.value && c.persistent == write.persistent);
+            let same_value = current.is_some_and(|c| c.value == write.value);
+            // Whoever writes a new place and does not say for which robot leaves that open.
+            let taught_by = match (robot, current) {
+                _ if !matches!(write.value, VarValue::Point3(_)) => None,
+                (Some(robot), _) => Some(robot.to_string()),
+                (None, Some(c)) if same_value => c.taught_by.clone(),
+                _ => None,
+            };
+            let same = same_value
+                && current
+                    .is_some_and(|c| c.persistent == write.persistent && c.taught_by == taught_by);
             if !same {
                 save |= write.persistent || current.is_some_and(|c| c.persistent);
                 if write.moves_a_place(&st.vars) {
@@ -1137,6 +1155,7 @@ impl Shared {
                     value: write.value,
                     persistent: write.persistent,
                     updated_at: now_ms(),
+                    taught_by,
                 };
                 st.vars.insert(write.name.clone(), entry.clone());
                 self.var_changed(&mut st, &write.name, Some(entry));
@@ -1549,11 +1568,42 @@ impl ProjectStore {
         old
     }
 
+    /// [`VarStore::set`] for a point taught with `robot` (its id).
+    pub fn set_taught(
+        &self,
+        name: &str,
+        value: VarValue,
+        persistent: bool,
+        robot: Option<&str>,
+    ) -> Result<()> {
+        self.shared
+            .set_var(name, None, value, persistent, Writer::Anyone, robot)
+    }
+
+    /// [`VarStore::compare_and_set`] for a point taught with `robot`.
+    pub fn compare_and_set_taught(
+        &self,
+        name: &str,
+        expected: Option<&VarValue>,
+        value: VarValue,
+        persistent: bool,
+        robot: Option<&str>,
+    ) -> Result<()> {
+        self.shared.set_var(
+            name,
+            Some(expected),
+            value,
+            persistent,
+            Writer::Anyone,
+            robot,
+        )
+    }
+
     /// [`VarStore::set`] for a value the engineer lets the operator change: no program has to
     /// be checked again for it.
     pub fn set_allowed(&self, name: &str, value: VarValue, persistent: bool) -> Result<()> {
         self.shared
-            .set_var(name, None, value, persistent, Writer::Allowed)
+            .set_var(name, None, value, persistent, Writer::Allowed, None)
     }
 
     /// Create `programs/<slug>.gscript`. The id is a file-safe slug of `name`, made unique.
@@ -1919,12 +1969,18 @@ impl VarStore for ProjectStore {
 
     fn set(&self, name: &str, value: VarValue, persistent: bool) -> Result<()> {
         self.shared
-            .set_var(name, None, value, persistent, Writer::Anyone)
+            .set_var(name, None, value, persistent, Writer::Anyone, None)
     }
 
     fn set_from(&self, program: &str, name: &str, value: VarValue, persistent: bool) -> Result<()> {
-        self.shared
-            .set_var(name, None, value, persistent, Writer::Program(program))
+        self.shared.set_var(
+            name,
+            None,
+            value,
+            persistent,
+            Writer::Program(program),
+            None,
+        )
     }
 
     fn compare_and_set(
@@ -1934,8 +1990,14 @@ impl VarStore for ProjectStore {
         value: VarValue,
         persistent: bool,
     ) -> Result<()> {
-        self.shared
-            .set_var(name, Some(expected), value, persistent, Writer::Anyone)
+        self.shared.set_var(
+            name,
+            Some(expected),
+            value,
+            persistent,
+            Writer::Anyone,
+            None,
+        )
     }
 
     fn remove(&self, name: &str) -> bool {

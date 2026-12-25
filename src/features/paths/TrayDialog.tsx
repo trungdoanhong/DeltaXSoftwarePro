@@ -18,7 +18,7 @@ import { Dialog } from "../../components/Dialog";
 import { Segmented } from "../../components/Segmented";
 import { usePathRobot } from "./pathRobot";
 import { pathsUi } from "./pathsUi";
-import { MAX_PLACES, MAX_SIDE, outOfReach, parseCount, pitch, trayLoop, trayPoints, trayProblem, trayProgram, trayStart, trayValue, type TrayOrder, type TraySpec } from "./tray";
+import { MAX_PLACES, MAX_SIDE, outOfReach, parseCount, pitch, trayLoop, trayCorners, trayPoints, trayProblem, trayProgram, trayStart, trayValue, type TrayOrder, type TraySpec } from "./tray";
 import "./paths.css";
 
 type Corner = "first" | "rowEnd" | "lastRow";
@@ -34,7 +34,7 @@ export function TrayDialog() {
 
   // A tray the project already has is made again. Otherwise, corners taught one after the
   // other are usually the first three points.
-  const [start] = useState(() => trayStart(vars));
+  const [start, setStart] = useState(() => trayStart(vars));
   const [corners, setCorners] = useState<Record<Corner, string>>(() => ({
     first: start?.first ?? points[0]?.name ?? "",
     rowEnd: start?.rowEnd ?? points[1]?.name ?? "",
@@ -95,7 +95,7 @@ export function TrayDialog() {
     const pointName = nextPointName(vars);
     setBusy(true);
     try {
-      await api.setVar(pointName, here, true);
+      await api.setVar(pointName, here, true, robot.device?.config.id);
       setCorners((now) => ({ ...now, [corner]: pointName }));
       ui.toast("success", t("paths.tray.taught", { name: pointName }));
     } catch (e) {
@@ -105,11 +105,36 @@ export function TrayDialog() {
     }
   };
 
+  // A name of a tray the project has brings its corners and its grid back.
+  const rename = (typed: string) => {
+    setName(typed);
+    const known = trayStart(vars, cleanName(typed));
+    if (!known) return;
+    setStart(known);
+    setCorners({ first: known.first, rowEnd: known.rowEnd, lastRow: known.lastRow });
+    setRows(String(known.rows));
+    setColumns(String(known.columns));
+    setOrder(known.order);
+  };
+
+  // The corners under the names of their list, so the tray can be opened again. A variable of
+  // another kind with that name is left alone.
+  const saveCorners = async (made: TraySpec) => {
+    const names = trayCorners(listName);
+    for (const corner of CORNERS) {
+      const existing = Object.prototype.hasOwnProperty.call(vars, names[corner]) ? vars[names[corner]] : null;
+      if (existing && existing.value.type !== "point3") continue;
+      const from = points.find((p) => p.name === corners[corner]) ?? points.find((p) => p.name === corners.first);
+      await api.setVar(names[corner], { type: "point3", value: made[corner] }, true, from?.taughtBy);
+    }
+  };
+
   const save = async (then: "list" | "insert" | "program") => {
     if (problem || !spec || busy) return;
     setBusy(true);
     try {
       const record = taskReporter();
+      await saveCorners(spec);
       await api.setVar(listName, trayValue(places), true);
       record("traySaved", listName);
       if (then === "insert") {
@@ -248,7 +273,7 @@ export function TrayDialog() {
             <div className="pt-row">
               <div className="field">
                 <label htmlFor={`${ids}-name`}>{t("paths.tray.name")}</label>
-                <input id={`${ids}-name`} className="input mono" autoComplete="off" spellCheck={false} value={name} onChange={(e) => setName(e.target.value)} />
+                <input id={`${ids}-name`} className="input mono" autoComplete="off" spellCheck={false} value={name} onChange={(e) => rename(e.target.value)} />
               </div>
               <div className="field">
                 <label htmlFor={`${ids}-lift`}>{t("paths.tray.lift")}</label>

@@ -620,6 +620,7 @@ mod tests {
             value: VarValue::Number(3.0),
             persistent: true,
             updated_at: 5,
+            taught_by: None,
         };
         assert_eq!(
             var_json(&entry),

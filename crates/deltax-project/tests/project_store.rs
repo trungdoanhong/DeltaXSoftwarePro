@@ -1907,3 +1907,46 @@ fn a_damaged_recent_list_does_not_stop_the_app() {
         "Kept"
     );
 }
+
+#[test]
+fn a_point_remembers_the_robot_it_was_taught_with() {
+    let env = Env::new();
+    let store = env.open();
+    let dir = PathBuf::from(store.info().path);
+    let at = |x: f64| VarValue::Point3(Point3::at(x, 0.0, -300.0));
+    let taught = |store: &ProjectStore, name: &str| {
+        let all = store.list(None);
+        all.into_iter().find(|v| v.name == name).unwrap().taught_by
+    };
+    let one = Some("robot1".to_string());
+    store
+        .set_taught("P1", at(1.0), true, Some("robot1"))
+        .unwrap();
+    store
+        .set_taught("N", num(1.0), true, Some("robot1"))
+        .unwrap();
+    assert_eq!(taught(&store, "P1"), one);
+    assert_eq!(taught(&store, "N"), None, "only a place has a robot");
+    // The same place written again is still that robot's.
+    store.set("P1", at(1.0), true).unwrap();
+    store.flush().unwrap();
+    drop(store);
+    let store = env.open();
+    assert_eq!(taught(&store, "P1"), one);
+    // Another place from someone who does not say for which robot.
+    store.set("P1.X", num(5.0), true).unwrap();
+    assert_eq!(store.get("P1"), Some(at(5.0)));
+    assert_eq!(taught(&store, "P1"), None);
+    store.flush().unwrap();
+    drop(store);
+
+    // A file of an older app, which never wrote a robot.
+    let old = json!({ "P1": { "type": "point3", "value": { "x": 1.0, "y": 2.0, "z": 3.0 }, "updatedAt": 5 } });
+    fs::write(dir.join("variables.json"), old.to_string()).unwrap();
+    let store = env.open();
+    assert_eq!(
+        store.get("P1"),
+        Some(VarValue::Point3(Point3::at(1.0, 2.0, 3.0)))
+    );
+    assert_eq!(taught(&store, "P1"), None);
+}

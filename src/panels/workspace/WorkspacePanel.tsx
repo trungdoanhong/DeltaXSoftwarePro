@@ -63,7 +63,7 @@ import { ui, useUi } from "../../store/ui";
 import type { PanelProps } from "../../workspace/panels";
 import { fittedAxes } from "../control/axes";
 import { controlBlock, deviceBlock, motionBlock } from "../control/guard";
-import { moveLine, nextPointName, taughtPoints } from "../control/points";
+import { moveLine, nextPointName, pointFor, taughtPoints } from "../control/points";
 import { useDeviceActions } from "../control/useDeviceActions";
 import { effectiveWorkspace, type Box } from "../../api/geometry";
 import {
@@ -115,7 +115,12 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
   const tray = useMemo(() => readFeederTray(vars.Tray?.value), [vars.Tray]);
   const cell = useApp((s) => s.cell);
   const settings = useApp((s) => s.settings);
-  const points = useMemo(() => taughtPoints(vars), [vars]);
+  const devices = useDevices();
+  // Another robot's points are places in its own coordinates: not in this picture.
+  const points = useMemo(() => {
+    const robots = devices.filter((d) => d.config.kind === "robot").map((d) => d.config.id);
+    return taughtPoints(vars).filter((p) => pointFor(p.taughtBy, id, robots) !== "other");
+  }, [vars, devices, id]);
   // A point taught on an arm moves with its tool turn.
   const pointLine = (name: string) => moveLine(name, points.find((p) => p.name === name)?.point);
   const ws = effectiveWorkspace(profile?.workspace ?? null, device.config.options.workspace);
@@ -212,7 +217,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
     const was = points.find((p) => p.name.toLowerCase() === name.toLowerCase());
     if (!write || !was) return;
     api
-      .setVar(write.name, write.value, write.persistent)
+      .setVar(write.name, write.value, write.persistent, was.taughtBy)
       .then(() => ui.toast("success", t("workspace.edit.pointMoved", { name: write.name, ...fromTo(xy[0], xy[1], [was.point.x, was.point.y]) })))
       .catch((e: unknown) => {
         ui.toastError(e);
@@ -314,7 +319,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
     const name = nextPointName(vars);
     const value = { type: "point3" as const, value: { x: to.x, y: to.y, z: to.z } };
     try {
-      await api.setVar(name, value, true);
+      await api.setVar(name, value, true, id);
       ui.toast("success", t("workspace.taught", { name }));
       setTarget({ ...to, point: name });
     } catch (e) {

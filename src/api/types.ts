@@ -1059,6 +1059,8 @@ export interface VarEntry {
   value: VarValue;
   persistent: boolean;
   updatedAt: number;
+  /** The robot a point was taught with: its numbers are a place in that robot's coordinates only. Absent = not known. */
+  taughtBy?: DeviceId | null;
 }
 
 // ───────────── project ─────────────

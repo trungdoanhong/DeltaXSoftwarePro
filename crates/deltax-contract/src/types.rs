@@ -2079,6 +2079,10 @@ pub struct VarEntry {
     /// Saved with the project (`true`) or kept only until the app closes (`false`).
     pub persistent: bool,
     pub updated_at: u64,
+    /// The robot a point was taught with: its numbers are a place in that robot's
+    /// coordinates only. `None` = not known (written by a program, a plugin or an older app).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taught_by: Option<DeviceId>,
 }
 
 // ───────────────────────────── Project ─────────────────────────────

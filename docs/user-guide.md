@@ -170,6 +170,11 @@ Each point in the list has four buttons:
 Because programs refer to points by name, re-teaching a point moves every line that uses
 it; you do not need to edit the program. Points are saved with the project.
 
+A point belongs to the robot it was taught with: the same numbers are another place for
+another robot. With several robots in the project, → is switched off on the points of the
+others. For a point whose robot is not known (made by a program, a template or an older
+version of the app) the first press asks, the second one moves.
+
 ---
 
 ## 6. Programs
@@ -370,6 +375,10 @@ makes the list of every place.
    - **Save and add to the open program**: also adds the loop below the cursor of the open
      program.
    - **Save as a new program**: also makes a new program that homes and visits every place.
+
+The corners are saved with the list, as `TrayFirst`, `TrayRowEnd` and `TrayLastRow` for the
+list `Tray`. To change a tray later, type its name in the dialog: corners, rows and columns
+come back.
 
 The loop the app writes:
 

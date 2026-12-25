@@ -222,6 +222,7 @@ mod tests {
                     value: value.clone(),
                     persistent: true,
                     updated_at: 0,
+                    taught_by: None,
                 };
                 (name.to_string(), entry)
             })

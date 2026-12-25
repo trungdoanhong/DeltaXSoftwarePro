@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { validateGScript } from "../../api/mock/programs/checker";
 import { paths } from "../../i18n/paths";
 import { program } from "../../i18n/program";
-import { listPoints, outOfReach, parseCount, pitch, trayLoop, trayGrid, trayPoints, trayProblem, trayProgram, trayStart, trayValue, type TraySpec } from "./tray";
+import { listPoints, outOfReach, parseCount, pitch, trayCorners, trayLoop, trayGrid, trayPoints, trayProblem, trayProgram, trayStart, trayValue, type TraySpec } from "./tray";
 
 const translator = (lang: "en" | "vi") => (key: string, vars?: Record<string, string | number>) => {
   let text = paths[lang][key] ?? program[lang][key];
@@ -140,6 +140,13 @@ describe("the tray a project already has", () => {
     const column = { ...tray, rows: 2, columns: 1, rowEnd: tray.first };
     expect(trayStart(vars(row))).toMatchObject({ rows: 1, columns: 2 });
     expect(trayStart(vars(column))).toMatchObject({ rows: 2, columns: 1 });
+  });
+
+  it("finds the tray that was asked for", () => {
+    const two = { ...vars({ ...tray, rows: 2, columns: 3 }), ...vars({ ...tray, rows: 4, columns: 2 }, "Tray") };
+    expect(trayStart(two)).toMatchObject({ list: "Box" });
+    expect(trayStart(two, "Tray")).toMatchObject({ list: "Tray", ...trayCorners("Tray"), rows: 4, columns: 2 });
+    expect(trayStart(two, "Crate")).toBeNull();
   });
 
   it("finds nothing when a corner or the list is missing", () => {

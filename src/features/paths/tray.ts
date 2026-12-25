@@ -146,20 +146,23 @@ export interface TrayStart extends Pick<TraySpec, "rows" | "columns" | "order"> 
   lastRow: string;
 }
 
+/** The taught points a tray's corners are saved under, next to its list. */
+export const trayCorners = (list: string) => ({ first: `${list}First`, rowEnd: `${list}RowEnd`, lastRow: `${list}LastRow` });
+
 /**
- * The tray this project already has: three taught points named after its list, the way the
+ * The tray this project already has (the one of `wanted`, else the first): three taught points named after its list, the way the
  * templates name them (`BoxFirst`, `BoxRowEnd`, `BoxLastRow` for `Box`), and the grid of the
  * list as it is now. Null when there is none.
  */
-export function trayStart(vars: Record<string, VarEntry>): TrayStart | null {
+export function trayStart(vars: Record<string, VarEntry>, wanted?: string): TrayStart | null {
   const corner = (name: string) => {
     const value = Object.prototype.hasOwnProperty.call(vars, name) ? vars[name].value : null;
     return value?.type === "point3" ? value.value : null;
   };
   for (const name of Object.keys(vars).sort()) {
     const list = /^(.+)First$/.exec(name)?.[1];
-    if (!list || !Object.prototype.hasOwnProperty.call(vars, list)) continue;
-    const names = { first: name, rowEnd: `${list}RowEnd`, lastRow: `${list}LastRow` };
+    if (!list || (wanted !== undefined && list !== wanted) || !Object.prototype.hasOwnProperty.call(vars, list)) continue;
+    const names = trayCorners(list);
     const [first, rowEnd, lastRow] = [corner(names.first), corner(names.rowEnd), corner(names.lastRow)];
     const points = listPoints(vars[list].value);
     const grid = points && trayGrid(points);

@@ -8,7 +8,7 @@ import { CLEARANCE, cartonDefaults, cartonProblem, floorZ, travelTop, type Carto
 import { boxPitch, packingGrid, packingProblem, packingRig, type Packing } from "./packing";
 import type { OperatorInput, OperatorValue, Point3, RobotGeometry, ToolInfo, VarValue, Workspace } from "../../api/types";
 import { pickPositions, vacuumLines, type BeltWindow } from "../../panels/program/examples";
-import { outOfReach, trayPoints, trayValue, type TraySpec } from "../paths/tray";
+import { outOfReach, trayCorners, trayPoints, trayValue, type TraySpec } from "../paths/tray";
 
 import { FEEDER_TABLE_Z, defaultTray, feederSlots, validFeederTray, type FeederTray } from "./feeder";
 export { FEEDER_TABLE_Z, FEEDER_PROFILE, FEEDER_MODEL } from "./feeder";
@@ -138,6 +138,11 @@ const LIFT = CLEARANCE;
 const round5 = (value: number) => Math.round(value / 5) * 5;
 const point = (x: number, y: number, z: number): VarValue => ({ type: "point3", value: { x, y, z } });
 const number = (value: number): VarValue => ({ type: "number", value });
+/** The three corners of a tray, under the names the Tray dialog finds them by. */
+const cornerVars = (list: string, spec: TraySpec): PlanVar[] =>
+  (["first", "rowEnd", "lastRow"] as const).map((corner) => ({
+    name: trayCorners(list)[corner], value: { type: "point3", value: spec[corner] }, persistent: true,
+  }));
 
 /** Pad code so the comments line up in a column. */
 function line(code: string, comment?: string): string {
@@ -495,9 +500,7 @@ function trayPlan(t: Translate, robot: PlanRobot, answers: TemplateAnswers): Pic
   return {
     vars: [
       { name: "Pick", value: point(-round5((robot.workspace?.radius ?? 0) * 0.45), 0, p.partZ), persistent: true },
-      { name: "TrayFirst", value: { type: "point3", value: spec.first }, persistent: true },
-      { name: "TrayRowEnd", value: { type: "point3", value: spec.rowEnd }, persistent: true },
-      { name: "TrayLastRow", value: { type: "point3", value: spec.lastRow }, persistent: true },
+      ...cornerVars("Tray", spec),
       { name: "Tray", value: trayValue(trayPoints(spec)), persistent: true },
     ],
     program: { name: t("templates.tray.program"), source },
@@ -777,9 +780,7 @@ function packPlan(t: Translate, robot: PlanRobot, vision: PlanVision, answers: T
         { name: "BeltFrom", value: { type: "point3" as const, value: beltFrom }, persistent: true },
         { name: "BeltTo", value: { type: "point3" as const, value: beltTo }, persistent: true },
       ]),
-      { name: "BoxFirst", value: { type: "point3", value: spec.first }, persistent: true },
-      { name: "BoxRowEnd", value: { type: "point3", value: spec.rowEnd }, persistent: true },
-      { name: "BoxLastRow", value: { type: "point3", value: spec.lastRow }, persistent: true },
+      ...cornerVars("Box", spec),
       { name: "Box", value: trayValue(trayPoints(spec)), persistent: true },
     ],
     program: { name: t("templates.pack.program"), source },

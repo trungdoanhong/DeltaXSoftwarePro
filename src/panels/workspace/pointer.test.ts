@@ -7,7 +7,7 @@ import { nudgeZ, reachable, snapPointer, targetFrom, targetLine, travel, type Sn
 const ws: Workspace = { radius: 160, zMin: -450, zMax: -235, w: null, u: null, v: null };
 const top = topBox(ws, 348); // 1 mm = 1 drawing unit, centre at 174
 const side = sideBox(ws, 348);
-const P1 = { name: "P1", point: { x: 50, y: 40, z: -300 } };
+const P1 = { name: "P1", point: { x: 50, y: 40, z: -300 }, taughtBy: null };
 
 const opts = (extra: Partial<SnapOptions> = {}): SnapOptions => ({
   view: "top",

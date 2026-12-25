@@ -59,6 +59,15 @@ Tested on simulators only.
 - In a paired browser, **Motors off** says it is done at the computer, instead of failing
   after the question.
 
+### Points belong to a robot
+
+- A taught point remembers the robot it was taught with. **Go**, **Add to path** and **Edit**
+  are switched off for a point of another robot, and a point whose robot is not known asks
+  for a second press. Another robot's points are not drawn in a robot's Workspace view.
+- Changing one arm's tool moves only the points taught with that arm.
+- **Tray / pallet** saves its corners with the list; typing the name of a saved tray brings
+  it back.
+
 ### Vision and operator setup, shared
 
 Tested on simulators only.

@@ -125,7 +125,7 @@ function announceVar(name: string) {
 }
 
 /** A point has one value: a coordinate written alone is written into it. */
-function writeVar(typed: string, given: VarValue, given2?: boolean, writer: ProgramId | null = null) {
+function writeVar(typed: string, given: VarValue, given2?: boolean, writer: ProgramId | null = null, robot: DeviceId | null = null) {
   let [name, value, persistent] = [typed, given, given2];
   const dot = typed.lastIndexOf(".");
   const parent = dot > 0 ? db.vars.get(typed.slice(0, dot)) : undefined;
@@ -137,7 +137,8 @@ function writeVar(typed: string, given: VarValue, given2?: boolean, writer: Prog
   }
   const existing = db.vars.get(name);
   if ((isPlace(value) || isPlace(existing?.value)) && JSON.stringify(existing?.value) !== JSON.stringify(value)) pointMoved(name, writer);
-  db.vars.set(name, { name, value, persistent: persistent ?? existing?.persistent ?? false, updatedAt: now() });
+  const taughtBy = value.type !== "point3" ? null : (robot ?? (JSON.stringify(existing?.value) === JSON.stringify(value) ? existing?.taughtBy : null) ?? null);
+  db.vars.set(name, { name, value, persistent: persistent ?? existing?.persistent ?? false, updatedAt: now(), ...(taughtBy ? { taughtBy } : {}) });
   announceVar(name);
 }
 
@@ -538,9 +539,10 @@ export const programsMock: ProgramsApi = {
       .filter((v) => !prefix || v.name.startsWith(prefix))
       .sort((a, b) => a.name.localeCompare(b.name)),
 
-  async setVar(name, value, persistent) {
+  async setVar(name, value, persistent, robot) {
     if (!VAR_NAME.test(name)) fail("invalidArgument", `"${name}" is not a valid variable name`);
-    writeVar(name, value, persistent);
+    if (robot && !db.devices.has(robot)) fail("notFound", `device ${robot}`);
+    writeVar(name, value, persistent, null, robot);
   },
 
   async deleteVar(name) {

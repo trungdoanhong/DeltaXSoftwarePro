@@ -2132,22 +2132,41 @@ impl Engine {
         persistent: bool,
         origin: CommandOrigin,
     ) -> Result<()> {
-        self.ensure_control_allowed(&origin)?;
-        self.project.set(name, value, persistent)
+        self.set_var_taught(name, value, persistent, None, origin)
     }
 
-    /// Set only if the variable still holds `expected` (`None` = must not exist yet).
+    /// [`set_var`](Self::set_var) for a point that `robot` was moved to: its numbers are a
+    /// place for that robot only.
+    pub fn set_var_taught(
+        &self,
+        name: &str,
+        value: VarValue,
+        persistent: bool,
+        robot: Option<DeviceId>,
+        origin: CommandOrigin,
+    ) -> Result<()> {
+        self.ensure_control_allowed(&origin)?;
+        if let Some(robot) = &robot {
+            self.get_device(robot)?;
+        }
+        self.project
+            .set_taught(name, value, persistent, robot.as_deref())
+    }
+
+    /// Set only if the variable still holds `expected` (`None` = must not exist yet), taught
+    /// with `robot` when it is a point.
     pub fn compare_and_set_var(
         &self,
         name: &str,
         expected: Option<VarValue>,
         value: VarValue,
         persistent: bool,
+        robot: Option<&str>,
         origin: CommandOrigin,
     ) -> Result<()> {
         self.ensure_control_allowed(&origin)?;
         self.project
-            .compare_and_set(name, expected.as_ref(), value, persistent)
+            .compare_and_set_taught(name, expected.as_ref(), value, persistent, robot)
     }
 
     pub fn delete_var(&self, name: &str, origin: CommandOrigin) -> Result<()> {

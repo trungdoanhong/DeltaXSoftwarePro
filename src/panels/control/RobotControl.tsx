@@ -178,7 +178,7 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
         {effector}
       </div>
       <Collapsible task="points" id={`${id}.points`} title={t("control.points.title")} reveal={showPoints} defaultOpen>
-        <PointsSection robot={robot} arm={arm} moveReason={moveReason} actions={actions} />
+        <PointsSection id={id} robot={robot} arm={arm} moveReason={moveReason} actions={actions} />
       </Collapsible>
       {motion}
       {robot.inputs.length + robot.outputs.length > 0 ? (

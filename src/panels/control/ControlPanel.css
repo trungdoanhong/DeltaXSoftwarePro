@@ -702,6 +702,14 @@
   flex: none;
   gap: 2px;
 }
+.ctl-point:has(.ctl-point-note) {
+  flex-wrap: wrap;
+}
+.ctl-point-note {
+  flex-basis: 100%;
+  padding-bottom: var(--gap-xs);
+  color: var(--warning);
+}
 .ctl-point-btn {
   gap: 4px;
   padding: 0 6px;

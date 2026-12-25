@@ -1380,6 +1380,7 @@ async fn pendant_controller() {
     }
     pad.ok("pendant_teach", teach.clone()).await;
     let saved = cell.engine.get_var("P16").unwrap();
+    assert_eq!(saved.taught_by.as_deref(), json!(id).as_str());
     assert!(saved.persistent);
     assert_eq!(
         saved.value,
