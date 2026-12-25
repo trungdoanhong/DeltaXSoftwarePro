@@ -8,7 +8,7 @@ import { PLUGIN_PERMISSIONS, PLUGIN_SDK } from "../../src/api/pluginTypes";
 import { validateGScript } from "../../src/api/mock/programs/checker";
 import { PLUGIN_ID, PLUGIN_NAMESPACE, PLUGIN_VERSION } from "../../src/features/plugins/calls";
 import { DEFAULTS, squareProgram } from "../starter/src/square";
-import { TEXT } from "../starter/src/text";
+import { TEXT, text } from "../starter/src/text";
 
 interface Fs {
   readFileSync(path: string, encoding: "utf8"): string;
@@ -131,7 +131,7 @@ describe("the example plugin", () => {
     for (const lang of ["en", "vi"] as const) {
       const t = TEXT[lang];
       const texts = {
-        title: t["program.title"],
+        title: text(lang, "program.title", { size: DEFAULTS.size, z: DEFAULTS.z, laps: 2 }),
         check: t["program.check"],
         workZ: t["program.workZ"],
         safeZ: t["program.safeZ"],
@@ -142,6 +142,13 @@ describe("the example plugin", () => {
       for (const robot of [null, "robot0"]) {
         const result = validateGScript(squareProgram({ ...DEFAULTS, laps: 3 }, texts, robot));
         expect(result.diagnostics, lang).toEqual([]);
+      }
+      // The core runs this one on a simulated robot (crates/deltax-core/tests/plugin_starter.rs).
+      if (lang === "en") {
+        const path = "fixtures/plugins/starter-square.gscript";
+        const source = squareProgram({ ...DEFAULTS, laps: 2 }, texts, "robot0");
+        if ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.UPDATE_FIXTURES) writeFileSync(path, source);
+        expect(readFileSync(path, "utf8"), "UPDATE_FIXTURES=1 npx vitest run plugins/devhost/kit.test.ts").toBe(source);
       }
     }
   });

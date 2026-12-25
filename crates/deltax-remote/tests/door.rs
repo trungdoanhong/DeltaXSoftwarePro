@@ -1150,6 +1150,148 @@ async fn an_engineer_browser_cannot_allow_a_detector() {
     cell.engine.shutdown().await;
 }
 
+/// One accepted call for each right of a pendant, on a simulated Elbot. What the controller's
+/// own code sends is played in `pendant_controller` below, which needs its host build.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn each_right_of_a_pendant_lets_its_own_calls_through() {
+    let cell = cell().await;
+    let arm = cell
+        .engine
+        .start_demo(Some("elbot".into()), manual())
+        .await
+        .unwrap();
+    let id = arm.config.id.clone();
+    let robot = || cell.engine.get_device(&id).unwrap().state.robot.unwrap();
+    let mut pad = Browser::new(&cell);
+    pad.pair(&cell, "Pendant").await;
+    let paired = cell.door.status().await.devices[0].id.clone();
+    pad.ok(
+        "device_action",
+        json!({"device":id,"action":{"type":"home"}}),
+    )
+    .await;
+    // Where it can step in every direction, with the drives read.
+    cell.engine
+        .device_action(
+            &id,
+            DeviceAction::MoveTo {
+                target: PositionTarget {
+                    x: Some(0.0),
+                    y: Some(700.0),
+                    z: Some(600.0),
+                    v: Some(0.0),
+                    ..Default::default()
+                },
+                relative: false,
+                motion: Some(MotionParams {
+                    feed: Some(300.0),
+                    accel: Some(3000.0),
+                    ..Default::default()
+                }),
+            },
+            manual(),
+        )
+        .await
+        .unwrap();
+    cell.engine
+        .send_command_wait(&id, "M463", manual(), None)
+        .await
+        .unwrap();
+    let only = json!({"device":id});
+    let endpoint =
+        json!({"device":id,"project":cell.engine.project_info().path,"link":arm.config.link});
+
+    // Jog: a step, and a hold that ends on release.
+    let step = json!({"request":{"device":id,"axis":"x","direction":1,"feed":5}});
+    assert_eq!(pad.refused("pendant_step", step.clone()).await.0, 403);
+    right(&cell, &paired, DeviceGrant::Jog, true).await;
+    let x = robot().position.unwrap().x;
+    pad.ok("pendant_step", step.clone()).await;
+    assert!((robot().position.unwrap().x - x - 1.0).abs() < 0.02);
+    let lease = pad.ok("jog_start", step).await["id"].clone();
+    pad.ok("jog_pulse", json!({"lease":lease})).await;
+    pad.ok("jog_stop", json!({"lease":lease})).await;
+    while robot().moving || cell.engine.get_device(&id).unwrap().queue.pending > 0 {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    // Teach: the measured position, marked as this arm's.
+    let p = robot().position.unwrap();
+    let mut teach = endpoint.clone();
+    teach["point"] = json!(1);
+    teach["shown"] = json!([p.x, p.y, p.z, p.w, p.u, p.v]);
+    assert_eq!(pad.refused("pendant_teach", teach.clone()).await.0, 403);
+    right(&cell, &paired, DeviceGrant::Teach, true).await;
+    pad.ok("pendant_teach", teach).await;
+    let taught = cell.engine.get_var("P1").unwrap();
+    assert_eq!(taught.taught_by.as_ref(), Some(&id));
+
+    // Outputs: the type is read first, then one pin is switched.
+    let output = json!({"device":id,"bank":0,"index":1,"on":true,"previous":-1,"mode":"pnp"});
+    assert_eq!(pad.refused("pendant_output", output.clone()).await.0, 403);
+    right(&cell, &paired, DeviceGrant::Outputs, true).await;
+    pad.ok("pendant_read_mode", only.clone()).await;
+    pad.ok("pendant_output", output).await;
+    assert_eq!(robot().outputs[1].value, Some(1.0));
+
+    // Programs: a saved one, tried first, then run from its beginning.
+    let program = cell
+        .engine
+        .create_program("Lift", Some("G01 Z605 F50\nG01 Z600".into()), manual())
+        .unwrap();
+    let mut run = endpoint.clone();
+    run["program"] = json!(program.id);
+    run["title"] = json!(program.name);
+    run["revision"] = json!(program.revision);
+    assert_eq!(pad.refused("pendant_run", run.clone()).await.0, 403);
+    right(&cell, &paired, DeviceGrant::Programs, true).await;
+    assert_eq!(pad.ok("pendant_dry_run", run.clone()).await, json!(true));
+    pad.ok("pendant_run", run).await;
+    let ended = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let worker = cell.engine.list_workers().into_iter().next().unwrap();
+            if !worker.state.is_active() && cell.engine.cell_state().running.is_empty() {
+                return worker;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the program ends");
+    assert_eq!(ended.state, WorkerState::Completed, "{:?}", ended.error);
+
+    // Motors: released after a review, then held again.
+    assert_eq!(
+        pad.refused("pendant_review_release", only.clone()).await.0,
+        403
+    );
+    right(&cell, &paired, DeviceGrant::Motors, true).await;
+    let nonce = pad.ok("pendant_review_release", only.clone()).await;
+    pad.ok(
+        "pendant_release",
+        json!({"device":id,"nonce":nonce,"supported":true,"confirmed":true}),
+    )
+    .await;
+    assert_eq!(robot().motors_enabled, Some(false));
+    pad.ok("pendant_hold_motors", only).await;
+    assert_eq!(robot().motors_enabled, Some(true));
+
+    // Link: closed and opened again.
+    assert_eq!(
+        pad.refused("pendant_disconnect", endpoint.clone()).await.0,
+        403
+    );
+    right(&cell, &paired, DeviceGrant::Link, true).await;
+    pad.ok("pendant_disconnect", endpoint.clone()).await;
+    pad.ok("pendant_connect", endpoint).await;
+    assert_eq!(
+        cell.engine.get_device(&id).unwrap().connection,
+        ConnectionState::Connected
+    );
+    cell.door.shutdown().await;
+    cell.engine.shutdown().await;
+}
+
 // Run via tools/elbot-pendant/tests/check.sh with the ESP-IDF cJSON sources.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires the host build of the ESP32 controller"]

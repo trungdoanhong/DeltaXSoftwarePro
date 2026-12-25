@@ -3,10 +3,17 @@
 //! written as Markdown for an AI assistant that makes a plugin without the app at hand. The
 //! test fails when the file is not what the app would write now:
 //! `UPDATE_FIXTURES=1 cargo test -p deltax-core --test plugin_starter` writes it again.
+//!
+//! The example the kit ships, `fixtures/plugins/starter-square.gscript`, runs here too;
+//! `plugins/devhost/kit.test.ts` keeps the file equal to what the example writes.
 
+use async_trait::async_trait;
 use deltax_core::*;
+use deltax_sim::{SimOptions, Simulator};
 use std::fmt::Write;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 /// The robot whose commands the file lists; the others differ little (see the file's top).
 const PROFILE: &str = "delta-x-3";
@@ -163,4 +170,71 @@ async fn the_starter_kit_has_the_apps_gscript_reference() {
         "plugins/starter/GSCRIPT.md is not the app's reference: \
          UPDATE_FIXTURES=1 cargo test -p deltax-core --test plugin_starter"
     );
+}
+
+/// Simulated robots, 200 times as fast as real ones.
+struct FastSims(Mutex<Vec<Simulator>>);
+
+#[async_trait]
+impl LinkOpener for FastSims {
+    async fn open(&self, config: &LinkConfig) -> Result<OpenLink> {
+        let LinkConfig::Simulated { model } = config else {
+            return Err(Error::unsupported("only simulators here"));
+        };
+        let options = SimOptions {
+            time_scale: 200.0,
+            start_homed: false,
+        };
+        let sim = Simulator::spawn(model, options)?;
+        let link = sim.connect();
+        self.0.lock().unwrap().push(sim);
+        Ok(link)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_example_of_the_kit_runs_on_a_simulated_robot() {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/plugins/starter-square.gscript");
+    let source = std::fs::read_to_string(path).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::with_links(
+        dir.path().join("data"),
+        dir.path().join("projects"),
+        Arc::new(FastSims(Mutex::new(Vec::new()))),
+    )
+    .await
+    .unwrap();
+    let origin = || CommandOrigin::Manual;
+    let robot = engine
+        .start_demo(Some(PROFILE.into()), origin())
+        .await
+        .unwrap();
+    assert_eq!(robot.config.id, "robot0", "the program names it");
+    let checked = engine.gscript_validate(&source);
+    assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
+    let program = engine
+        .create_program("Square", Some(source), origin())
+        .unwrap();
+    let options = RunOptions {
+        default_device: None,
+        from_line: None,
+    };
+    engine.run_program(&program.id, options, origin()).unwrap();
+    let ended = tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            let worker = engine.list_workers().into_iter().next().expect("worker");
+            if !worker.state.is_active() && worker.finished_at.is_some() {
+                return worker;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the program ends");
+    assert_eq!(ended.state, WorkerState::Completed, "{:?}", ended.error);
+    // Back over the corner it began at, lifted.
+    let state = engine.get_device("robot0").unwrap().state.robot.unwrap();
+    let p = state.position.unwrap();
+    assert_eq!((p.x, p.y, p.z), (-30.0, -30.0, -370.0));
 }
