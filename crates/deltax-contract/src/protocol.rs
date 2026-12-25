@@ -24,6 +24,27 @@ pub enum ElbotOperation {
     SetOutputMode(crate::ElbotOutputMode),
 }
 
+impl ElbotOperation {
+    pub const ALL: [Self; 5] = [
+        Self::ReleaseMotors,
+        Self::SaveHome,
+        Self::ResetDrive,
+        Self::SetOutputMode(crate::ElbotOutputMode::Pnp),
+        Self::SetOutputMode(crate::ElbotOutputMode::Npn),
+    ];
+
+    /// The line it sends.
+    pub const fn line(self) -> &'static str {
+        match self {
+            Self::ReleaseMotors => "M84",
+            Self::SaveHome => "M209",
+            Self::ResetDrive => "M208",
+            Self::SetOutputMode(crate::ElbotOutputMode::Pnp) => "M11 P1",
+            Self::SetOutputMode(crate::ElbotOutputMode::Npn) => "M11 P2",
+        }
+    }
+}
+
 /// What ends a command on the wire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Completion {

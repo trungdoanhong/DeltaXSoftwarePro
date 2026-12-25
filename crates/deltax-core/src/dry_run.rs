@@ -1100,21 +1100,17 @@ async fn play(
             })
         };
         // An arm goes to the real one's joint angles: the same place can be reached in other
-        // poses, and a move that one pose makes may pass a pose another cannot hold. (The
-        // arm's move by joint angles, Elbot G07, J6 written R.)
+        // poses, and a move that one pose makes may pass a pose another cannot hold.
         let joints = real_state
             .and_then(|s| s.robot.as_ref())
             .filter(|r| r.position_trusted)
             .and_then(|r| r.joints);
         if let (true, Some(q), Some(_)) = (at_real, joints, stands) {
-            let line = format!(
-                "G07 X{} Y{} Z{} W{} U{} R{}",
-                q[0], q[1], q[2], q[3], q[4], q[5]
-            );
-            match engine
-                .send_command_wait(&config.id, &line, manual(), None)
-                .await
-            {
+            let action = DeviceAction::MoveJoints {
+                joints: q.map(Some),
+                feed: None,
+            };
+            match engine.device_action(&config.id, action, manual()).await {
                 // The app reads the pose back after a move by joint angles.
                 Ok(_) => {
                     for _ in 0..500 {

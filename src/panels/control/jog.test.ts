@@ -7,8 +7,7 @@ import {
   isTypingTarget,
   jogKey,
   jogLabel,
-  jointStepLine,
-  jointsLine,
+  jointStep,
   sameTarget,
   type JogBackend,
   type JogTarget,
@@ -290,15 +289,15 @@ describe("keyboard helpers", () => {
 });
 
 describe("an arm's joints", () => {
-  it("turn by a step from where they are, with G07's letters", () => {
-    expect(jointStepLine(1, 0, 5)).toBe("G07 X5");
-    expect(jointStepLine(1, 0, 5, 10)).toBe("G07 X5 F10");
-    expect(jointStepLine(5, -60.25, -0.1)).toBe("G07 U-60.35");
-    expect(jointStepLine(6, 0.0004, -0.0004)).toBe("G07 R0");
+  it("turn by a step from where they are, the others left alone", () => {
+    expect(jointStep(1, 0, 5)).toEqual({ type: "moveJoints", joints: [5, null, null, null, null, null], feed: null });
+    expect(jointStep(5, -60.25, -0.1, 10)).toEqual({ type: "moveJoints", joints: [null, null, null, null, -60.35, null], feed: 10 });
   });
 
-  it("go to a whole pose in one line", () => {
-    expect(jointsLine([0, 0, 0, 0, -90, -0])).toBe("G07 X0 Y0 Z0 W0 U-90 R0");
+  it("are moved by the typed action only: a line written here would follow the mode a program left", () => {
+    const files = import.meta.glob("../**/*.{ts,tsx}", { eager: true, query: "?raw", import: "default" }) as Record<string, string>;
+    const writers = Object.entries(files).filter(([path, text]) => !path.includes(".test.") && /["'`]G07/.test(text));
+    expect(writers.map(([path]) => path)).toEqual([]);
   });
 
   it("are other buttons than the axis they ride on", () => {

@@ -8,6 +8,9 @@ const ARM_PATH_STEP_MM: f64 = 10.0;
 const ARM_PATH_STEP_DEG: f64 = 5.0;
 const ARM_PATH_STEPS: usize = 400;
 
+/// G07's letters for an arm's joints 1 to 6.
+const JOINT_LETTERS: [char; 6] = ['X', 'Y', 'Z', 'W', 'U', 'R'];
+
 impl Robot {
     /// On a six-joint arm, refuse a target the arm cannot reach within its joint limits and,
     /// for a straight move, a line that leaves its reach on the way. When the arm's model
@@ -113,15 +116,62 @@ impl Robot {
         });
     }
 
+    /// An arm's move to joint angles, said as an absolute one whatever the mode is.
+    pub(super) fn joint_move_lines(
+        &self,
+        robot: &RobotState,
+        action: &DeviceAction,
+        joints: &[Option<f64>; 6],
+        feed: Option<f64>,
+    ) -> Result<Vec<String>> {
+        if self.arm.is_none() {
+            return Err(wrong_action(&self.base.info, action));
+        }
+        if joints.iter().flatten().chain(&feed).any(|v| !v.is_finite()) {
+            return Err(Error::invalid("the joint angles must be numbers"));
+        }
+        let words: Vec<String> = JOINT_LETTERS
+            .iter()
+            .zip(joints)
+            .filter_map(|(letter, angle)| angle.map(|a| format!("{letter}{}", fmt(a))))
+            .collect();
+        if words.is_empty() {
+            return Err(Error::invalid("the move names no joint"));
+        }
+        let motion = MotionParams {
+            feed,
+            ..MotionParams::default()
+        };
+        self.check_motion(&motion)?;
+        let mut line = format!("G07 {}", words.join(" "));
+        if let Some(feed) = feed {
+            line.push_str(&format!(" F{}", fmt(feed)));
+        }
+        let mut lines = vec![line];
+        if !robot.absolute {
+            lines.insert(0, "G90".to_string());
+            lines.push("G91".to_string());
+        }
+        lines.extend(self.restore_lines(&motion, robot)?);
+        // Where the tool is after it has to be read back, with the angles.
+        lines.push(self.def.position_query.clone());
+        lines.extend(self.def.angles_query.clone());
+        Ok(lines)
+    }
+
     pub(super) fn check_joint_angles(&self, command: &Parsed, robot: &RobotState) -> Result<()> {
         if let Some(arm) = &self.arm {
-            if !robot.absolute {
-                return Ok(());
-            }
-            for (joint, letter) in ['X', 'Y', 'Z', 'W', 'U', 'R'].iter().enumerate() {
-                let Some(angle) = command.value(*letter) else {
+            for (joint, letter) in JOINT_LETTERS.iter().enumerate() {
+                let Some(mut angle) = command.value(*letter) else {
                     continue;
                 };
+                // In relative mode the value is a turn from where the joint is.
+                if !robot.absolute {
+                    let Some(from) = robot.joints.filter(|_| robot.position_trusted) else {
+                        return Ok(());
+                    };
+                    angle += from[joint];
+                }
                 if angle < arm.min[joint] - THETA_TOLERANCE
                     || angle > arm.max[joint] + THETA_TOLERANCE
                 {

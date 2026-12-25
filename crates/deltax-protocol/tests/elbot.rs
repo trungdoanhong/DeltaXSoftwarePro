@@ -716,6 +716,46 @@ fn frame_jog_turns_at_the_tip_without_changing_the_program_frame() {
 }
 
 #[test]
+fn a_joint_move_is_absolute_whatever_the_mode() {
+    let mut rig = Rig::homed_robot("elbot", common::ELBOT_READY);
+    let turn = |joint: usize, to| {
+        let mut joints = [None; 6];
+        joints[joint] = Some(to);
+        DeviceAction::MoveJoints { joints, feed: None }
+    };
+    assert_eq!(
+        rig.run_action(&turn(0, 35.0)),
+        ["G07 X35", "Position", "Angle"]
+    );
+    rig.run("G91");
+    assert_eq!(
+        rig.run_action(&turn(0, 36.0)),
+        ["G90", "G07 X36", "G91", "Position", "Angle"]
+    );
+    assert!(!rig.robot().absolute);
+    // A line that turns by an amount is held to the limits from where the joint is.
+    let robot = rig.state.robot.as_mut().unwrap();
+    robot.joints = Some([36.0, 0.0, 0.0, 0.0, -90.0, 0.0]);
+    robot.position_trusted = true;
+    let limit = rig.robot().joints.unwrap()[0] + 1000.0;
+    assert_eq!(
+        rig.raw(&format!("G07 X{limit}")).unwrap_err().code,
+        ErrorCode::OutOfWorkspace
+    );
+    assert!(rig.raw("G07 X-60").is_ok());
+    // Beyond its limits, no joint at all, not a number.
+    for joints in [
+        [Some(500.0), None, None, None, None, None],
+        [None; 6],
+        [Some(f64::NAN), None, None, None, None, None],
+    ] {
+        assert!(rig
+            .encode(&DeviceAction::MoveJoints { joints, feed: None })
+            .is_err());
+    }
+}
+
+#[test]
 fn a_program_writes_its_moves_in_a_work_frame() {
     let mut rig = Rig::homed_robot("elbot", common::ELBOT_READY);
     // A jig turned a quarter about Z: its X runs along the robot's Y.

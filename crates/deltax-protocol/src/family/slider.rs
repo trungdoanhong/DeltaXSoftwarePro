@@ -123,6 +123,7 @@ impl Slider {
             | DeviceAction::Jog { .. }
             | DeviceAction::ToolJog { .. }
             | DeviceAction::FrameJog { .. }
+            | DeviceAction::MoveJoints { .. }
             | DeviceAction::MoveTo { .. }
             | DeviceAction::SetMotion { .. }
             | DeviceAction::SetEndEffector { .. }

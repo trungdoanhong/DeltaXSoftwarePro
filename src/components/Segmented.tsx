@@ -6,6 +6,8 @@ export interface SegmentedOption<T> {
   label: string;
   title?: string;
   task?: string;
+  /** This one choice is not available; `title` says why. */
+  disabled?: boolean;
 }
 
 interface Props<T> {
@@ -28,7 +30,7 @@ export function Segmented<T extends string | number>({ options, value, onChange,
           key={option.value}
           type="button"
           aria-pressed={option.value === value}
-          disabled={disabled}
+          disabled={disabled || option.disabled}
           title={option.title}
           onClick={() => {
             if (option.value !== value) onChange(option.value);

@@ -300,7 +300,7 @@ export const core: Dicts = {
     "control.jog.hint":
       "Click for one step, hold to keep moving. With this panel selected, the keys work too: ← → for X, ↑ ↓ for Y, Page Up and Page Down for Z.",
     "control.ready": "Ready pose",
-    "control.ready.hint": "Tool straight down, ready to work: every joint goes to its angle ({line}). Moves along X Y Z and turns of the tool go smoothly from here, not from Home's straight wrist.",
+    "control.ready.hint": "Tool straight down, ready to work: every joint goes to its angle ({angles}°). Moves along X Y Z and turns of the tool go smoothly from here, not from Home's straight wrist.",
     "control.ready.outOfReach": "The arm cannot go that way from this pose. Press Ready pose, then try again.",
     "control.joints.title": "Joints",
     "control.joints.hint":
@@ -420,6 +420,7 @@ export const core: Dicts = {
     "control.motors.on": "On",
     "control.motors.off": "Off",
     "control.motors.hint": "Switch the motors off to move the arm by hand. Home the robot again afterwards.",
+    "control.motors.offHere": "Switch these motors off at the computer: the arm can fall.",
     "control.motors.offTitle": "Switch the motors off?",
     "control.motors.offConfirm": "Switch off",
     "control.cell.title": "Obstacles and tool",
@@ -612,6 +613,8 @@ export const core: Dicts = {
     "confirm.homeReference": "This will replace the Home reference. The same taught points and program coordinates can now send the arm to different locations.",
     "confirm.saveSettings": "The robot stores its current settings and uses them after every restart.",
     "confirm.factoryReset": "The robot's settings go back to their defaults.",
+    "confirm.driveReset": "This clears the drive fault. Find and fix its cause first; home the robot afterwards.",
+    "confirm.outputMode": "All eight outputs change type. D0–D7 switch off and P0–P1 go to zero: a gripper can let go.",
     "console.origin.script": "program",
     "console.origin.mcp": "AI",
     "console.origin.api": "API",
@@ -927,7 +930,7 @@ export const core: Dicts = {
     "control.jog.hint":
       "Bấm để đi một bước, giữ để chạy liên tục. Khi bảng này đang được chọn, có thể dùng phím: ← → cho trục X, ↑ ↓ cho trục Y, Page Up và Page Down cho trục Z.",
     "control.ready": "Tư thế làm việc",
-    "control.ready.hint": "Dụng cụ chúc thẳng xuống, sẵn sàng làm việc: mọi khớp về góc của nó ({line}). Từ đây di chuyển theo X Y Z và xoay dụng cụ đều trơn tru, khác với cổ tay thẳng ở tư thế gốc.",
+    "control.ready.hint": "Dụng cụ chúc thẳng xuống, sẵn sàng làm việc: mọi khớp về góc của nó ({angles}°). Từ đây di chuyển theo X Y Z và xoay dụng cụ đều trơn tru, khác với cổ tay thẳng ở tư thế gốc.",
     "control.ready.outOfReach": "Cánh tay không đi được hướng đó từ tư thế này. Bấm Tư thế làm việc rồi thử lại.",
     "control.joints.title": "Khớp",
     "control.joints.hint":
@@ -1047,6 +1050,7 @@ export const core: Dicts = {
     "control.motors.on": "Bật",
     "control.motors.off": "Tắt",
     "control.motors.hint": "Tắt động cơ để đẩy tay máy bằng tay. Sau đó hãy cho robot về gốc lại.",
+    "control.motors.offHere": "Hãy tắt động cơ này tại máy tính: tay máy có thể rơi.",
     "control.motors.offTitle": "Tắt động cơ?",
     "control.motors.offConfirm": "Tắt động cơ",
     "control.cell.title": "Vật cản và dụng cụ",
@@ -1239,6 +1243,8 @@ export const core: Dicts = {
     "confirm.homeReference": "Thao tác này sẽ ghi đè vị trí gốc. Với cùng toạ độ trong chương trình hoặc điểm đã dạy, tay máy có thể đi đến vị trí khác trước.",
     "confirm.saveSettings": "Robot lưu cài đặt hiện tại và dùng chúng sau mỗi lần khởi động lại.",
     "confirm.factoryReset": "Cài đặt của robot trở về mặc định.",
+    "confirm.driveReset": "Lệnh này xoá lỗi drive. Hãy tìm và xử lý nguyên nhân trước, sau đó cho robot về gốc.",
+    "confirm.outputMode": "Cả tám ngõ ra đổi kiểu. D0–D7 tắt và P0–P1 về 0: tay kẹp có thể nhả.",
     "console.origin.script": "chương trình",
     "console.origin.mcp": "AI",
     "console.origin.api": "API",

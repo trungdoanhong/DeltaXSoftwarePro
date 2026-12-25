@@ -1600,3 +1600,70 @@ async fn finish_program_keeps_elbot_homed_and_waits_for_the_current_move() {
     assert!((sim.snapshot()["joints"][0].as_f64().unwrap() - 10.).abs() < 0.1);
     engine.shutdown().await;
 }
+
+/// A program or the console left the arm in relative mode: a joint step still turns the joint
+/// by that step, not by the angle it should end at.
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn a_joint_step_after_g91_turns_the_joint_by_the_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open_engine(&dir).await;
+    let (sim, id) = elbot(&engine, 5.0).await;
+    engine
+        .device_action(&id, DeviceAction::Home, manual())
+        .await
+        .unwrap();
+    let mut joints = [None; 6];
+    joints[0] = Some(30.0);
+    engine
+        .device_action(
+            &id,
+            DeviceAction::MoveJoints { joints, feed: None },
+            manual(),
+        )
+        .await
+        .unwrap();
+    engine
+        .send_command_wait(&id, "G91", manual(), None)
+        .await
+        .unwrap();
+    joints[0] = Some(31.0);
+    engine
+        .device_action(
+            &id,
+            DeviceAction::MoveJoints { joints, feed: None },
+            manual(),
+        )
+        .await
+        .unwrap();
+    let turned = eventually("the joint turned", 5, || {
+        let sample = sim.snapshot();
+        (sample["moving"] == false).then(|| sample["joints"][0].as_f64().unwrap())
+    })
+    .await;
+    assert!((turned - 31.0).abs() < 0.01, "{turned}");
+    assert!(!robot(&engine, &id).absolute);
+    engine.shutdown().await;
+}
+
+/// Nothing waits behind motors off: a line sent at that moment is refused, not kept for an arm
+/// that is about to hang loose.
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn nothing_queues_behind_motors_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open_engine(&dir).await;
+    let (_sim, id) = elbot(&engine, 5.0).await;
+    engine
+        .device_action(&id, DeviceAction::Home, manual())
+        .await
+        .unwrap();
+    let off = engine.device_action(&id, DeviceAction::SetMotors { enabled: false }, manual());
+    let next = engine.send_command_wait(&id, "Position", manual(), None);
+    let (off, next) = tokio::join!(off, next);
+    off.unwrap();
+    assert_eq!(next.unwrap_err().code, ErrorCode::Busy);
+    engine
+        .send_command_wait(&id, "Position", manual(), None)
+        .await
+        .unwrap();
+    engine.shutdown().await;
+}

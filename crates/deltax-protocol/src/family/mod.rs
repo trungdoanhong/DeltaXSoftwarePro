@@ -106,6 +106,7 @@ pub(crate) fn action_name(action: &DeviceAction) -> &'static str {
         DeviceAction::Jog { .. } => "jog",
         DeviceAction::FrameJog { .. } => "work frame jog",
         DeviceAction::ToolJog { .. } => "tool jog",
+        DeviceAction::MoveJoints { .. } => "joint move",
         DeviceAction::MoveTo { .. } => "move",
         DeviceAction::SetMotion { .. } => "set motion",
         DeviceAction::SetEndEffector { .. } => "end effector",

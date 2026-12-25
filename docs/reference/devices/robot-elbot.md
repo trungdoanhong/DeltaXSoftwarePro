@@ -95,7 +95,7 @@ Lines that also mean a command failed, without the `Unknown:` prefix [FW]:
 | `G02` / `G03 I<mm> J<mm> [X] [Y] [W] [U] [V] [F] [A] [S] [E]` | `Ok` when done | Arc in the XY plane; I and J (both required) are the offsets from the start to the centre. G02 is clockwise seen from above, G03 counter-clockwise; Z does not change. The end must lie on the circle within 0.4 mm (`Unknown:Incorrect move point!`); an end within 0.2 mm of the start is a full circle. |
 | `G04 P<ms>` | `Ok` after the wait | Wait (0 to 86 400 000 ms). |
 | `G06 [X] [Y] [Z] [W] [U] [R]` | `Ok` when done | Go to the pose of these joint angles (J1–J6 in degrees; J6 is `R`) along a straight tool path. |
-| `G07 [X] [Y] [Z] [W] [U] [R] [F] [A] [J] [S] [E]` | `Ok` when done | Joint move: every joint to its angle, all arriving together. Joints left out keep their angle. |
+| `G07 [X] [Y] [Z] [W] [U] [R] [F] [A] [J] [S] [E]` | `Ok` when done | Joint move: every joint to its angle, all arriving together. Joints left out keep their angle. Send `G90` first when the mode may be relative. |
 | `G28` | `Ok` when done | Move every joint to its Home angle (0°). This is not a search for switches: the drives know where they are. Its own speed profile is set with `M216`. |
 | `G90` / `G91` | `Ok` | Absolute / relative coordinates. |
 | `G93` | the position line | Same as `Position`. |

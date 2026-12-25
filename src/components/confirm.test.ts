@@ -12,6 +12,9 @@ describe("lines that ask first", () => {
     expect(confirmFor(elbot, "M209")?.reason).toBe("homeReference");
     expect(confirmFor(elbot, "M500")?.reason).toBe("saveSettings");
     expect(confirmFor(elbot, "M502")?.reason).toBe("factoryReset");
+    expect(confirmFor(elbot, "M208")?.reason).toBe("driveReset");
+    expect(confirmFor(elbot, "M11 P1")?.reason).toBe("outputMode");
+    expect(confirmFor(elbot, "M12")).toBeNull();
     expect(confirmFor(elbot, "M85")).toBeNull();
     expect(confirmFor(elbot, "M840")).toBeNull();
     expect(confirmFor(elbot, "")).toBeNull();

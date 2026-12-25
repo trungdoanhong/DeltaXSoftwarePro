@@ -1651,6 +1651,9 @@ impl Robot {
                 };
                 self.pose_step_lines(robot, options, pose, &motion)
             }
+            DeviceAction::MoveJoints { joints, feed } => {
+                self.joint_move_lines(robot, action, joints, *feed)
+            }
             DeviceAction::MoveTo {
                 target,
                 relative,
@@ -2038,13 +2041,16 @@ impl Protocol for Robot {
             DeviceAction::Jog { .. }
                 | DeviceAction::ToolJog { .. }
                 | DeviceAction::FrameJog { .. }
+                | DeviceAction::MoveJoints { .. }
                 | DeviceAction::MoveTo { .. }
                 | DeviceAction::SetMotion { .. }
         );
         if robot.stopped
             && matches!(
                 action,
-                DeviceAction::FrameJog { .. } | DeviceAction::ToolJog { .. }
+                DeviceAction::FrameJog { .. }
+                    | DeviceAction::ToolJog { .. }
+                    | DeviceAction::MoveJoints { .. }
             )
         {
             return Err(Error::new(ErrorCode::Stopped, "the arm is stopped"));
@@ -2080,13 +2086,7 @@ impl Protocol for Robot {
         }
         // Fixed operation, with the same preparation and stop checks as the local console.
         // The operator-only gate on raw lines remains in force for every remote caller.
-        let line = match operation {
-            ElbotOperation::ReleaseMotors => "M84",
-            ElbotOperation::SaveHome => "M209",
-            ElbotOperation::ResetDrive => "M208",
-            ElbotOperation::SetOutputMode(deltax_contract::ElbotOutputMode::Pnp) => "M11 P1",
-            ElbotOperation::SetOutputMode(deltax_contract::ElbotOutputMode::Npn) => "M11 P2",
-        };
+        let line = operation.line();
         let out = self.prepare(line, ctx.state.robot.as_ref(), ctx.safety, ctx.options)?;
         if out.class != CommandClass::Change || out.line != line {
             return Err(Error::unsupported("Unexpected Elbot command"));

@@ -640,9 +640,21 @@
         ]
       },
       {
+        "reason": "driveReset",
+        "words": [
+          "M208"
+        ]
+      },
+      {
         "reason": "homeReference",
         "words": [
           "M209"
+        ]
+      },
+      {
+        "reason": "outputMode",
+        "words": [
+          "M11"
         ]
       },
       {

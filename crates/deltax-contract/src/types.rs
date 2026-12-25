@@ -630,8 +630,8 @@ pub struct ProfileInfo {
 pub struct ConfirmCommand {
     /// The command's first word and its aliases, as the profile writes them.
     pub words: Vec<String>,
-    /// What can happen: `motorsOff`, `brakesRelease`, `homeReference`, `saveSettings` or
-    /// `factoryReset` (the UI words it).
+    /// What can happen: `motorsOff`, `brakesRelease`, `homeReference`, `saveSettings`,
+    /// `factoryReset`, `driveReset` or `outputMode` (the UI words it).
     pub reason: ConfirmReason,
 }
 
@@ -648,6 +648,10 @@ pub enum ConfirmReason {
     SaveSettings,
     /// The stored settings go back to their defaults.
     FactoryReset,
+    /// A drive fault is cleared: its cause may still be there.
+    DriveReset,
+    /// Every output changes type and switches off: a gripper can let go.
+    OutputMode,
 }
 
 /// Arm geometry of a rotary delta robot (mm, degrees), as its profile gives it.
@@ -1603,6 +1607,14 @@ pub enum DeviceAction {
         frame: String,
         axis: Axis,
         distance: f64,
+        feed: Option<f64>,
+    },
+    /// A six-joint arm: turn its joints to these angles (degrees), joint 1 first; `None`
+    /// leaves a joint where it is. The angles are the ones to go to, whatever mode a program
+    /// left the robot in.
+    MoveJoints {
+        joints: [Option<f64>; 6],
+        /// Degrees per second.
         feed: Option<f64>,
     },
     /// Linear move. `relative` = offsets from the current position.

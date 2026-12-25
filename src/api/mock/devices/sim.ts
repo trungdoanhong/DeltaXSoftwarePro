@@ -473,7 +473,7 @@ export class RobotSim implements Sim {
     const to: number[] = from ? [...from] : Array(6).fill(NaN);
     ["X", "Y", "Z", "W", "U", "R"].forEach((letter, k) => {
       const value = word(parsed, letter);
-      if (value !== undefined) to[k] = value;
+      if (value !== undefined) to[k] = this.absolute ? value : to[k] + value;
     });
     if (!to.every(Number.isFinite)) return reject(NOT_HOMED_REPLY);
     if (!this.jointsWithin(to)) return reject("Unknown:DesiredPoint is outside the moving area!");
@@ -972,6 +972,13 @@ export class RobotSim implements Sim {
         if (this.flangeInputs.length) lines.push("M07 I0 I1 T1");
         if (!lines.length) throw unsupported("this robot has no inputs");
         return lines;
+      }
+      case "moveJoints": {
+        if (!this.isArm()) throw unsupported("a delta robot has no joint move");
+        const words = action.joints.flatMap((a, k) => (a === null ? [] : [`${"XYZWUR"[k]}${fmt(round3(a))}`]));
+        if (!words.length) throw invalid("the move names no joint");
+        const line = `G07 ${words.join(" ")}${action.feed === null ? "" : ` F${fmt(action.feed)}`}`;
+        return [...(this.absolute ? [line] : ["G90", line, "G91"]), "Position", "Angle"];
       }
       case "setMotors":
         return [action.enabled ? "M85" : "M84"];

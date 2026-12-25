@@ -46,6 +46,19 @@ Tested on simulators only.
 - **Confidence** means one thing: how sure the finder is of a part. A program that compared it
   with 1 for parts found by colour must be changed.
 
+### Elbot by hand
+
+Tested on simulators only.
+
+- A step of one joint, and **Ready**, go to the angle shown, also after a program left the arm
+  in relative mode (`G91`). Before, the arm turned by the whole angle. A joint line typed in
+  relative mode is held to the joint limits too.
+- The Console asks before `M208` (clear a drive fault) and `M11` (type of the outputs) in the
+  app's own window, as it does in a browser.
+- Nothing is queued behind **Motors off**: a line sent at that moment is refused.
+- In a paired browser, **Motors off** says it is done at the computer, instead of failing
+  after the question.
+
 ### Vision and operator setup, shared
 
 Tested on simulators only.

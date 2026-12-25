@@ -404,7 +404,7 @@ impl Door {
                 let origin = CommandOrigin::Api;
                 if let Some(j) = req.joint {
                     // Only an absolute, one-degree target from the host's current
-                    // joint feedback. No raw line or angle comes from the client.
+                    // joint feedback. No angle comes from the client.
                     let arm = self.engine.get_device(&req.device)?;
                     let robot = arm
                         .state
@@ -418,18 +418,15 @@ impl Door {
                     if !to.is_finite() {
                         return Err(needs_engineer());
                     }
-                    let letter = b"XYZWUR"[index] as char;
-                    let line = format!(
-                        "G07 {letter}{to:.3} F{}",
-                        req.feed.ok_or_else(needs_engineer)?
-                    );
-                    let record = self
-                        .engine
-                        .send_command_wait(&req.device, &line, origin, None)
+                    let mut joints = [None; 6];
+                    joints[index] = Some(to);
+                    let action = DeviceAction::MoveJoints {
+                        joints,
+                        feed: Some(req.feed.ok_or_else(needs_engineer)?),
+                    };
+                    self.engine
+                        .device_action(&req.device, action, origin)
                         .await?;
-                    if record.state != deltax_core::CommandState::Done {
-                        return Err(record.error.unwrap_or_else(needs_engineer));
-                    }
                 } else {
                     let action = DeviceAction::Jog {
                         axis: req.axis,

@@ -533,17 +533,16 @@ impl Shared {
                 }
             };
 
-            // Do not queue behind a Home write, drive reset or output mode change.
+            // Do not queue behind motors off, a Home write, a drive reset or an output mode change.
             if core.config.profile == "elbot"
                 && core
                     .queue
                     .iter()
                     .chain(core.in_flight.iter().map(|f| &f.pending))
                     .any(|p| {
-                        p.out.line.eq_ignore_ascii_case("M209")
-                            || p.out.line.eq_ignore_ascii_case("M208")
-                            || p.out.line.eq_ignore_ascii_case("M11 P1")
-                            || p.out.line.eq_ignore_ascii_case("M11 P2")
+                        deltax_contract::ElbotOperation::ALL
+                            .iter()
+                            .any(|o| p.out.line.eq_ignore_ascii_case(o.line()))
                     })
             {
                 return Err(Error::new(ErrorCode::Busy, "Elbot operation in progress"));

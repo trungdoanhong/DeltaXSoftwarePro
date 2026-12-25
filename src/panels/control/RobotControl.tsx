@@ -29,7 +29,6 @@ import { PointsSection } from "./PointsSection";
 import { IoSection } from "./IoSection";
 import { GoToSection, MotionSection, MotorsSection } from "./RobotSections";
 import { controlBlock, deviceBlock, motionBlock, readBlock, stepLabel, toolRange } from "./guard";
-import { jointsLine } from "./jog";
 import { MotionStatus } from "./MotionStatus";
 import type { DeviceActions } from "./useDeviceActions";
 import { useJog, useJogKeys } from "./useJog";
@@ -70,13 +69,10 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
   };
 
   // An arm's pose to work from: the tool straight down, away from the straight wrist of Home.
-  const ready = profile.readyPose?.length === 6 ? jointsLine(profile.readyPose) : null;
+  const ready = profile.readyPose?.length === 6 ? profile.readyPose : null;
   const goReady = () => {
     if (!ready) return;
-    void actions.call("ready", async () => {
-      const record = await api.sendCommandWait(id, ready);
-      if (record.error) throw record.error;
-    });
+    void actions.run("ready", { type: "moveJoints", joints: ready, feed: null });
   };
 
   const homing = robot.homed === "homing" || actions.isPending("home");
@@ -132,7 +128,7 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
           type="button"
           className="btn ctl-home"
           disabled={moveReason != null || actions.isPending("ready")}
-          title={moveReason ?? t("control.ready.hint", { line: ready })}
+          title={moveReason ?? t("control.ready.hint", { angles: ready.map(formatPlain).join(" · ") })}
           onClick={goReady}
         >
           {actions.isPending("ready") ? <Spinner size={16} /> : <IconArrowBarToDown size={16} aria-hidden />}

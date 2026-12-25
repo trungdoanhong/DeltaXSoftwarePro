@@ -7,7 +7,7 @@ import type { Axis, DeviceId } from "../../api/types";
 import { toApiError } from "../../api/errors";
 import { taskReporter } from "../../workspace/tasks";
 import { ui } from "../../store/ui";
-import { isTypingTarget, jogKey, JogPress, isQuietJogError, jointStepLine, type JogTarget } from "./jog";
+import { isTypingTarget, jogKey, JogPress, isQuietJogError, jointStep, type JogTarget } from "./jog";
 
 export type JogSource = "pointer" | "key";
 
@@ -68,11 +68,7 @@ export function useJog(
           if (t.joint != null) {
             const from = q?.[t.joint - 1];
             if (from == null) return Promise.reject(new Error("joint angles unknown"));
-            const line = jointStepLine(t.joint, from, t.direction * by, arm?.angularFeed);
-            return api.sendCommandWait(dev, line).then((record) => {
-              if (record.error) throw record.error;
-              return record;
-            });
+            return api.deviceAction(dev, jointStep(t.joint, from, t.direction * by, arm?.angularFeed));
           }
           const record = taskReporter();
           const base = !arm?.workFrame && !latest.current.toolFrame;

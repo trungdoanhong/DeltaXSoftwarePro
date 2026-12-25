@@ -5,6 +5,7 @@ import { NumberField } from "../../components/NumberField";
 import { Segmented } from "../../components/Segmented";
 import { asksFirst } from "../../components/confirm";
 import { formatCoord, formatPlain, inRange } from "../../components/format";
+import { useAccess } from "../../features/access/accessStore";
 import { useT } from "../../i18n";
 import { axisRange, axisUnit, pickMotion, supportedMotion, type MotionKey } from "./guard";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -205,6 +206,8 @@ export function MotorsSection({ profile, robot, reason, actions }: SectionProps 
   const t = useT();
   // An arm that can fall without its holding torque asks first.
   const [asking, setAsking] = useState(false);
+  // The core takes this from the computer at the robot only.
+  const offHere = useAccess((s) => s.status?.door === "remote") && asksFirst(profile, "motorsOff");
   const setMotors = (enabled: boolean) => void actions.run("motors", { type: "setMotors", enabled });
   return (
     <div className="ctl-section">
@@ -214,7 +217,7 @@ export function MotorsSection({ profile, robot, reason, actions }: SectionProps 
           label={t("control.motors.title")}
           options={[
             { value: "on", label: t("control.motors.on") },
-            { value: "off", label: t("control.motors.off") },
+            { value: "off", label: t("control.motors.off"), disabled: offHere, title: offHere ? t("control.motors.offHere") : undefined },
           ]}
           value={robot.motorsEnabled == null ? null : robot.motorsEnabled ? "on" : "off"}
           disabled={reason != null || actions.isPending("motors")}

@@ -350,7 +350,7 @@ export interface ProfileInfo {
 }
 
 /** Why a line asks first. */
-export type ConfirmReason = "motorsOff" | "brakesRelease" | "homeReference" | "saveSettings" | "factoryReset";
+export type ConfirmReason = "motorsOff" | "brakesRelease" | "homeReference" | "saveSettings" | "factoryReset" | "driveReset" | "outputMode";
 
 export interface ConfirmCommand {
   /** The command's first word and its aliases. */
@@ -678,6 +678,8 @@ export type DeviceAction =
   | { type: "frameJog"; frame: string; axis: Axis; distance: number; feed: number | null }
   /** A six-joint arm: a step in its tool's frame, from the tip (mm along X Y Z, degrees about W U V). */
   | { type: "toolJog"; axis: Axis; distance: number; feed: number | null }
+  /** A six-joint arm: its joints to these angles (degrees), joint 1 first; null leaves one where it is. */
+  | { type: "moveJoints"; joints: (number | null)[]; feed: number | null }
   | { type: "moveTo"; target: PositionTarget; relative: boolean; motion: MotionParams | null }
   | { type: "setMotion"; motion: MotionParams }
   | { type: "setEndEffector"; on: boolean; value: number | null }

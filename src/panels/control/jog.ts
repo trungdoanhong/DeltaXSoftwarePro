@@ -5,7 +5,7 @@
 // The core owns the real safety (it stops when the heartbeat is late); this only makes
 // sure the UI never keeps a hold alive after the finger is gone.
 // OWNER: ui-core.
-import type { Axis, JogLease } from "../../api/types";
+import type { Axis, DeviceAction, JogLease } from "../../api/types";
 
 export const HOLD_DELAY_MS = 300;
 export const PULSE_MS = 150;
@@ -29,22 +29,10 @@ export function sameTarget(a: JogTarget | null | undefined, b: JogTarget): boole
   return a != null && a.axis === b.axis && a.direction === b.direction && (a.joint ?? 0) === (b.joint ?? 0);
 }
 
-/** G07's letters for joints 1 to 6. */
-export const JOINT_LETTERS = ["X", "Y", "Z", "W", "U", "R"] as const;
-
-/** The line that moves every joint to these angles (degrees), joint 1 first. */
-export function jointsLine(angles: readonly number[]): string {
-  const word = (a: number) => {
-    const r = Math.round(a * 1000) / 1000;
-    return Object.is(r, -0) ? 0 : r;
-  };
-  return `G07 ${angles.map((a, k) => `${JOINT_LETTERS[k]}${word(a)}`).join(" ")}`;
-}
-
-/** The line that turns one joint by a step from where it is: G07 keeps the others. */
-export function jointStepLine(joint: number, from: number, by: number, speed?: number): string {
+/** The move that turns one joint by a step from where it is; the others stay. */
+export function jointStep(joint: number, from: number, by: number, feed?: number): DeviceAction {
   const to = Math.round((from + by) * 1000) / 1000;
-  return `G07 ${JOINT_LETTERS[joint - 1]}${Object.is(to, -0) ? 0 : to}${speed == null ? "" : " F" + speed}`;
+  return { type: "moveJoints", joints: Array.from({ length: 6 }, (_, k) => (k === joint - 1 ? to : null)), feed: feed ?? null };
 }
 
 export type JogErrorSource = "step" | "start" | "pulse";
