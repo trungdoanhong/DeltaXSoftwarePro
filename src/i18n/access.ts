@@ -267,8 +267,8 @@ export const access: Dicts = {
     "access.pair.full": "Đã ghép đôi quá nhiều trình duyệt. Hãy gỡ bớt một trình duyệt trong app, ở Cài đặt → Quyền truy cập.",
     "access.pair.hint": "Chỉ cần ghép đôi một lần. Sau đó trình duyệt này mở màn hình vận hành.",
     "access.pair.keypad": "Bàn phím số",
-    "access.pair.back": "Xóa chữ số cuối",
-    "access.pair.clear": "Xóa hết",
+    "access.pair.back": "Xoá chữ số cuối",
+    "access.pair.clear": "Xoá hết",
 
     // ── the connection to the app is lost (a paired browser) ──
     "access.offline.title": "Mất kết nối với ứng dụng.",

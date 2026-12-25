@@ -110,3 +110,13 @@ so the check that matters stays in the core. A pendant's rights live with its
 pairing, are given in Settings and go when it is unpaired. A plugin that moves
 a robot by phone does so in its own name. The cost is one more row for each
 new command.
+
+### 12 · One set of controls and one word for each thing
+
+Dialogs, menus, number fields and segmented buttons existed two or three
+times and behaved differently, and one notion had several names: a tool was
+"đầu công tác", "đầu công cụ" and "dụng cụ". The controls now live in
+[components](../../src/components/) and the words in the
+[glossary](../../src/i18n/glossary.ts), and tests fail on a second copy or a
+word that was given up. The cost: a new control goes through the shared folder
+first, and a new notion gets its word there before its texts are written.

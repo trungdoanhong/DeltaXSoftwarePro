@@ -16,25 +16,8 @@ const sources = import.meta.glob<string>(
 );
 
 const known = new Set([...Object.keys(core.en), ...Object.keys(shared.en)]);
-const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
 describe("ui-core dictionary", () => {
-  it("has the same keys, in the same order, in English and Vietnamese", () => {
-    expect(Object.keys(core.vi)).toEqual(Object.keys(core.en));
-  });
-
-  it("has no empty text and the same placeholders in both languages", () => {
-    for (const key of Object.keys(core.en)) {
-      expect(core.en[key].trim(), key).not.toBe("");
-      expect(core.vi[key]?.trim(), key).not.toBe("");
-      expect(placeholders(core.vi[key] ?? ""), key).toEqual(placeholders(core.en[key]));
-    }
-  });
-
-  it("does not redefine a shared key", () => {
-    expect(Object.keys(core.en).filter((key) => key in shared.en)).toEqual([]);
-  });
-
   it("defines every key written out in the ui-core code", () => {
     const literal = /"((?:core|start|control|console|palette|panel|common|kind|connection|app)\.[A-Za-z0-9_.]+)"/g;
     const missing = new Set<string>();

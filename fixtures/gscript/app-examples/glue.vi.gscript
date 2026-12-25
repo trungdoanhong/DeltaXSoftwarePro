@@ -1,28 +1,28 @@
-; Bôi keo trên băng tải: một hình chữ nhật keo trên chi tiết mà băng tải đang chở.
-; Sau SYNC, tọa độ nằm trên chi tiết, như lúc SYNC chạy, và F là tốc độ dọc theo chi tiết.
-; Hãy đo tốc độ băng tải theo tọa độ robot và kiểm tra hình cho robot CỦA BẠN, không để gì
+; Bôi keo trên băng tải: một hình chữ nhật keo trên vật mà băng tải đang chở.
+; Sau SYNC, toạ độ nằm trên vật, như lúc SYNC chạy, và F là tốc độ dọc theo vật.
+; Hãy đo tốc độ băng tải theo toạ độ robot và kiểm tra hình cho robot CỦA BẠN, không để gì
 ; trên băng tải và tắt keo, rồi đánh dấu Đã kiểm cạnh nút Chạy.
 
 #Example_Belt.X = 0          ; tốc độ băng tải theo X, mm/s
 #Example_Belt.Y = 20         ; tốc độ băng tải theo Y, mm/s
 #Example_Part.X = -15        ; góc đầu tiên của hình, lúc SYNC chạy
-#Example_Part.Y = -60        ; (chi tiết đi tới từ phía này)
+#Example_Part.Y = -60        ; (vật đi tới từ phía này)
 #Example_Part.W = 30         ; chiều rộng hình chữ nhật, mm
 #Example_Part.H = 15         ; chiều cao hình chữ nhật, mm
 #Example_SafeZ = -344        ; độ cao di chuyển, mm
-#Example_GlueZ = -387        ; độ cao đầu keo trên chi tiết
-#Example_Speed = 40          ; tốc độ bôi keo dọc theo chi tiết, mm/s
+#Example_GlueZ = -387        ; độ cao đầu keo trên vật
+#Example_Speed = 40          ; tốc độ bôi keo dọc theo vật, mm/s
 
 assert(#Checked == 1, "Hãy kiểm tra các vị trí trước, rồi đánh dấu Đã kiểm cạnh nút Chạy")
 
 G28                          ; về gốc trước
 G01 X[#Example_Part.X] Y[#Example_Part.Y] Z[#Example_SafeZ] F100
-; Ở đây, chờ chi tiết tới điểm này (cảm biến, camera, encoder).
+; Ở đây, chờ vật tới điểm này (cảm biến, camera, encoder).
 
-; Từ đây robot chạy theo băng tải: các lệnh di chuyển bên dưới nằm trên chi tiết.
+; Từ đây robot chạy theo băng tải: các lệnh di chuyển bên dưới nằm trên vật.
 SYNC (#Example_Belt.X, #Example_Belt.Y, 0)
 G01 Z[#Example_GlueZ] F[#Example_Speed] ; hạ xuống độ cao bôi keo
-M03 D4                       ; mở van keo (ngõ ra đầu công cụ)
+M03 D4                       ; mở van keo (ngõ ra của dụng cụ)
 G01 X[#Example_Part.X + #Example_Part.W]
 G01 Y[#Example_Part.Y + #Example_Part.H]
 G01 X[#Example_Part.X]

@@ -345,14 +345,19 @@ dry-runs the ones that move a robot on a simulated Delta X 3.
   mcp), `useUi` + `ui.*` actions (view, selection, modals, toasts), `logBuffer` /
   `outputBuffer(program)` with `useRing`, `onCoreEvent(kind, cb)` for anything else.
 - Text: `useT()` / `t(key, vars)`; English and Vietnamese for every key, in the owner's
-  dictionary. No hard-coded user-facing strings.
+  dictionary. No hard-coded user-facing strings. One word for each notion:
+  `src/i18n/glossary.ts`, checked over every text. The core writes in English;
+  `src/i18n/diagnosticsVi.ts` says the messages of the GScript checker in Vietnamese.
 - Style: only tokens from `styles/tokens.css` and classes from `styles/base.css`; component
-  CSS sits next to the component. Must look right in light and dark.
+  CSS sits next to the component. Must look right in light and dark. Dialogs, menus,
+  segmented buttons, number fields and error notes come from `src/components/` only
+  (`kit.test.ts`).
 - Panels declare layout companions, expansion and search aliases in `src/panels/index.ts`.
   Palette actions use `registerAction`. Plugin metadata supplies optional search keywords.
   Consumers read `src/features/plugins/catalog.ts` without importing the panel component.
-- `src/api/motionReadiness.ts` interprets Home and STOP for the controls, workbench
-  hint and operator product. The engine still checks commands. `src/api/programState.ts`
+- `src/api/motionReadiness.ts` interprets Home, STOP, faults and running programs for
+  every screen, and `src/store/inUse.ts` says which device a screen means when nobody
+  named one. The engine still checks commands. `src/api/programState.ts`
   defines active worker states and the ordered start list shared with the mock.
 - `npm run check:architecture` checks normal workspace crate dependencies, static
   runtime import cycles under `src`, direct Tauri core imports outside `src/api`

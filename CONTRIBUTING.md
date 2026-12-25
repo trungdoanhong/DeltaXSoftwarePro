@@ -29,7 +29,9 @@ are in Vietnamese. The [user guide](docs/user-guide.md) covers operation.
    [table of rights](crates/deltax-core/src/policy.rs) together. Use the [decision log](docs/engineering/decisions.md) for a change
    that alters an invariant. Preserve old project files and plugin compatibility.
 4. Use English for code, comments and technical docs. Localize UI text in both
-   dictionaries with identical key order. Use the existing design tokens.
+   dictionaries with identical key order, and with the words of the
+   [glossary](src/i18n/glossary.ts). Use the existing design tokens and the
+   shared [controls](src/components/).
    Run Rust formatting on touched code. Never run Prettier across this repository.
 5. Review `git diff`, stage intended files by path and inspect `git diff --cached --check`
    and `git diff --cached`. Use a conventional subject such as

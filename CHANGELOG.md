@@ -63,6 +63,23 @@ Tested on simulators only.
   ports known to be theirs.
 - AI may stop a program also while AI control is off.
 
+### Words and controls
+
+- The same thing has one name in every panel, plugin, pendant text and guide, above all in
+  Vietnamese: dụng cụ, vật, ô, thùng, ngõ ra, Về gốc, DỪNG. Saved programs keep their
+  comments. The plugins and the pendant show the new words from their next version.
+- The problems of a program, and why it stopped before it started, are told in Vietnamese when
+  the app is.
+- A failed action says what went wrong in one sentence of the app's language. When macOS,
+  Windows or Linux refuses a port, camera or file, the message says that, not that an engineer
+  is needed.
+- A number field keeps what you typed and marks it when it is wrong, instead of putting the old
+  number back without a word.
+- Every question before something is deleted or lost looks the same and starts on **Cancel**.
+- **Make from** and **+** in the Program panel list the same tools, with the plugins that write
+  programs. **Commands** (Ctrl/⌘ K) can save the project as a file and open one.
+- The operator screen names the robot when the robot is offline, not the conveyor.
+
 ### Programs
 
 Tested on simulators only.

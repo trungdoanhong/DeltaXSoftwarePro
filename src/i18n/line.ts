@@ -262,7 +262,7 @@ export const line: Dicts = {
     // ── settings: buttons and emergency stop ──
     "line.buttons": "Nút nhấn và dừng khẩn cấp (dự án này)",
     "line.buttons.hint":
-      "Chọn đầu vào mà mỗi nút được nối tới: tín hiệu của PLC hoặc mô-đun I/O (io0.Start) hoặc ngõ vào số của robot (robot0.I2). Nút có tác dụng khi tín hiệu đổi từ 0 sang 1.",
+      "Chọn ngõ vào mà mỗi nút được nối tới: tín hiệu của PLC hoặc mô-đun I/O (io0.Start) hoặc ngõ vào số của robot (robot0.I2). Nút có tác dụng khi tín hiệu đổi từ 0 sang 1.",
     "line.start": "Nút Start",
     "line.start.hint": "Chạy cell, giống nút Run trên màn hình vận hành.",
     "line.stop": "Nút Stop",
@@ -279,7 +279,7 @@ export const line: Dicts = {
       "Tín hiệu này dừng chương trình và robot bằng phần mềm. Nó không thay thế mạch dừng khẩn cấp bằng phần cứng, là mạch cắt nguồn của máy.",
     "line.signal.none": "Không dùng",
     "line.signal.missing": "{name} (không có trong dự án)",
-    "line.signal.noneKnown": "Chưa có đầu vào nào để chọn: hãy thêm PLC, mô-đun I/O hoặc robot vào dự án trước.",
+    "line.signal.noneKnown": "Chưa có ngõ vào nào để chọn: hãy thêm PLC, mô-đun I/O hoặc robot vào dự án trước.",
     "line.signal.now": "Hiện tại: {value}",
     "line.signal.estop.ok": "Hiện tại: {value} — bình thường",
     "line.signal.estop.pressed": "Hiện tại: {value} — đang nhấn",

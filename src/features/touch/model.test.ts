@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { touch as dict } from "../../i18n/touch";
 import { deleteBack, keyboardFor, numberRows, parseChoice, textRows, touchActive, typeText, type FieldTraits } from "./model";
 
 describe("touch mode", () => {
@@ -78,11 +77,5 @@ describe("the on-screen keyboard", () => {
   it("types capitals with Shift", () => {
     const second = textRows("letters", true)[1].flatMap((k) => (k.kind === "char" ? [k.text] : []));
     expect(second.join("")).toBe("QWERTYUIOP");
-  });
-});
-
-describe("the touch dictionary", () => {
-  it("has the same keys in the same order in both languages", () => {
-    expect(Object.keys(dict.vi)).toEqual(Object.keys(dict.en));
   });
 });

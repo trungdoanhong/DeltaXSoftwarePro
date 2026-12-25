@@ -298,7 +298,7 @@ If the connection is lost, the fault bar appears at the top. Check the machine, 
 | **The robot cannot rise clear of the carton rim.** | Lower belt 2, use a shallower carton, or check `BoxFirst` and `CartonDepth` |
 | **Check the W axis and its reported position.** | Axis W is not enabled, or its limits are too narrow |
 | **No edge direction.** | Teach the rectangular pouch again and choose **Half turn** |
-| **Rebuild the Box list with the configured number of pockets.** | Save **Tray / pallet…** again with the right rows and columns |
+| **Rebuild the Box list with the configured number of places.** | Save **Tray / pallet…** again with the right rows and columns |
 | **Check the robot, I/O and drive connections.** | The robot and the PLC must both be connected, and both be real devices |
 | **No part to pick for a while.** | Only a reminder. Check belt 1, the camera and the corners `BeltFrom` and `BeltTo` |
 

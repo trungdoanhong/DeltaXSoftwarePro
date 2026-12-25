@@ -2,7 +2,7 @@
 ; Tạo bằng Vẽ từ SVG / DXF. Độ cao và tốc độ đặt một lần ở dưới; các điểm tính bằng milimét của robot.
 ; Hãy kiểm tra các độ cao trên máy của bạn, rồi đánh dấu Đã kiểm cạnh nút Chạy.
 
-#Draw_DrawZ = -387   ; độ cao đầu công cụ khi vẽ
+#Draw_DrawZ = -387   ; độ cao đầu dụng cụ khi vẽ
 #Draw_TravelZ = -377 ; độ cao giữa các nét
 #Draw_DrawF = 40     ; mm/s khi vẽ
 #Draw_TravelF = 120  ; mm/s giữa các nét

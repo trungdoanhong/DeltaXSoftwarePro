@@ -1,7 +1,7 @@
 ; Đường đi mượt: một đường sóng gồm nhiều bước ngắn, chạy hai lần để thấy sự khác nhau.
 ; Mỗi lệnh G01 bắt đầu và kết thúc ở tốc độ đầu/cuối (M205 S). Nếu giá trị này thấp,
 ; robot chậm lại ở mọi bước ngắn. Hãy kiểm tra đường sóng cho robot CỦA BẠN, không để
-; vật gì dưới đầu công cụ, rồi đánh dấu Đã kiểm cạnh nút Chạy.
+; vật gì dưới dụng cụ, rồi đánh dấu Đã kiểm cạnh nút Chạy.
 
 #Example_Path.R = 60         ; nửa bề rộng đường sóng, mm
 #Example_Path.Wave = 15      ; độ cao sóng, mm

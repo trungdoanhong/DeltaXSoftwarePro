@@ -77,8 +77,3 @@ export function useT() {
   if (lang !== current) current = lang;
   return t;
 }
-
-/** Keys present in English but missing in another language (used by a unit test). */
-export function missingKeys(lang: Language): string[] {
-  return Object.keys(dicts.en).filter((k) => !(k in dicts[lang]));
-}

@@ -44,13 +44,13 @@ export type Key = keyof typeof en;
 
 const vi: Record<Key, string> = {
   robot: "Robot",
-  "robot.none": "Dự án chưa có robot. Hãy thêm một robot, hoặc thử bộ mô phỏng: nó sẽ hiện ở đây.",
+  "robot.none": "Dự án chưa có robot. Hãy thêm một robot, hoặc thử bộ giả lập: nó sẽ hiện ở đây.",
   "robot.state": "{connected} · {homed}",
   connected: "đã kết nối",
   offline: "chưa kết nối",
   homed: "đã về gốc",
   notHomed: "chưa về gốc",
-  simulated: "mô phỏng",
+  simulated: "giả lập",
   square: "Hình vuông",
   size: "Cạnh, mm",
   x: "Tâm X, mm",

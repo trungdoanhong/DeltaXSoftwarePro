@@ -86,8 +86,8 @@ const en = {
 const vi: typeof en = {
   robot: "Robot",
   "robot.which": "Vẽ bằng",
-  "robot.sim": "mô phỏng",
-  "robot.none": "Dự án chưa có robot. Hãy thêm một robot hoặc thử bộ mô phỏng: nó sẽ hiện ở đây.",
+  "robot.sim": "giả lập",
+  "robot.none": "Dự án chưa có robot. Hãy thêm một robot hoặc thử bộ giả lập: nó sẽ hiện ở đây.",
   picture: "Hình",
   "source.pattern": "Hoa văn",
   "source.photo": "Ảnh",

@@ -146,8 +146,8 @@ Robot đi ngang ở độ cao hơn miệng thùng 30 mm. Độ cao này không �
 2. Trong **Điều khiển**, đặt **Số trục** là 4, rồi bấm **Về gốc**.
 3. Jog từng trục với bước nhỏ. Xem số X, Y, Z và W có đổi đúng chiều không.
 4. Jog W tới −90 rồi +90. Dây hơi và dây điện không được căng hay xoắn.
-5. Nhìn W khi tăng góc: đầu gắp phải quay từ chiều X+ sang chiều Y+. Nếu quay ngược, hãy sửa chiều trục W trên robot trước khi đi tiếp.
-6. Ở **Đầu công tác**, chọn **Giác hút**, bấm **Bật** rồi **Tắt**. Thử giữ một túi thật.
+5. Nhìn W khi tăng góc: dụng cụ phải quay từ chiều X+ sang chiều Y+. Nếu quay ngược, hãy sửa chiều trục W trên robot trước khi đi tiếp.
+6. Ở **Dụng cụ**, chọn **Giác hút**, bấm **Bật** rồi **Tắt**. Thử giữ một túi thật.
 
 Nếu W không có số, trục W chưa được bật trên robot. Chọn robot trong **Console** và gửi `M60 D1`. Robot lưu lại thiết lập này. Nếu W không tới được ±90, giới hạn trục W đang quá hẹp; hãy đổi giới hạn theo tài liệu của robot, sau khi chắc dây không bị xoắn.
 
@@ -174,7 +174,7 @@ Chưa đúng dòng nào thì sửa PLC trước khi đi tiếp.
 
 ## Cài camera và hiệu chuẩn
 
-Mở **Vision**, chọn tác vụ `Belt` mà dự án đã tạo.
+Mở **Vision**, chọn job `Belt` mà dự án đã tạo.
 
 1. Bước **Ảnh**: chọn camera. Dùng **Vẽ vùng** để chỉ lấy mặt băng, bỏ thành băng và chân robot.
 2. Túi bóng: dùng đèn tán xạ và bật **Bỏ qua chói (vật bóng)**.
@@ -280,7 +280,7 @@ Sau khi dừng giữa chừng:
 5. Mở thiết bị PLC trong **Điều khiển**. Nếu `Advance` còn bật, hãy tắt nó.
 6. Bấm **Về gốc**, rồi chạy lại.
 
-Nếu mất kết nối, thanh lỗi hiện ở trên cùng. Kiểm tra khu vực máy, kết nối lại thiết bị, bấm **Xoá lỗi**, rồi làm sáu bước trên.
+Nếu mất kết nối, thanh lỗi hiện ở trên cùng. Kiểm tra cell, kết nối lại thiết bị, bấm **Xoá lỗi**, rồi làm sáu bước trên.
 
 > Phần mềm không biết túi có thật sự dính vào đầu hút hay không. Nếu cần chắc chắn đủ số túi, hãy cân thùng hoặc kiểm bằng camera ở cuối dây chuyền.
 
@@ -289,7 +289,7 @@ Nếu mất kết nối, thanh lỗi hiện ở trên cùng. Kiểm tra khu vự
 | Thông báo | Kiểm tra |
 |---|---|
 | **Cần dừng băng 2 và để trạm trống khi bắt đầu.** | Lấy thùng khỏi trạm. `Box` phải tắt, `Stopped` phải bật |
-| **Kiểm tra đầu ra chuyển thùng.** | `Advance` còn bật. Tắt nó, và xem PLC có tự ghi vào địa chỉ này không |
+| **Kiểm tra ngõ ra chuyển thùng.** | `Advance` còn bật. Tắt nó, và xem PLC có tự ghi vào địa chỉ này không |
 | **Thùng trước chưa rời cảm biến.** | Băng 2 không chạy, hoặc khe giữa hai thùng quá ngắn |
 | **Không có phản hồi chuyển động từ băng 2.** | `Stopped` phải về 0 ngay khi băng chạy và giữ ít nhất 200 ms |
 | **Hết thời gian chờ thùng mới tới cảm biến.** | Hết thùng, hoặc thời gian chờ ngắn hơn thời gian đổi thùng |

@@ -1,5 +1,5 @@
 ; Gắp vật camera thấy: chụp một ảnh, rồi đưa từng vật tìm được tới chỗ đặt.
-; Chương trình hỏi job Vision Practice. Mở panel Vision để tạo hoặc sửa job.
+; Chương trình hỏi job Vision Practice. Mở bảng Vision để tạo hoặc sửa job.
 ; Các độ cao và chỗ đặt chỉ là điểm khởi đầu. Hãy kiểm tra cho robot và mặt bàn CỦA BẠN,
 ; rồi đánh dấu Đã kiểm cạnh nút Chạy.
 

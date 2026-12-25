@@ -26,7 +26,7 @@ const DYNAMIC: Record<string, readonly string[]> = {
   "dock.panel.": ["control", "program", "console", "variables"],
 };
 /** Defined here for the other modules' palette actions. */
-const FOR_OTHERS = ["palette.group.device", "palette.group.program"];
+const FOR_OTHERS = ["palette.group.program"];
 
 /** String literals that look like keys but are action ids, plugin calls or permissions. */
 function notKeys(): Set<string> {
@@ -47,7 +47,6 @@ function usedKeys(): Set<string> {
   return used;
 }
 
-const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
 describe("workspace dictionary", () => {
   it("reads the module's sources", () => {
@@ -55,37 +54,6 @@ describe("workspace dictionary", () => {
     expect(paths.length).toBeGreaterThan(30);
     expect(paths.some((p) => p.endsWith("/Workbench.tsx"))).toBe(true);
     expect(paths.some((p) => p.endsWith(".test.ts"))).toBe(false);
-  });
-
-  it("has the same keys, in the same order, in English and Vietnamese", () => {
-    expect(Object.keys(workspace.vi)).toEqual(Object.keys(workspace.en));
-  });
-
-  it("has a text for every key in both languages", () => {
-    for (const lang of ["en", "vi"] as const) {
-      const empty = Object.entries(workspace[lang]).filter(([, text]) => text.trim() === "");
-      expect(empty, lang).toEqual([]);
-    }
-  });
-
-  it("uses the same {placeholders} in both languages", () => {
-    const different = Object.keys(workspace.en).filter(
-      (key) => placeholders(workspace.en[key]).join() !== placeholders(workspace.vi[key] ?? "").join(),
-    );
-    expect(different).toEqual([]);
-  });
-
-  it("is actually translated", () => {
-    // Words that are the same in both languages (product names, loan words) are fine;
-    // whole sentences left in English are not.
-    const untranslated = Object.keys(workspace.en).filter(
-      (key) => workspace.en[key] === workspace.vi[key] && workspace.en[key].split(" ").length > 3,
-    );
-    expect(untranslated).toEqual([]);
-  });
-
-  it("does not redefine a shared key", () => {
-    expect(Object.keys(workspace.en).filter((key) => key in shared.en)).toEqual([]);
   });
 
   it("defines every key the shell uses", () => {

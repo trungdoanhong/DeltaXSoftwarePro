@@ -82,7 +82,7 @@ export function compile({runs,error}:Plan, arm:Robot, power:PreviewSource, vi:bo
   const move = ({point:[x,y,z],w,u}:Pose, feed?:number) => `G01 X${x} Y${y} Z${z} W${w} U${u} V0${feed ? " F"+feed : ""}`;
   const lines = [
     "; Delta X Weld · " + (vi ? "Chỉ xem chuyển động · Tắt hồ quang" : "Motion preview only · Arc off"),
-    `assert(#${arm.id}.Simulated == 1${io ? ` AND ${io}.Simulated == 1` : ""}, "${vi ? "Chỉ mô phỏng" : "Simulation only"}")`,
+    `assert(#${arm.id}.Simulated == 1${io ? ` AND ${io}.Simulated == 1` : ""}, "${vi ? "Chỉ giả lập" : "Simulation only"}")`,
   ];
   if (io) lines.push(
     `assert(${io}.Ready == 1 AND ${io}.Fault == 0 AND ${io}.ArcOn == 0, "${vi ? "Kiểm tra Weld Simulator" : "Check Weld Simulator"}")`,
@@ -97,7 +97,7 @@ export function compile({runs,error}:Plan, arm:Robot, power:PreviewSource, vi:bo
     if (r.before) lines.push(move(r.before,100));
     lines.push(move(r.poses[0],100));
     dwell(o.pre,vi?"Khí trước":"Pre-flow");
-    if (o.current) lines.push(`; ${vi?"Hồ quang mô phỏng":"Simulated arc"} · ${o.current} A`);
+    if (o.current) lines.push(`; ${vi?"Hồ quang giả lập":"Simulated arc"} · ${o.current} A`);
     if (r.poses.length===2) lines.push(move(r.poses[1],o.speed));
     else {
       lines.push("PATH BEGIN F"+o.speed);

@@ -86,7 +86,7 @@ registerAction({
   id: "device.toolOn",
   titleKey: "palette.device.toolOn",
   groupKey: GROUP,
-  keywords: ["tool", "vacuum", "gripper", "pick", "m03", "hút", "kẹp", "bật"],
+  keywords: ["tool", "vacuum", "gripper", "pick", "m03", "dụng cụ", "đầu công tác", "hút", "kẹp", "bật"],
   when: () => robot()?.endEffector.on === false,
   run: () => run((d) => api.deviceAction(d.config.id, { type: "setEndEffector", on: true, value: null })),
 });
@@ -94,7 +94,7 @@ registerAction({
   id: "device.toolOff",
   titleKey: "palette.device.toolOff",
   groupKey: GROUP,
-  keywords: ["tool", "vacuum", "gripper", "release", "m05", "nhả", "tắt"],
+  keywords: ["tool", "vacuum", "gripper", "release", "m05", "dụng cụ", "đầu công tác", "nhả", "tắt"],
   when: () => robot()?.endEffector.on === true,
   run: () => run((d) => api.deviceAction(d.config.id, { type: "setEndEffector", on: false, value: null })),
 });

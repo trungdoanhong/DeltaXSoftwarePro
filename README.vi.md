@@ -20,10 +20,10 @@ macOS · Windows · Linux &nbsp;|&nbsp; **Tiếng Việt** · [English](README.m
 - Màn hình đầu liệt kê thiết bị đang cắm và cho biết đó là gì (robot Delta X, băng tải,
   encoder); chọn một thiết bị rồi bấm **Connect**. Chưa có thiết bị? Bấm **Try the simulator**
   (dùng thử bộ giả lập).
-- Về gốc (Home), jog theo bước hoặc giữ nút, đi tới toạ độ, bật tắt đầu công tác, đọc và đặt
+- Về gốc, jog theo bước hoặc giữ nút, đi tới toạ độ, bật tắt dụng cụ, đọc và đặt
   I/O — tất cả trong một bảng điều khiển dựng từ hồ sơ của chính thiết bị.
 - Dạy điểm: lưu vị trí hiện tại của robot dưới một cái tên, rồi thêm lệnh đi tới điểm đó vào
-  chương trình bằng một lần bấm. Khung Workspace vẽ đầu công tác và các điểm, nhìn từ trên và
+  chương trình bằng một lần bấm. Khung Workspace vẽ dụng cụ và các điểm, nhìn từ trên và
   từ bên cạnh.
 - Bảng kiểm an toàn hiện một lần trước khi nối robot thật đầu tiên, và giới hạn tốc độ tuỳ
   chọn (mặc định tắt) áp cho mọi chuyển động: jog, chương trình và AI.
@@ -64,8 +64,8 @@ macOS · Windows · Linux &nbsp;|&nbsp; **Tiếng Việt** · [English](README.m
 - Mỗi thiết bị chỉ có một lệnh đang chờ trả lời; lệnh chuyển động không bao giờ bị gửi lại.
 - Mất phản hồi thì thiết bị bị tạm giữ và cả cell báo lỗi: mọi thứ dừng, và chỉ người vận
   hành mới xoá được lỗi sau khi xác nhận đã an toàn.
-- **STOP** (nút hoặc phím `Esc`) luôn hoạt động. Sau khi dừng, robot chỉ nhận lệnh hỏi cho
-  tới khi người vận hành bấm **Home**.
+- **DỪNG** (nút hoặc phím `Esc`) luôn hoạt động. Sau khi dừng, robot chỉ nhận lệnh hỏi cho
+  tới khi người vận hành bấm **Về gốc**.
 - Khi chương trình đang chạy thì không điều khiển tay được.
 
 **Dữ liệu tự lưu**
@@ -86,7 +86,7 @@ macOS · Windows · Linux &nbsp;|&nbsp; **Tiếng Việt** · [English](README.m
 | Delta X 2 | serial |
 | Elbot | robot sáu trục, có giả lập và cấu hình serial |
 | I/O Modbus | xem [cấu hình module](profiles/modbus-io.toml) |
-| Nguồn hàn giả lập | tùy chọn để thử lỗi trong Weld, chỉ dùng mô phỏng |
+| Nguồn hàn giả lập | tuỳ chọn để thử lỗi trong Weld, chỉ dùng trên giả lập |
 | Delta X 3 (firmware dưới 2.0) | serial hoặc Ethernet |
 | Delta X S V5 (D400, D600, D800) | serial; chưa chạy thử trên robot thật, một số chi tiết là giả định (xem [`profiles/README.md`](profiles/README.md)) |
 | Bo X Conveyor / X Encoder (firmware 2.1.1), Desktop Conveyor (1.1.3) | serial |
@@ -102,7 +102,7 @@ Mỗi dòng máy là một file dữ liệu trong [`profiles/`](profiles/), vi�
 ### Phạm vi phiên bản
 
 - [Beta.6](CHANGELOG.md) có giả lập Elbot, phát lại 3D và hỗ trợ dạy bằng điện thoại.
-  [Weld, Paint và Print](plugins/README.md) được cài riêng. Weld chỉ chạy mô phỏng.
+  [Weld, Paint và Print](plugins/README.md) được cài riêng. Weld chỉ chạy trên giả lập.
   Công cụ vẽ hỗ trợ SVG và DXF.
 - [Vision Home Recovery](docs/vision-home-recovery/README.md) là thử nghiệm dành
   cho Elbot giả lập, cần bản build có các thay đổi sau beta.6.
@@ -147,7 +147,7 @@ Bộ giả lập được viết từ tài liệu thiết bị, độc lập v�
 ## Build từ mã nguồn
 
 Làm theo [hướng dẫn thiết lập](docs/engineering/setup.md) để chuẩn bị Node 22.12+,
-Rust stable, Tauri và các gói theo phiên bản đã khóa. Sau đó chạy kiểm tra Elbot.
+Rust stable, Tauri và các gói theo phiên bản đã khoá. Sau đó chạy kiểm tra Elbot.
 
 ```bash
 npm run handover
@@ -173,7 +173,7 @@ gốc, di chuyển, chạy chương trình, dừng, lỗi và khôi phục, kh�
 ## Điều khiển bằng AI
 
 Bật trong **Settings → AI control** (mặc định tắt). Máy chủ chỉ nghe trên máy này và cần mã truy
-cập; AI chỉ được xem cho tới khi bạn bật thêm *Allow AI control*, còn STOP thì luôn được phép.
+cập; AI chỉ được xem cho tới khi bạn bật thêm *Allow AI control*, còn DỪNG thì luôn được phép.
 Trang cài đặt có sẵn cấu hình để dán. Với Claude Code (đường dẫn trên macOS; trên Windows và
 Linux dùng file chạy của app):
 

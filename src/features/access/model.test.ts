@@ -74,19 +74,6 @@ describe("the access dictionary", () => {
     ["./**/*.{ts,tsx}", "../../screens/operator/*.tsx", "!**/*.test.ts"],
     { query: "?raw", import: "default", eager: true },
   ) as Record<string, string>;
-  const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
-
-  it("has the same keys, in the same order, with the same placeholders in both languages", () => {
-    expect(Object.keys(dict.vi)).toEqual(Object.keys(dict.en));
-    const different = Object.keys(dict.en).filter(
-      (key) => placeholders(dict.en[key]).join() !== placeholders(dict.vi[key]).join(),
-    );
-    expect(different).toEqual([]);
-    const untranslated = Object.keys(dict.en).filter(
-      (key) => dict.en[key] === dict.vi[key] && dict.en[key].split(" ").length > 3,
-    );
-    expect(untranslated).toEqual([]);
-  });
 
   it("defines every key the access screens use, and no other", () => {
     const used = new Set<string>();

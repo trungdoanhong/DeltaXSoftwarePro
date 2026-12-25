@@ -15,7 +15,7 @@ const guides = { en: parseGuide(en), vi: parseGuide(vi) };
 const languages = ["en", "vi"] as const;
 
 type Dictionary = Record<(typeof languages)[number], Record<string, string>>;
-const files = import.meta.glob("../../i18n/*.ts", { eager: true }) as Record<string, Record<string, unknown>>;
+const files = import.meta.glob(["../../i18n/*.ts", "!**/*.test.ts"], { eager: true }) as Record<string, Record<string, unknown>>;
 const dictionaries = Object.values(files).flatMap((file) => Object.values(file))
   .filter((value): value is Dictionary => typeof value === "object" && value !== null && "en" in value && "vi" in value);
 

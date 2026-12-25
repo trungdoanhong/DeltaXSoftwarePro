@@ -27,7 +27,7 @@ export const cellmap: Dicts = {
     "cellmap.age.min": "{n} min",
   },
   vi: {
-    "cellmap.toggle": "Hệ thống",
+    "cellmap.toggle": "Cell",
     "cellmap.toggle.hint": "Hiện những gì quanh robot: băng tải, vùng camera nhìn, các vật camera tìm thấy và các khay",
     "cellmap.camera": "Camera: {jobs}",
     "cellmap.belt": "Băng tải",
@@ -43,7 +43,7 @@ export const cellmap: Dicts = {
     "cellmap.note.target.belt": "Vòng tròn: vật chương trình vừa tới gắp, ở chỗ băng tải lẽ ra đã đưa nó tới lúc này.",
     "cellmap.note.missed": "Vòng nét đứt: vật đã trôi qua trước khi robot tới.",
     "cellmap.note.uncalibrated": "Chưa vẽ được vì camera chưa hiệu chuẩn: {jobs}.",
-    "cellmap.note.cut": "Một phần hệ thống nằm ngoài hình vẽ này.",
+    "cellmap.note.cut": "Một phần cell nằm ngoài hình vẽ này.",
     "cellmap.age.s": "{n} giây",
     "cellmap.age.min": "{n} phút",
   },

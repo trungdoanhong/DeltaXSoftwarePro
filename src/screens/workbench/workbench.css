@@ -82,8 +82,8 @@
   white-space: nowrap;
 }
 .wb-cell {
-  flex: 0 1 auto;
-  min-width: 0;
+  /* The state is always readable whole: what gives way is around it. */
+  flex: none;
   padding: 3px 10px;
   font-weight: 500;
 }
@@ -738,13 +738,22 @@
   font-size: var(--font-size-sm);
 }
 
-/* Touch controls and plugin status take more room. Give up the labels before the cell state. */
-@media (max-width: 1100px) {
-  .wb-top:has(.wb-plugin-control) .wb-top-label,
-  .wb-top:has(.wb-plugin-control) .wb-top-btn .kbd,
-  :root[data-touch] .wb-top-label,
-  :root[data-touch] .wb-top-btn .kbd {
+/* The name of the running program is also on its tab; the shortcut is in the tooltip. */
+@media (max-width: 1280px) {
+  .wb-cell-programs,
+  .wb-top-btn .kbd {
     display: none;
+  }
+}
+
+/* The labels give way before the state of the cell. */
+@media (max-width: 1100px) {
+  .wb-top-btn:not(.wb-run-main) .wb-top-label,
+  .wb-top-plus {
+    display: none;
+  }
+  .wb-top-alt {
+    display: inline;
   }
 }
 
@@ -752,14 +761,8 @@
 @media (max-width: 1000px) {
   .wb-top-label,
   .wb-run-count,
-  .wb-top-btn .kbd,
-  .wb-top-plus,
-  .wb-cell-programs,
   .wb-ai > span:last-child {
     display: none;
-  }
-  .wb-top-alt {
-    display: inline;
   }
   .wb-project {
     max-width: 170px;

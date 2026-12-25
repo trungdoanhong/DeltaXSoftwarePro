@@ -28,7 +28,7 @@ describe("Delta X Weld", () => {
     expect(preview(seam,arm,"off",false)).toBe(script);
     expect(script).toContain("assert(#robot0.Simulated == 1,");
     expect(script).not.toMatch(/#io|Weld Simulator/);
-    expect(preview(seam,arm,"off",true)).toContain('assert(#robot0.Simulated == 1, "Chỉ mô phỏng")');
+    expect(preview(seam,arm,"off",true)).toContain('assert(#robot0.Simulated == 1, "Chỉ giả lập")');
     expect(script).not.toMatch(/OUT |M0[35]|ArcOn=[^=]/);
     expect(preview({ start: seam.end, end: seam.start },arm,power,true)).toContain("G01 X-100 Y650 Z450 W180 U0 V0 F50");
     expect(Object.keys(words.vi)).toEqual(Object.keys(words.en));

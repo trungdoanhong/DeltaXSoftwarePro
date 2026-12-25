@@ -5,7 +5,7 @@
   "name": { "en": "Delta X Weld", "vi": "Delta X Weld" },
   "description": {
     "en": "Pick joint edges, adjust the torch and inspect a simulated Elbot weld in 3D. No welding output.",
-    "vi": "Chọn cạnh phôi, chỉnh mỏ và kiểm tra mối hàn với Elbot giả lập trong không gian 3D. Không bật đầu ra hàn."
+    "vi": "Chọn cạnh phôi, chỉnh mỏ và kiểm tra mối hàn với Elbot giả lập trong không gian 3D. Không bật ngõ ra hàn."
   },
   "author": "Delta X Robotics",
   "homepage": "https://github.com/trungdoanhong/DeltaXSoftwarePro",
