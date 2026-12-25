@@ -409,6 +409,28 @@ async fn a_delta_x_s_is_played_too() {
         .unwrap();
     assert_eq!(report.verdict, DryRunVerdict::Completed, "{report:?}");
     assert_eq!(robot(&report).outputs_on, Some(3), "{report:?}");
+
+    // Its first output is the vacuum: the path says where it was on, so the 3D view shows
+    // what the robot carries.
+    let report = engine
+        .dry_run(DryRunRequest {
+            homed: Some(true),
+            path: true,
+            ..text("G01 X0 Y0 Z-800 F300\nM03 D0 W1\nG01 X100\nM05 D0\nG01 X0\n")
+        })
+        .await
+        .unwrap();
+    let path = &robot(&report).path;
+    let switched: Vec<_> = path
+        .windows(2)
+        .filter(|p| p[0].tool != p[1].tool)
+        .map(|p| (p[1].x.round(), p[1].tool))
+        .collect();
+    assert_eq!(
+        switched,
+        [(0.0, Some(true)), (100.0, Some(false))],
+        "{path:?}"
+    );
     engine.shutdown().await;
 }
 

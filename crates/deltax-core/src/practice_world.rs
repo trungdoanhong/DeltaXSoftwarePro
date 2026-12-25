@@ -29,8 +29,8 @@ struct Tool {
 }
 
 /// Whether a simulated robot's vacuum is on, from its simulator's state: the tool output of
-/// a Delta X 2 or 3, the first output of a Delta X S (its vacuum).
-fn vacuum_on(snapshot: &serde_json::Value) -> bool {
+/// a Delta X 2 or 3, the first output of a Delta X S (its vacuum). The dry run asks it too.
+pub(crate) fn vacuum_on(snapshot: &serde_json::Value) -> bool {
     let outputs = &snapshot["outputs"];
     if let Some(on) = outputs["tool"].as_bool() {
         return on;

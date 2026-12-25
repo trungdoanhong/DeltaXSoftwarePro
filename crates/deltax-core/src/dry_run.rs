@@ -490,7 +490,7 @@ fn pose(sim: &Simulator, tip: Option<[f64; 3]>) -> Option<Pose> {
     }
     Some(Pose {
         at,
-        tool: snap["outputs"]["tool"].as_bool().unwrap_or(false),
+        tool: crate::practice_world::vacuum_on(&snap),
         switched_on: snap["robot"]["toolSwitchedOn"].as_u64(),
         outputs_on: snap["robot"]["outputsSwitchedOn"].as_u64(),
         moving: snap["moving"].as_bool().unwrap_or(false),
