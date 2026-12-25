@@ -122,7 +122,7 @@ export function checkManifest(m) {
   if (typeof m.version !== "string" || !VERSION.test(m.version) || m.version.length > 40) {
     errors.push(`plugin.json: version ${JSON.stringify(m.version)} must be like 1.2.0 or 1.2.0-beta.1`);
   }
-  if (!Number.isInteger(m.sdk) || m.sdk < 1) errors.push("plugin.json: sdk must be 1");
+  if (!Number.isInteger(m.sdk) || m.sdk < 1) errors.push(`plugin.json: sdk must be a whole number from 1 to ${SDK}`);
   else if (m.sdk > SDK) errors.push(`plugin.json: sdk ${m.sdk} is newer than this kit's SDK (${SDK})`);
   texts(errors, "name", m.name, MAX_NAME);
   texts(errors, "description", m.description, MAX_DESCRIPTION);

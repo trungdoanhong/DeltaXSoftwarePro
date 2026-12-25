@@ -1,6 +1,7 @@
 // Mock project slice: settings persistence and validation, AI-control switches, projects,
 // per-project layout. Runs in node: storage falls back to memory.
 import { describe, expect, it } from "vitest";
+import { readRust } from "../../testing/rust";
 import type { CoreEvent, Settings } from "../types";
 import { emitFakeAiActivity, projectMock } from "./project";
 import { clientConfig, makeToken, statusFrom } from "./project/mcp";
@@ -58,7 +59,7 @@ describe("settings", () => {
       { ...s, safety: { ...s.safety, commandTimeoutMs: 0 } },
       { ...s, safety: { ...s.safety, motionTimeoutMs: Number.NaN } },
       { ...s, jog: { ...s.jog, steps: [] } },
-      { ...s, jog: { ...s.jog, step: 7 } },
+      { ...s, jog: { ...s.jog, step: 0 } },
       { ...s, jog: { ...s.jog, feed: -1 } },
     ];
     for (const bad of cases) {
@@ -79,9 +80,29 @@ describe("settings", () => {
     expect(mixed.theme).toBe(defaults.theme);
     expect(mixed.safety.requireHome).toBe(false);
     expect(mixed.safety.commandTimeoutMs).toBe(defaults.safety.commandTimeoutMs);
-    expect(mixed.jog.steps).toEqual([1, 10]);
-    expect(mixed.jog.steps).toContain(mixed.jog.step);
+    expect(mixed.jog.steps).toEqual(defaults.jog.steps);
+    expect(mixed.jog.step).toBe(3);
     expect(settingsProblem(mixed)).toBeNull();
+  });
+});
+
+describe("the settings the core refuses", () => {
+  it("are refused here with the same words", () => {
+    const s = defaultSettings();
+    const said = [
+      { ...s, safety: { ...s.safety, commandTimeoutMs: 0 } },
+      { ...s, safety: { ...s.safety, motionTimeoutMs: 0 } },
+      { ...s, safety: { ...s.safety, speedLimit: 0 } },
+      { ...s, jog: { ...s.jog, steps: [] } },
+      { ...s, jog: { ...s.jog, steps: [1, -5] } },
+      { ...s, jog: { ...s.jog, step: Number.NaN } },
+      { ...s, jog: { ...s.jog, feed: 0 } },
+      { ...s, jog: { ...s.jog, holdFeed: Number.POSITIVE_INFINITY } },
+    ].map(settingsProblem);
+    const core = [...readRust("crates/deltax-project/src/settings.rs").text.matchAll(/invalid\("([^"]+)"\)/g)].map((m) => m[1]);
+    expect(said).toEqual(core);
+    // Larger than the settings page offers, and fine for the core.
+    expect(settingsProblem({ ...s, jog: { ...s.jog, step: 7, feed: 99999 } })).toBeNull();
   });
 });
 

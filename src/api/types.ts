@@ -550,6 +550,10 @@ export interface RobotState {
   drives?: DriveState | null;
   /** Joint angles J1 to J6 in degrees of a six-joint arm (Elbot), worked out from the tool's pose. */
   joints?: number[] | null;
+  /** The robot ended its last jog by itself, in its own word (an arm: `IK`, `LIMIT`). */
+  jogEnded?: string | null;
+  /** An arm: the tool's tip in the flange's frame, mm, that `position` is of. None: the flange. */
+  tool?: [number, number, number] | null;
 }
 
 /** The drives of a robot that reports them (Elbot). */
@@ -835,7 +839,7 @@ export interface CellInterlock {
   /** The whole story, in English. */
   message: string;
   /** The device the emergency-stop signal is wired to. */
-  device: DeviceId | null;
+  device?: DeviceId | null;
 }
 
 export interface CellState {
@@ -2326,7 +2330,7 @@ export interface LineStatus {
   stop: LineInput | null;
   estop: LineInput | null;
   /** Why the setup of this project cannot be read (`null`: it can). Saving it ends that. */
-  setupProblem: string | null;
+  setupProblem?: string | null;
   /** The last commands from a PLC or a button, newest first. */
   commands: LineCommand[];
 }

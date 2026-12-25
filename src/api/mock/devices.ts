@@ -198,7 +198,7 @@ export function syncInterlock() {
   if (!next || db.cell.mode === "faulted" || before?.reason === next.reason) return;
   const moving = db.cell.mode === "autoRunning" || [...db.devices.keys()].some((id) => runtime(id).hold || runtime(id).follow || runtime(id).inFlight);
   if (next.reason === "estopPressed" || (next.reason === "estopUnreadable" && moving)) {
-    raiseFault({ code: "emergencyStop", message: next.message, device: next.device, program: null, at: Date.now() }, []);
+    raiseFault({ code: "emergencyStop", message: next.message, device: next.device ?? null, program: null, at: Date.now() }, []);
   }
 }
 

@@ -12,6 +12,8 @@ import { TEXT } from "../starter/src/text";
 
 interface Fs {
   readFileSync(path: string, encoding: "utf8"): string;
+  readdirSync(path: string): string[];
+  existsSync(path: string): boolean;
   writeFileSync(path: string, text: string): void;
   mkdtempSync(prefix: string): string;
   mkdirSync(path: string, options?: object): void;
@@ -54,14 +56,14 @@ describe("the starter kit's check", () => {
     expect(check.NAMESPACE.source).toBe(PLUGIN_NAMESPACE.source);
   });
 
-  it("passes the example, Delta X Art, Delta X Touch and Delta X Print", async () => {
+  it("passes the example and every plugin of this repository", async () => {
     const { checkPlugin } = await load("check.mjs");
     const example = checkPlugin(kit);
     expect(example.errors).toEqual([]);
     expect(example.warnings).toEqual([]);
-    expect(checkPlugin(join(root, "plugins", "art")).errors).toEqual([]);
-    expect(checkPlugin(join(root, "plugins", "touch")).errors).toEqual([]);
-    expect(checkPlugin(join(root, "plugins", "print")).errors).toEqual([]);
+    const folders = fs.readdirSync(join(root, "plugins")).filter((name) => fs.existsSync(join(root, "plugins", name, "plugin.json")));
+    expect(folders.length).toBeGreaterThan(7);
+    for (const name of folders) expect(checkPlugin(join(root, "plugins", name)).errors, name).toEqual([]);
   });
 
   it("finds what the app or its sealed frame would refuse", async () => {

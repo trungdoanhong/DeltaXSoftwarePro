@@ -7,7 +7,7 @@
 
 import type { McpActivity, ProjectInfo, RecentProject, Settings } from "../types";
 import { makeToken, MOCK_TOOLS, nextFakeActivity, statusFrom, type McpStored } from "./project/mcp";
-import { LIMITS, sanitizeSettings, settingsProblem } from "./project/settings";
+import { PORT, sanitizeSettings, settingsProblem } from "./project/settings";
 import { KEYS, readJson, writeJson } from "./project/storage";
 import { closeMockSessions, syncInterlock } from "./devices";
 import { mockPluginFiles } from "./plugins";
@@ -22,7 +22,7 @@ function loadMcp(): McpStored {
   const defaults = defaultSettings().mcp;
   const stored = readJson<Partial<McpStored>>(KEYS.mcp) ?? {};
   const port =
-    typeof stored.port === "number" && stored.port >= LIMITS.port.min && stored.port <= LIMITS.port.max
+    typeof stored.port === "number" && stored.port >= PORT.min && stored.port <= PORT.max
       ? stored.port
       : defaults.port;
   return {
@@ -143,8 +143,8 @@ export const projectMock: ProjectApi = {
   },
   mcpSetAllowControl: async (allow) => applyMcp({ ...mcp, allowControl: allow }),
   mcpSetPort: async (port) => {
-    if (!Number.isInteger(port) || port < LIMITS.port.min || port > LIMITS.port.max) {
-      fail("invalidArgument", `the port must be a whole number from ${LIMITS.port.min} to ${LIMITS.port.max}`);
+    if (!Number.isInteger(port) || port < PORT.min || port > PORT.max) {
+      fail("invalidArgument", `the port must be a whole number from ${PORT.min} to ${PORT.max}`);
     }
     return applyMcp({ ...mcp, port });
   },

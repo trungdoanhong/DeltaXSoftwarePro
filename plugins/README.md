@@ -35,7 +35,7 @@ The manifest:
 |---|---|
 | `id` | Lowercase words with dots, like `com.example.engrave`; at most 64 characters. Installing a file with the same id replaces the plugin. |
 | `version` | `1.2.3`. |
-| `sdk` | `1` or `2` (the calls of stages 24 to 26). An app older than the SDK a plugin needs refuses it. |
+| `sdk` | `1` to `4`: the newest calls the plugin makes (see `starter/sdk/index.ts`). An app older than the SDK a plugin needs refuses it. |
 | `name`, `description` | By language: `{ "en": "…", "vi": "…" }`. `en` is required. |
 | `author` | Who made it. |
 | `homepage`, `license` | Optional. A homepage is an `https://` address. |
