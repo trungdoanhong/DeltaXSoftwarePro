@@ -14,7 +14,7 @@
 //! - What the list withdraws is turned off on this computer, also while offline, from the
 //!   last list read ([`crate::plugins::PluginStore::apply_withdrawals`]).
 
-use crate::plugins::{self, hex, read_package, write_atomic, Package, RawManifest};
+use crate::plugins::{self, hex, read_package, Package, RawManifest};
 use crate::Engine;
 use deltax_contract::*;
 use serde::{Deserialize, Serialize};
@@ -474,14 +474,14 @@ impl Market {
                     ));
                 }
             }
-            write_atomic(&self.dir.join(INDEX_FILE), &bytes)?;
-            write_atomic(&self.dir.join(SIGNATURE_FILE), &signature)?;
+            files::write_bytes(&self.dir.join(INDEX_FILE), &bytes)?;
+            files::write_bytes(&self.dir.join(SIGNATURE_FILE), &signature)?;
             Ok(index)
         };
         match read.await {
             Ok(index) => {
                 let at = now_ms();
-                let _ = write_atomic(
+                let _ = files::write_bytes(
                     &self.dir.join(STATE_FILE),
                     &serde_json::to_vec(&SavedState {
                         checked_at: Some(at),
@@ -570,7 +570,7 @@ impl Market {
                         ),
                     ));
                 }
-                write_atomic(&cached, &bytes)?;
+                files::write_bytes(&cached, &bytes)?;
                 bytes
             }
         };

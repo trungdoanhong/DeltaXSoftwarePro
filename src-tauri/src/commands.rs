@@ -27,8 +27,8 @@ use deltax_core::{
 };
 use deltax_core::{
     BeltMeasurement, BoardCalibration, BoardSpec, Calibration, CameraSettings, CellLayout,
-    Detection, ExternalState, FrameOptions, PracticeWorld, TeachBox, TeachProposal, TrackedList,
-    VisionFrame, VisionJob, VisionState,
+    Detection, ExternalState, FileProblem, FrameOptions, PracticeWorld, TeachBox, TeachProposal,
+    TrackedList, VisionFrame, VisionJob, VisionState,
 };
 use deltax_core::{LineSettings, LineSetup, LineStatus, SignalTable};
 use deltax_core::{
@@ -896,6 +896,18 @@ pub async fn line_status(engine: Eng<'_>) -> Cmd<LineStatus> {
     Ok(engine.line_status())
 }
 
+/// Files of the project and of the app that are damaged or cannot be saved.
+#[tauri::command]
+pub async fn file_problems(engine: Eng<'_>) -> Cmd<Vec<FileProblem>> {
+    blocking(&engine, move |e| Ok(e.file_problems())).await
+}
+
+/// Someone has seen that a file was damaged: it leaves the list, the copy stays.
+#[tauri::command]
+pub async fn file_problem_seen(engine: Eng<'_>, id: String) -> Cmd<()> {
+    blocking(&engine, move |e| e.file_problem_seen(&id, MANUAL)).await
+}
+
 /// Open, move or close the PLC door. Only this command changes it: `set_settings` does not.
 #[tauri::command]
 pub async fn set_line_settings(engine: Eng<'_>, line: LineSettings) -> Cmd<Settings> {
@@ -1443,6 +1455,8 @@ registered![
     line_setup,
     set_line_setup,
     line_status,
+    file_problems,
+    file_problem_seen,
     set_line_settings,
     set_device_signals,
     list_vars,

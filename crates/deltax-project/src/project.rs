@@ -49,6 +49,8 @@ const MAX_VAR_NAME_BYTES: usize = 200;
 
 /// A change reaches the disk at most this long after it was made.
 const AUTOSAVE_DELAY: Duration = Duration::from_millis(250);
+/// A save that failed is tried again after this long, also when nothing changes.
+const RETRY_SAVE: Duration = Duration::from_secs(5);
 /// Variable changes that follow each other faster than this are sent as one `vars` event.
 const VAR_EVENT_WINDOW: Duration = Duration::from_millis(50);
 
@@ -392,7 +394,7 @@ fn looks_like_project(dir: &Path) -> bool {
 
 /// An unusable file: keep it as `<name>.bad` and say so.
 fn set_aside(path: &Path, reason: &str) {
-    let kept = fsio::quarantine(path);
+    let kept = fsio::keep_aside(path);
     tracing::warn!(
         file = %path.display(),
         kept_as = ?kept.map(|p| p.display().to_string()),
@@ -403,7 +405,7 @@ fn set_aside(path: &Path, reason: &str) {
 
 /// A file with some unusable entries: keep a copy as `<name>.bad`, use the rest.
 fn note_partial(path: &Path, dropped: usize) {
-    let kept = fsio::keep_bad_copy(path);
+    let kept = fsio::keep_aside(path);
     tracing::warn!(
         file = %path.display(),
         kept_as = ?kept.map(|p| p.display().to_string()),
@@ -846,6 +848,8 @@ struct Shared {
     wake: Condvar,
     /// A file write is already scheduled: later changes ride along with it.
     files_scheduled: AtomicBool,
+    /// Files whose last save failed, and why. They stay dirty.
+    not_saved: Mutex<BTreeMap<PathBuf, String>>,
 }
 
 impl Shared {
@@ -926,6 +930,8 @@ impl Shared {
             }
         };
         let mut first_error = None;
+        let mut not_saved = self.not_saved.lock();
+        let before = not_saved.clone();
         for job in jobs {
             let result = match &job.action {
                 Action::Write(bytes) => fsio::write_bytes(&job.path, bytes),
@@ -935,11 +941,22 @@ impl Shared {
                     Err(e) => Err(fsio::io_error(&job.path, e)),
                 },
             };
-            if let Err(e) = result {
-                // Still dirty: the next save tries again.
-                self.state.lock().dirty.set(job.part);
-                first_error.get_or_insert(e);
+            match result {
+                Ok(()) => {
+                    not_saved.remove(&job.path);
+                }
+                Err(e) => {
+                    // Still dirty: the next save tries again.
+                    self.state.lock().dirty.set(job.part);
+                    not_saved.insert(job.path, e.message.clone());
+                    first_error.get_or_insert(e);
+                }
             }
+        }
+        let changed = *not_saved != before;
+        drop(not_saved);
+        if changed {
+            self.bus.emit(CoreEvent::Files {});
         }
         first_error.map_or(Ok(()), Err)
     }
@@ -949,6 +966,25 @@ impl Shared {
         self.emit_pending_var_events();
         let _ops = self.ops.lock();
         self.write_pending_locked()
+    }
+
+    /// Save the open project before another one replaces it. One that cannot be saved stays
+    /// open, so that nothing is lost; one whose folder is gone or may not be written to can
+    /// be left, there is nothing to wait for. The caller holds `ops`.
+    fn save_to_leave(&self) -> Result<()> {
+        self.emit_pending_var_events();
+        match self.write_pending_locked() {
+            Err(e) if !matches!(e.code, ErrorCode::NotFound | ErrorCode::PermissionDenied) => {
+                Err(Error::new(
+                    e.code,
+                    format!(
+                        "The open project cannot be saved, so it stays open: {}",
+                        e.message
+                    ),
+                ))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Make `loaded` the open project. The caller holds `ops`.
@@ -968,6 +1004,8 @@ impl Shared {
             }
         };
         *st = loaded.into_state(&self.projects_dir);
+        // What the closed project could not save is gone with it.
+        self.not_saved.lock().clear();
         let info = st.info();
         self.bus.emit(CoreEvent::Project {
             project: info.clone(),
@@ -1069,7 +1107,9 @@ fn autosave_loop(shared: Arc<Shared>) {
                     shared.files_scheduled.store(false, Ordering::Release);
                     let _ops = shared.ops.lock();
                     if let Err(e) = shared.write_pending_locked() {
-                        tracing::error!(error = %e, "autosave failed; will retry with the next change");
+                        tracing::error!(error = %e, "autosave failed; it is tried again");
+                        let mut signal = shared.signal.lock();
+                        signal.files_due.get_or_insert(Instant::now() + RETRY_SAVE);
                     }
                 }
             });
@@ -1152,6 +1192,7 @@ impl ProjectStore {
             signal: Mutex::new(Signal::default()),
             wake: Condvar::new(),
             files_scheduled: AtomicBool::new(false),
+            not_saved: Mutex::default(),
         });
         // The project is a valid folder on disk before anything else happens.
         shared.flush()?;
@@ -1173,6 +1214,15 @@ impl ProjectStore {
         self.shared.state.lock().info()
     }
 
+    /// Files of the project whose last save failed, and why.
+    pub fn not_saved(&self) -> Vec<(PathBuf, String)> {
+        let not_saved = self.shared.not_saved.lock();
+        not_saved
+            .iter()
+            .map(|(p, e)| (p.clone(), e.clone()))
+            .collect()
+    }
+
     pub fn recent(&self) -> Vec<RecentProject> {
         self.shared.recent.lock().list()
     }
@@ -1187,6 +1237,7 @@ impl ProjectStore {
             None => shared.projects_dir.clone(),
         };
         let _ops = shared.ops.lock();
+        shared.save_to_leave()?;
         fs::create_dir_all(&parent).map_err(|e| fsio::io_error(&parent, e))?;
         let folder = fsio::safe_folder_name(&name);
         let dir = match fsio::find_case_insensitive(&parent, &folder) {
@@ -1229,10 +1280,7 @@ impl ProjectStore {
         }
         let _ops = shared.ops.lock();
         // Save before reading: `path` may be the project that is open right now.
-        shared.emit_pending_var_events();
-        if let Err(e) = shared.write_pending_locked() {
-            tracing::error!(error = %e, "cannot save the open project before switching");
-        }
+        shared.save_to_leave()?;
         let loaded = load_project(&dir)?;
         Ok(shared.switch_to(loaded))
     }

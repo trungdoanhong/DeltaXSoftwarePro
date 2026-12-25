@@ -28,6 +28,7 @@ mod plugin_rights;
 pub mod plugins;
 mod practice_world;
 pub mod production;
+mod project_files;
 mod reconnect;
 mod reference_vi;
 mod tracking_ext;
@@ -221,6 +222,8 @@ impl Engine {
         });
         engine.scripts.set_engine(Arc::downgrade(&engine));
         engine.watch_production();
+        engine.watch_estop();
+        engine.watch_interlock();
         engine.watch_line();
         engine.watch_sensors();
         practice_world::watch(&engine);
@@ -1057,8 +1060,6 @@ impl Engine {
                 "Only the operator can reset a fault, from the app, after checking the cell is safe.",
             ));
         }
-        // A fault is not reset over a pressed emergency stop.
-        self.line.ensure_no_estop()?;
         self.devices.reset_fault(confirm_safe)
     }
 
@@ -1139,12 +1140,25 @@ impl Engine {
         self.ensure_program_idle(id)?;
         let meta = self.project.rename_program(id, name)?;
         self.workers.forget(id);
+        // The products that start it follow its new id.
+        if meta.id != id && self.operator.program_renamed(id, &meta.id)? {
+            self.bus.emit(CoreEvent::Operator {});
+        }
         Ok(meta)
     }
 
     pub fn delete_program(&self, id: &str, origin: CommandOrigin) -> Result<()> {
         self.ensure_control_allowed(&origin)?;
         self.ensure_program_idle(id)?;
+        let uses = |product: &OperatorProduct| product.programs.iter().any(|p| p == id);
+        if let Some(product) = self.operator.product_that(uses) {
+            return Err(Error::new(
+                ErrorCode::Conflict,
+                format!(
+                    "Run starts this program for “{product}”. Take it out of that product first."
+                ),
+            ));
+        }
         self.project.delete_program(id)?;
         self.workers.forget(id);
         Ok(())
@@ -1184,8 +1198,6 @@ impl Engine {
         origin: CommandOrigin,
     ) -> Result<WorkerInfo> {
         self.ensure_control_allowed(&origin)?;
-        // Nothing runs while the emergency stop is pressed or cannot be read.
-        self.line.ensure_no_estop()?;
         let doc = self.project.program(id)?;
         if expected.is_some_and(|revision| revision != doc.meta.revision) {
             return Err(Error::invalid("Program changed. Refresh before running."));
@@ -1366,7 +1378,9 @@ impl Engine {
             ));
         }
         let saved = self.line.set_setup(setup)?;
+        self.watch_estop();
         self.line.look_again();
+        self.bus.emit(CoreEvent::Line {});
         Ok(saved)
     }
 
@@ -1451,7 +1465,6 @@ impl Engine {
                 "Home is taken only while the cell is ready (nothing running, no fault).",
             ));
         }
-        self.line.ensure_no_estop()?;
         let robots: Vec<DeviceId> = self
             .devices
             .devices()
@@ -1511,15 +1524,9 @@ impl Engine {
     /// Read the buttons and the emergency stop, and do what follows.
     async fn line_look(self: &Arc<Self>) {
         let devices = self.devices.devices();
-        let profiles = self.profiles.clone();
-        let look = self.line.look(&devices, &|profile| {
-            profiles.get(profile).is_some_and(|protocol| {
-                protocol
-                    .reference()
-                    .iter()
-                    .any(|item| item.name.eq_ignore_ascii_case("M08"))
-            })
-        });
+        let look = self
+            .line
+            .look(&devices, &|profile| self.reports_inputs(profile));
         for (device, pins) in look.arm {
             // The robot tells every change of these inputs by itself from now on; the app
             // asks once how they stand.
@@ -1537,18 +1544,21 @@ impl Engine {
                             })
                             .await;
                         if let Err(e) = sent {
-                            engine.line.arm_failed(
-                                &device,
-                                format!("its input reports could not be turned on ({})", e.message),
+                            // Interrupted by a stop: asked again once the robot answers.
+                            let interrupted = matches!(
+                                e.code,
+                                ErrorCode::Cancelled | ErrorCode::Busy | ErrorCode::Stopped
                             );
-                            return;
+                            let problem = (!interrupted).then(|| {
+                                format!("its input reports could not be turned on ({})", e.message)
+                            });
+                            engine.line.arm_failed(&device, pin, problem);
+                            engine.watch_estop();
+                            break;
                         }
                     }
                 }
             });
-        }
-        if let Some(input) = look.estop {
-            self.line_estop(input).await;
         }
         if look.stop {
             self.line_ask_button(line::LineAsk::Stop).await;
@@ -1576,24 +1586,60 @@ impl Engine {
         self.line_done(Door::Button, what, result);
     }
 
-    /// The emergency stop went from fine to pressed or unreadable. Pressed: everything
-    /// stops and the cell faults, running or not. Unreadable: the same while something
-    /// runs; while idle it only keeps the cell from running (like a device lost while idle).
-    async fn line_estop(&self, input: LineInput) {
-        let unreadable = input.problem.is_some();
-        if unreadable && self.devices.cell_state().mode != CellMode::AutoRunning {
-            return;
+    /// Whether a robot model tells changes of its inputs by itself.
+    fn reports_inputs(&self, profile: &str) -> bool {
+        self.profiles.get(profile).is_some_and(|protocol| {
+            protocol
+                .reference()
+                .iter()
+                .any(|item| item.name.eq_ignore_ascii_case("M08"))
+        })
+    }
+
+    /// Read the emergency stop and lock or unlock the cell. The only caller of
+    /// `set_interlock`; synchronous, so that whoever changes the devices or the setup leaves
+    /// with the lock in place.
+    fn watch_estop(&self) {
+        let faulted = {
+            let _one_at_a_time = self.line.watch.lock();
+            let devices = self.devices.devices();
+            let lock = self
+                .line
+                .interlock(&devices, &|profile| self.reports_inputs(profile));
+            if lock == self.devices.cell_state().interlock {
+                return;
+            }
+            // Before the fault: the journal keeps who stopped the run.
+            if lock.is_some() {
+                self.production.note_stop(None, Door::Button, true);
+            }
+            self.devices.set_interlock(lock)
+        };
+        if faulted {
+            self.line.note(Door::Button, "emergency stop".into(), None);
         }
-        self.production.note_stop(None, Door::Button, true);
-        self.devices.cell().raise_fault(CellFault {
-            code: ErrorCode::EmergencyStop,
-            message: line::estop_message(&input),
-            device: None,
-            program: None,
-            at: now_ms(),
+        self.bus.emit(CoreEvent::Line {});
+    }
+
+    /// Read the emergency stop whenever a device changes. A task of its own: a Stop that
+    /// waits for a slow command never delays it.
+    fn watch_interlock(self: &Arc<Self>) {
+        let engine = Arc::downgrade(self);
+        let mut events = self.bus.subscribe();
+        tokio::spawn(async move {
+            loop {
+                match events.recv().await {
+                    Ok(CoreEvent::Device { .. } | CoreEvent::DeviceRemoved { .. })
+                    | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Ok(_) => continue,
+                    Err(broadcast::error::RecvError::Closed) => break,
+                }
+                let Some(engine) = engine.upgrade() else {
+                    break;
+                };
+                engine.watch_estop();
+            }
         });
-        self.workers.stop_all().await;
-        self.line.note(Door::Button, "emergency stop".into(), None);
     }
 
     /// Keep the line connection in step: open the PLC door, read the inputs when a device
@@ -1933,6 +1979,30 @@ impl Engine {
         self.project.recent()
     }
 
+    /// Load everything of the project in `dir`, just opened. The emergency stop first: the
+    /// cell stays locked from before the old devices leave until the new project's signal
+    /// is watched.
+    async fn open_parts(&self, dir: &Path) {
+        self.line.hold_for_opening();
+        self.watch_estop();
+        self.devices.replace_all(self.project.devices()).await;
+        self.line.open(dir);
+        self.watch_estop();
+        self.line.look_again();
+        self.vision.open(dir);
+        self.operator.open(dir);
+        self.production.open(dir, now_ms());
+        self.scripts.forget_trackings();
+        for event in [
+            CoreEvent::Vision {},
+            CoreEvent::Operator {},
+            CoreEvent::Line {},
+            CoreEvent::Files {},
+        ] {
+            self.bus.emit(event);
+        }
+    }
+
     /// Create a project and switch to it: programs stop, devices of the old project
     /// disconnect.
     pub async fn new_project(
@@ -1946,13 +2016,7 @@ impl Engine {
         let info = self
             .project
             .create(name, parent_dir.as_deref().map(Path::new))?;
-        self.devices.replace_all(self.project.devices()).await;
-        self.vision.open(Path::new(&info.path));
-        self.operator.open(Path::new(&info.path));
-        self.line.open(Path::new(&info.path));
-        self.line.look_again();
-        self.production.open(Path::new(&info.path), now_ms());
-        self.scripts.forget_trackings();
+        self.open_parts(Path::new(&info.path)).await;
         Ok(info)
     }
 
@@ -1971,13 +2035,7 @@ impl Engine {
         }
         self.close_production().await;
         let info = self.project.open(&folder)?;
-        self.devices.replace_all(self.project.devices()).await;
-        self.vision.open(Path::new(&info.path));
-        self.operator.open(Path::new(&info.path));
-        self.line.open(Path::new(&info.path));
-        self.line.look_again();
-        self.production.open(Path::new(&info.path), now_ms());
-        self.scripts.forget_trackings();
+        self.open_parts(Path::new(&info.path)).await;
         Ok(info)
     }
 
@@ -2029,7 +2087,7 @@ impl Engine {
 impl line::LineHost for Engine {
     fn cell_view(&self) -> line::CellView {
         let cell = self.devices.cell_state();
-        let estop = self.line.status().estop_active;
+        let estop = cell.interlock.is_some();
         let setup = self.operator.setup();
         let product = setup
             .product

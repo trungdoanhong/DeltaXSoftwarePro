@@ -1398,6 +1398,21 @@ pub struct DeviceState {
     pub text: Option<TextState>,
 }
 
+impl DeviceState {
+    /// Whether something on this device moves by itself now, as far as the app knows. The
+    /// one place that says so: the emergency stop and the end of a program both ask it.
+    pub fn moves(&self) -> bool {
+        self.robot
+            .as_ref()
+            .is_some_and(|r| r.moving || r.homed == HomeState::Homing || r.tracking.is_some())
+            || self.conveyor.as_ref().is_some_and(|c| c.running)
+            || self
+                .slider
+                .as_ref()
+                .is_some_and(|s| s.moving || s.homed == HomeState::Homing)
+    }
+}
+
 /// Live snapshot of a device, sent whole in every `device` event.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -1757,6 +1772,34 @@ pub struct CellState {
     pub quarantined: Vec<DeviceId>,
     /// Programs currently holding the cell in Auto.
     pub running: Vec<ProgramId>,
+    /// Why nothing may move or switch now, whatever the mode says: only questions are taken.
+    /// STOP, connecting and recovering always work.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interlock: Option<CellInterlock>,
+}
+
+/// Why the cell is locked (see [`CellState::interlock`]).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum InterlockReason {
+    /// The emergency-stop signal says "pressed".
+    EstopPressed,
+    /// The emergency-stop signal cannot be read: nobody can tell whether it is pressed.
+    EstopUnreadable,
+    /// `line.json` is damaged: nobody can tell which signal is the emergency stop.
+    LineSetupUnreadable,
+    /// Another project is being opened: its emergency-stop signal is not watched yet.
+    ProjectOpening,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CellInterlock {
+    pub reason: InterlockReason,
+    pub message: String,
+    /// The device an unreadable signal is wired to, when the project has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<DeviceId>,
 }
 
 // ───────────────────────────── GScript ─────────────────────────────
@@ -2259,6 +2302,44 @@ impl Default for LineSettings {
     }
 }
 
+/// A file of the project or of the app that is damaged or cannot be saved. Shown until
+/// someone has seen it, or until saving works.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FileProblem {
+    /// Names this problem for `file_problem_seen`.
+    pub id: String,
+    /// The file's name.
+    pub file: String,
+    pub state: FileState,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum FileState {
+    /// It could not be read; the file as it was is kept under this name beside it.
+    Damaged { kept_as: String },
+    /// The last save failed. The app keeps trying.
+    NotSaved { reason: String },
+}
+
+/// `<prefix>-N` for something new in a project, with a number never given before: `next` is
+/// kept with the project and only grows, so what still names a deleted thing finds nothing
+/// instead of another one. `taken` covers projects saved before there was a counter.
+pub fn next_id(prefix: &str, next: &mut u32, taken: impl Fn(&str) -> bool) -> String {
+    loop {
+        *next = next.saturating_add(1);
+        let id = format!("{prefix}-{next}");
+        if !taken(&id) {
+            return id;
+        }
+    }
+}
+
 /// Buttons and the emergency-stop signal of the cell, kept with the project
 /// (`line.json`). A signal is `<device>.<name>`: a signal of a PLC or I/O module
 /// (`io0.Start`) or a digital input of a robot (`robot0.I2`).
@@ -2269,8 +2350,9 @@ pub struct LineSetup {
     pub start: Option<String>,
     /// Stops the cell when it goes from 0 to 1.
     pub stop: Option<String>,
-    /// Watched all the time: the cell stops and faults when it says "pressed", and cannot
-    /// run while it does or while it cannot be read.
+    /// Watched all the time: everything stops and the cell faults when it says "pressed".
+    /// While it does, or while it cannot be read, nothing moves or switches, whoever asks
+    /// ([`CellState::interlock`]).
     pub estop: Option<String>,
     /// The emergency-stop signal is 1 while everything is fine (a normally closed contact:
     /// a broken wire reads as pressed). `false`: 1 means pressed.
@@ -2326,8 +2408,10 @@ pub struct LineStatus {
     pub start: Option<LineInput>,
     pub stop: Option<LineInput>,
     pub estop: Option<LineInput>,
-    /// The emergency stop reads "pressed", or cannot be read.
-    pub estop_active: bool,
+    /// Why the setup (`line.json`) could not be read. The cell stays locked until someone
+    /// saves it again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup_problem: Option<String>,
     /// The last commands from a PLC or a button, newest first (at most 20).
     pub commands: Vec<LineCommand>,
 }

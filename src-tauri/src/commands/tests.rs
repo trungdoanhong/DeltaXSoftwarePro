@@ -880,6 +880,11 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
         "set_line_setup",
         json!({ "setup": { "start": null, "stop": null, "estop": null, "estopOkHigh": true } }),
     );
+    assert_eq!(shell.ok("file_problems", json!({})), json!([]));
+    assert_eq!(
+        shell.rejected("file_problem_seen", json!({ "id": "/etc/hosts" })),
+        "notFound"
+    );
     // The door stays shut here: the test opens no port.
     let settings = shell.ok(
         "set_line_settings",

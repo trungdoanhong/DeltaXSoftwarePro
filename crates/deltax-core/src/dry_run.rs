@@ -975,13 +975,16 @@ async fn play(
     let mut notes = Vec::new();
 
     // No PLC door in the twin, and no emergency-stop signal to read.
-    let line = engine.line_setup();
-    if line.estop.is_some() || line.start.is_some() || line.stop.is_some() {
-        if line.estop.is_some() {
-            notes.push("The emergency-stop signal is not watched in a dry run.".to_string());
-        }
-        engine.set_line_setup(LineSetup::default(), manual())?;
+    if engine.line_setup().estop.is_some() {
+        notes.push("The emergency-stop signal is not watched in a dry run.".to_string());
     }
+    if engine.line_status().setup_problem.is_some() {
+        notes.push(
+            "The line setup of this project cannot be read: the real cell does not move until it is saved again."
+                .to_string(),
+        );
+    }
+    engine.set_line_setup(LineSetup::default(), manual())?;
     for job in engine.vision.jobs() {
         if let Some(camera) = job.camera.as_deref().filter(|c| !c.is_empty()) {
             if !engine.vision.is_simulated_camera(camera) {

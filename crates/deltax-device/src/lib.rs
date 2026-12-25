@@ -541,6 +541,14 @@ impl DeviceManager {
         self.shared.reset_fault(confirm_safe)
     }
 
+    /// Lock the cell: nothing moves or switches, whoever asks, until this is called with
+    /// `None`. Pressed emergency stop, or a signal lost while something moves: the cell also
+    /// faults and everything stops (returned). Only the watch of the emergency stop calls
+    /// this; it is not in the [`CellGate`] port, so a program cannot unlock the cell.
+    pub fn set_interlock(&self, next: Option<deltax_contract::CellInterlock>) -> bool {
+        self.shared.set_interlock(next)
+    }
+
     /// Stop everything and close every link (app exit). Bounded: returns within ~2 s.
     pub async fn shutdown(&self) {
         let shared = &self.shared;

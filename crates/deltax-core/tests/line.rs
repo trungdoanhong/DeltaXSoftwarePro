@@ -599,7 +599,7 @@ async fn buttons_on_an_input_run_and_stop_the_cell_and_the_emergency_stop_is_wat
         (status.start?.value == Some(0.0) && status.estop?.value == Some(1.0)).then_some(())
     })
     .await;
-    assert!(!engine.line_status().estop_active);
+    assert!(engine.cell_state().interlock.is_none());
 
     // Start button.
     panel.bank.set_discrete(0, true);
@@ -661,7 +661,7 @@ async fn buttons_on_an_input_run_and_stop_the_cell_and_the_emergency_stop_is_wat
             .then_some(())
     })
     .await;
-    assert!(engine.line_status().estop_active);
+    assert!(engine.cell_state().interlock.is_some());
 
     // While it is pressed: no reset, no run — from any door.
     let reset = engine
@@ -671,7 +671,7 @@ async fn buttons_on_an_input_run_and_stop_the_cell_and_the_emergency_stop_is_wat
     // Released: the operator resets, and the cell runs again.
     panel.bank.set_discrete(2, true);
     eventually("the release to be read", 5, || {
-        (!engine.line_status().estop_active).then_some(())
+        (engine.cell_state().interlock.is_none()).then_some(())
     })
     .await;
     assert_eq!(
@@ -685,7 +685,7 @@ async fn buttons_on_an_input_run_and_stop_the_cell_and_the_emergency_stop_is_wat
     // nothing may run.
     engine.disconnect_device("io0", manual()).await.unwrap();
     eventually("the emergency stop to be unreadable", 5, || {
-        engine.line_status().estop_active.then_some(())
+        engine.cell_state().interlock.is_some().then_some(())
     })
     .await;
     assert_eq!(engine.cell_state().fault, None);
@@ -704,6 +704,298 @@ async fn buttons_on_an_input_run_and_stop_the_cell_and_the_emergency_stop_is_wat
     drop(engine);
     let engine = open_engine(&dir).await;
     assert_eq!(engine.line_setup(), setup);
+    engine.shutdown().await;
+}
+
+/// Everything that could start something, by hand, by a program and from the operator screen.
+async fn everything_is_refused(engine: &Engine, robot: &str, belt: &str, program: &str) {
+    let mut refused: Vec<(&str, Option<Error>)> = Vec::new();
+    // A STOP may just be on its way: the robot is busy for a moment.
+    let home = loop {
+        let home = engine.device_action(robot, DeviceAction::Home, manual());
+        match home.await.err() {
+            Some(e) if e.is(ErrorCode::Busy) => tokio::time::sleep(Duration::from_millis(20)).await,
+            home => break home,
+        }
+    };
+    refused.push(("Home", home));
+    for (device, text) in [(robot, "G28"), (robot, "M03"), (belt, "M311 100")] {
+        let sent = engine.send_command_wait(device, text, manual(), None).await;
+        refused.push((text, sent.err()));
+    }
+    let browser = engine
+        .send_command_wait(robot, "G28", CommandOrigin::Api, None)
+        .await;
+    refused.push(("a browser", browser.err()));
+    let jog = JogHoldRequest {
+        device: robot.into(),
+        axis: Axis::X,
+        direction: 1,
+        feed: None,
+        joint: None,
+        tool_frame: false,
+    };
+    refused.push(("jog", engine.jog_start(jog, manual()).await.err()));
+    let run = engine.run_program(program, RunOptions::default(), manual());
+    refused.push(("a program", run.err()));
+    let run = engine.operator_run(manual()).await;
+    refused.push(("Run", run.err()));
+    for (what, error) in refused {
+        let error = error.unwrap_or_else(|| panic!("{what} was accepted"));
+        assert_eq!(error.code, ErrorCode::EmergencyStop, "{what}: {error}");
+    }
+    // Questions and STOP work.
+    let ask = engine
+        .send_command_wait(robot, "Position", manual(), None)
+        .await;
+    assert!(
+        !ask.is_err_and(|e| e.is(ErrorCode::EmergencyStop)),
+        "a question"
+    );
+    engine.stop_device(robot, manual()).await.expect("STOP");
+}
+
+/// An I/O module with a normally closed emergency stop, a robot and a belt.
+async fn watched_cell(engine: &Arc<Engine>, pressed: bool) -> (Plc, Vec<Simulator>, [String; 3]) {
+    let (robot_sim, robot0) = robot(engine, "delta-x-3").await;
+    let (belt_sim, belt) = robot(engine, "x-conveyor").await;
+    let panel = Plc::start().await;
+    panel.bank.set_discrete(2, !pressed);
+    let program = engine
+        .create_program("Go", Some("G28\n".into()), manual())
+        .unwrap();
+    engine
+        .set_project_start_list(vec![program.id.clone()], manual())
+        .unwrap();
+    engine
+        .set_line_setup(
+            LineSetup {
+                estop: Some("io0.EStopOk".into()),
+                ..LineSetup::default()
+            },
+            manual(),
+        )
+        .unwrap();
+    (panel, vec![robot_sim, belt_sim], [robot0, belt, program.id])
+}
+
+fn lock(engine: &Engine) -> Option<InterlockReason> {
+    engine.cell_state().interlock.map(|lock| lock.reason)
+}
+
+fn estop_signal() -> Vec<SignalDef> {
+    vec![signal("EStopOk", SignalArea::DiscreteInput, 2)]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_button_pressed_before_the_app_reads_it_stops_every_door() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open_engine(&dir).await;
+    let (panel, _sims, [robot0, belt, program]) = watched_cell(&engine, true).await;
+
+    // The module is not there yet: locked at once, no fault to reset.
+    assert_eq!(lock(&engine), Some(InterlockReason::EstopUnreadable));
+    assert_eq!(engine.cell_state().fault, None);
+    everything_is_refused(&engine, &robot0, &belt, &program).await;
+
+    // It connects with the button pressed: a fault, as when it is pressed later.
+    panel.join(&engine, estop_signal()).await;
+    let fault = eventually("the fault", 5, || engine.cell_state().fault).await;
+    assert_eq!(fault.code, ErrorCode::EmergencyStop);
+    everything_is_refused(&engine, &robot0, &belt, &program).await;
+
+    panel.bank.set_discrete(2, true);
+    eventually("the release", 5, || lock(&engine).is_none().then_some(())).await;
+    assert_eq!(engine.cell_state().mode, CellMode::Faulted);
+    engine.cell_reset_fault(true, manual()).unwrap();
+    engine
+        .device_action(&robot0, DeviceAction::Home, manual())
+        .await
+        .expect("Home works again");
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn losing_the_signal_stops_a_belt_started_by_hand() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open_engine(&dir).await;
+    let (panel, _sims, [_, belt, _]) = watched_cell(&engine, false).await;
+    panel.join(&engine, estop_signal()).await;
+    eventually("the signal", 5, || lock(&engine).is_none().then_some(())).await;
+
+    engine
+        .device_action(&belt, DeviceAction::ConveyorRun { speed: 50.0 }, manual())
+        .await
+        .unwrap();
+    let runs = |engine: &Engine| {
+        let state = engine.get_device(&belt).unwrap().state;
+        state.conveyor.unwrap().running
+    };
+    assert!(runs(&engine));
+    engine.disconnect_device("io0", manual()).await.unwrap();
+    let fault = eventually("the fault", 5, || engine.cell_state().fault).await;
+    assert_eq!(fault.code, ErrorCode::EmergencyStop);
+    eventually("the belt to stop", 5, || (!runs(&engine)).then_some(())).await;
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_damaged_line_setup_locks_the_cell_until_it_is_saved_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open_engine(&dir).await;
+    let first = engine.project_info().path;
+    engine.new_project("Other", None, manual()).await.unwrap();
+    assert_eq!(lock(&engine), None);
+    std::fs::write(std::path::Path::new(&first).join("line.json"), "{ \"est").unwrap();
+
+    engine.open_project(&first, manual()).await.unwrap();
+    assert_eq!(lock(&engine), Some(InterlockReason::LineSetupUnreadable));
+    let (_sim, robot0) = robot(&engine, "delta-x-3").await;
+    let home = engine
+        .device_action(&robot0, DeviceAction::Home, manual())
+        .await
+        .expect_err("locked");
+    assert_eq!(home.code, ErrorCode::EmergencyStop);
+    engine
+        .set_line_setup(LineSetup::default(), manual())
+        .unwrap();
+    assert_eq!(lock(&engine), None);
+    engine
+        .device_action(&robot0, DeviceAction::Home, manual())
+        .await
+        .expect("saved: unlocked");
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_run_starts_is_never_guessed_and_stop_always_finds_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open_engine(&dir).await;
+    let (_sim, robot0) = robot(&engine, "delta-x-3").await;
+    let make = |name: &str, text: &str| {
+        let program = engine
+            .create_program(name, Some(text.into()), manual())
+            .unwrap();
+        engine
+            .set_program_device(&program.id, Some(robot0.clone()), manual())
+            .unwrap()
+            .id
+    };
+    let endless = make("Endless", ENDLESS);
+    let short = make("Short", "#done = 1\n");
+    let product = |name: &str, programs: &[&String]| OperatorProduct {
+        name: name.into(),
+        programs: programs.iter().map(|p| p.to_string()).collect(),
+        ..OperatorProduct::default()
+    };
+    let setup = engine
+        .set_operator_setup(
+            OperatorSetup {
+                products: vec![product("A", &[&endless, &short]), product("B", &[&short])],
+                ..OperatorSetup::default()
+            },
+            manual(),
+        )
+        .unwrap();
+    // A renamed program is still the product's; one a product starts cannot vanish.
+    let short = engine.rename_program(&short, "Count", manual()).unwrap().id;
+    assert_eq!(
+        engine.operator_setup().products[1].programs,
+        std::slice::from_ref(&short)
+    );
+    let gone = engine.delete_program(&short, manual()).unwrap_err();
+    assert_eq!(gone.code, ErrorCode::Conflict);
+
+    // While it runs, the programs of the chosen product keep their place.
+    engine.operator_run(manual()).await.unwrap();
+    let mut without = engine.operator_setup();
+    without.products[0].programs = vec![short.clone()];
+    let busy = engine.set_operator_setup(without, manual()).unwrap_err();
+    assert_eq!(busy.code, ErrorCode::Busy);
+    engine.operator_stop(manual()).await.unwrap();
+    assert!(engine.list_workers().iter().all(|w| !w.state.is_active()));
+
+    // A window with an old copy does not bring the old product back.
+    let old = engine.operator_setup();
+    engine
+        .operator_select_product(&setup.products[1].id, manual())
+        .unwrap();
+    let saved = engine.set_operator_setup(old, manual()).unwrap();
+    assert_eq!(saved.product, Some(setup.products[1].id.clone()));
+
+    // The id of a deleted product is never given again.
+    let mut one = engine.operator_setup();
+    one.products.pop();
+    engine.set_operator_setup(one.clone(), manual()).unwrap();
+    one.products.push(product("C", &[&short]));
+    let saved = engine.set_operator_setup(one, manual()).unwrap();
+    assert!(!setup.products.iter().any(|p| p.id == saved.products[1].id));
+
+    // A damaged setup: Run is refused, not started with something else; saving ends it.
+    let path = engine.project_info().path;
+    let file = std::path::Path::new(&path).join("operator.json");
+    engine
+        .set_project_start_list(vec![short.clone()], manual())
+        .unwrap();
+    engine.new_project("Other", None, manual()).await.unwrap();
+    std::fs::write(file, "{ \"prod").unwrap();
+    engine.open_project(&path, manual()).await.unwrap();
+    let refused = engine.operator_run(manual()).await.unwrap_err();
+    assert!(refused.message.contains("not known"), "{refused}");
+    assert!(engine
+        .set_operator_pin(Some("1234".into()), manual())
+        .is_err());
+    engine.operator_stop(manual()).await.expect("Stop works");
+    engine
+        .set_operator_setup(OperatorSetup::default(), manual())
+        .unwrap();
+    let run = engine.operator_run(manual()).await.map_err(|e| e.message);
+    assert!(!run.is_err_and(|e| e.contains("not known")));
+    engine.shutdown().await;
+}
+
+/// A damaged file and one that cannot be saved are said, not only logged.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn damaged_and_unsaved_files_are_on_the_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open_engine(&dir).await;
+    let path = engine.project_info().path;
+    let project = std::path::PathBuf::from(&path);
+    assert!(engine.file_problems().is_empty());
+
+    engine.new_project("Other", None, manual()).await.unwrap();
+    std::fs::write(project.join("vision.json"), "{ cut").unwrap();
+    engine.open_project(&path, manual()).await.unwrap();
+    let damaged = engine.file_problems();
+    assert_eq!(damaged.len(), 1, "{damaged:?}");
+    assert_eq!(damaged[0].file, "vision.json");
+    assert!(engine.file_problem_seen("/etc/hosts", manual()).is_err());
+    assert!(engine
+        .file_problem_seen(&damaged[0].id, CommandOrigin::Mcp)
+        .is_err());
+    engine.file_problem_seen(&damaged[0].id, manual()).unwrap();
+    assert!(engine.file_problems().is_empty());
+
+    // Something is in the way of the file: said while it lasts, saved once it is gone.
+    let file = project.join("variables.json");
+    let _ = std::fs::remove_file(&file);
+    std::fs::create_dir_all(file.join("in the way")).unwrap();
+    engine
+        .set_var("kept", VarValue::Number(7.0), true, manual())
+        .unwrap();
+    eventually("the failed save to be told", 10, || {
+        engine
+            .file_problems()
+            .into_iter()
+            .find(|p| matches!(p.state, FileState::NotSaved { .. }))
+    })
+    .await;
+    std::fs::remove_dir_all(&file).unwrap();
+    eventually("the save to be tried again", 15, || {
+        engine.file_problems().is_empty().then_some(())
+    })
+    .await;
+    assert!(std::fs::read_to_string(&file).unwrap().contains("kept"));
     engine.shutdown().await;
 }
 

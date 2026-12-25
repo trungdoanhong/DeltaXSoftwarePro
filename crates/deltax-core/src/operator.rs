@@ -4,6 +4,7 @@
 //! The PIN that guards leaving the screen is a guard against a wrong tap, not security: it is
 //! stored hashed, but anyone who can reach the computer can change the file.
 
+use deltax_contract::files::{self, JsonFile};
 use deltax_contract::*;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -28,6 +29,10 @@ struct Stored {
     version: u32,
     #[serde(flatten)]
     setup: OperatorSetup,
+    /// The number of the next product made. Never goes back: a program or a PLC that still
+    /// names a deleted product must not get another one.
+    #[serde(default)]
+    next_product: u32,
     /// SHA-256 of the PIN, hex; `None`: no PIN.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pin: Option<String>,
@@ -37,6 +42,9 @@ struct Stored {
 struct Inner {
     dir: Option<PathBuf>,
     stored: Stored,
+    /// Why the setup is not known (`operator.json` is damaged): what Run starts is not
+    /// guessed.
+    problem: Option<String>,
 }
 
 /// The operator setup of the open project.
@@ -50,25 +58,67 @@ impl OperatorStore {
         Self::default()
     }
 
-    /// Read the setup of the project in `dir` (none yet: an empty one). A file that cannot
-    /// be read is kept aside as `operator.json.bad` and the setup starts empty.
+    /// Read the setup of the project in `dir` (none yet: an empty one). One that cannot be
+    /// read stays a problem ([`OperatorStore::ensure_known`]) until someone saves the setup
+    /// again, also after a restart.
     pub fn open(&self, dir: &Path) {
         let path = dir.join(FILE);
-        let stored = match std::fs::read(&path) {
-            Ok(bytes) => match serde_json::from_slice::<Stored>(&bytes) {
-                Ok(stored) => stored,
-                Err(e) => {
-                    tracing::warn!(error = %e, "operator.json cannot be read; starting empty");
-                    let _ = std::fs::rename(&path, dir.join(format!("{FILE}.bad")));
-                    Stored::default()
-                }
-            },
-            Err(_) => Stored::default(),
+        let (stored, problem) = match files::load::<Stored>(&path) {
+            JsonFile::Ok(stored) => (stored, None),
+            JsonFile::Corrupt(why) => (Stored::default(), Some(why)),
+            // Versions up to beta.8 moved a damaged file away.
+            JsonFile::Missing if files::has_kept_copy(&path) => (
+                Stored::default(),
+                Some("it was damaged and was not saved again since".to_string()),
+            ),
+            JsonFile::Missing => (Stored::default(), None),
         };
         *self.inner.lock() = Inner {
             dir: Some(dir.to_path_buf()),
             stored,
+            problem,
         };
+    }
+
+    /// `Err` while nobody can tell what the setup was.
+    pub fn ensure_known(&self) -> Result<()> {
+        match &self.inner.lock().problem {
+            None => Ok(()),
+            Some(why) => Err(Error::invalid(format!(
+                "What Run starts is not known: {FILE} cannot be read ({why}). An engineer checks the setup of the operator screen and saves it again."
+            ))),
+        }
+    }
+
+    /// The programs Run starts now, by id, as the setup says: some may be gone from the
+    /// project. `None` without products (then it is the project's start list).
+    pub fn chosen_programs(&self) -> Option<Vec<ProgramId>> {
+        self.current_product().map(|p| p.programs)
+    }
+
+    /// A program got another id: the products that start it follow.
+    pub fn program_renamed(&self, from: &str, to: &str) -> Result<bool> {
+        let mut inner = self.inner.lock();
+        let mut stored = inner.stored.clone();
+        let mut changed = false;
+        for product in &mut stored.setup.products {
+            for id in product.programs.iter_mut().filter(|id| *id == from) {
+                *id = to.to_string();
+                changed = true;
+            }
+        }
+        if changed {
+            save(&inner.dir, &stored)?;
+            inner.stored = stored;
+        }
+        Ok(changed)
+    }
+
+    /// The name of a product `uses` holds for.
+    pub fn product_that(&self, uses: impl Fn(&OperatorProduct) -> bool) -> Option<String> {
+        let inner = self.inner.lock();
+        let products = &inner.stored.setup.products;
+        products.iter().find(|p| uses(p)).map(|p| p.name.clone())
     }
 
     pub fn setup(&self) -> OperatorSetup {
@@ -85,10 +135,12 @@ impl OperatorStore {
         next: OperatorSetup,
         programs: &[ProgramMeta],
     ) -> Result<OperatorSetup> {
-        let next = checked(next, programs)?;
         let mut inner = self.inner.lock();
-        inner.stored.setup = next;
-        save(&inner)?;
+        let mut stored = inner.stored.clone();
+        stored.setup = checked(next, programs, &mut stored.next_product)?;
+        save(&inner.dir, &stored)?;
+        inner.stored = stored;
+        inner.problem = None;
         drop(inner);
         Ok(self.setup())
     }
@@ -104,9 +156,13 @@ impl OperatorStore {
                 Some(hash_pin(pin))
             }
         };
+        // Saving now would write an empty setup over one nobody could read.
+        self.ensure_known()?;
         let mut inner = self.inner.lock();
-        inner.stored.pin = hash;
-        save(&inner)?;
+        let mut stored = inner.stored.clone();
+        stored.pin = hash;
+        save(&inner.dir, &stored)?;
+        inner.stored = stored;
         drop(inner);
         Ok(self.setup())
     }
@@ -125,8 +181,10 @@ impl OperatorStore {
         if !inner.stored.setup.products.iter().any(|p| p.id == id) {
             return Err(Error::not_found(format!("product {id}")));
         }
-        inner.stored.setup.product = Some(id.to_string());
-        save(&inner)?;
+        let mut stored = inner.stored.clone();
+        stored.setup.product = Some(id.to_string());
+        save(&inner.dir, &stored)?;
+        inner.stored = stored;
         drop(inner);
         Ok(self.setup())
     }
@@ -213,7 +271,11 @@ fn hash_pin(pin: &str) -> String {
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn checked(mut setup: OperatorSetup, programs: &[ProgramMeta]) -> Result<OperatorSetup> {
+fn checked(
+    mut setup: OperatorSetup,
+    programs: &[ProgramMeta],
+    next_product: &mut u32,
+) -> Result<OperatorSetup> {
     setup.title = setup.title.trim().to_string();
     if setup.title.chars().count() > MAX_TITLE_CHARS {
         return Err(Error::invalid(format!(
@@ -338,14 +400,9 @@ fn checked(mut setup: OperatorSetup, programs: &[ProgramMeta]) -> Result<Operato
             }
         }
     }
-    // Ids for new products: the first free `product-N`.
-    let mut n = 1;
     for product in &mut setup.products {
         if product.id.is_empty() {
-            while ids.contains(&format!("product-{n}")) {
-                n += 1;
-            }
-            product.id = format!("product-{n}");
+            product.id = next_id("product", next_product, |id| ids.contains(id));
             ids.insert(product.id.clone());
         }
     }
@@ -409,20 +466,15 @@ fn checked(mut setup: OperatorSetup, programs: &[ProgramMeta]) -> Result<Operato
     Ok(setup)
 }
 
-fn save(inner: &Inner) -> Result<()> {
-    let Some(dir) = &inner.dir else {
+/// Write `stored` to the project; the caller takes it over only when that worked.
+fn save(dir: &Option<PathBuf>, stored: &Stored) -> Result<()> {
+    let Some(dir) = dir else {
         return Ok(());
     };
-    let mut stored = inner.stored.clone();
+    let mut stored = stored.clone();
     stored.version = 1;
     stored.setup.has_pin = false;
-    let bytes = serde_json::to_vec_pretty(&stored)
-        .map_err(|e| Error::internal(format!("cannot write {FILE} ({e})")))?;
-    // Write beside, then swap: a crash never leaves half a file.
-    let tmp = dir.join(format!("{FILE}.tmp"));
-    std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, dir.join(FILE))?;
-    Ok(())
+    files::write_json(&dir.join(FILE), &stored)
 }
 
 #[cfg(test)]

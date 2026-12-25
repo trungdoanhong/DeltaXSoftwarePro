@@ -19,7 +19,7 @@ pub struct SettingsStore {
 }
 
 impl SettingsStore {
-    /// Load (defaults when missing; a corrupt file is renamed `settings.json.bad` and
+    /// Load (defaults when missing; a corrupt file is kept as `settings.json.bad` and
     /// defaults are used).
     pub fn load(data_dir: &Path, bus: Bus) -> Result<Self> {
         std::fs::create_dir_all(data_dir).map_err(|e| fsio::io_error(data_dir, e))?;
@@ -221,7 +221,7 @@ fn repaired(mut settings: Settings, path: &Path) -> Settings {
 
 /// The file cannot be used at all: keep it as `settings.json.bad`, start from defaults.
 fn recover(path: &Path, reason: &str) -> Settings {
-    let kept = fsio::quarantine(path);
+    let kept = fsio::keep_aside(path);
     tracing::warn!(
         file = %path.display(),
         kept_as = ?kept.as_deref().map(Path::display).map(|d| d.to_string()),
@@ -267,7 +267,6 @@ mod tests {
             fs::write(&path, garbage).unwrap();
             let store = SettingsStore::load(dir.path(), Bus::new()).unwrap();
             assert_eq!(store.get(), Settings::default(), "input {garbage:?}");
-            assert!(!path.exists(), "input {garbage:?}");
             assert_eq!(
                 fs::read_to_string(dir.path().join("settings.json.bad")).unwrap(),
                 garbage

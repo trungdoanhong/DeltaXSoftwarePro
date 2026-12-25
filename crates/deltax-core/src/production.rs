@@ -12,6 +12,7 @@
 //! what a report shows is what the file holds. A run or fault left open by a crash is closed
 //! at the last moment the journal knows of.
 
+use deltax_contract::files::{self, JsonFile};
 use deltax_contract::*;
 use deltax_vision::world::WorldCounts;
 use parking_lot::Mutex;
@@ -214,7 +215,10 @@ struct Inner {
     /// Faults raised before this moment belong to another project or an earlier history.
     opened_at: u64,
     file: Option<File>,
-    write_failed: bool,
+    /// Why the journal cannot be written now.
+    write_failed: Option<String>,
+    /// Whether the last `files` event said so.
+    told_failed: bool,
     pinged_at: u64,
     /// The parts written down, oldest first (the newest [`PARTS_IN_MEMORY`]).
     parts: std::collections::VecDeque<ProductionPart>,
@@ -364,13 +368,13 @@ impl Inner {
             Ok(())
         })();
         match written {
-            Ok(()) => self.write_failed = false,
+            Ok(()) => self.write_failed = None,
             Err(e) => {
                 self.file = None;
-                if !self.write_failed {
+                if self.write_failed.is_none() {
                     tracing::error!(error = %e, "the production journal cannot be written");
                 }
-                self.write_failed = true;
+                self.write_failed = Some(e.to_string());
             }
         }
     }
@@ -432,11 +436,10 @@ impl ProductionStore {
     /// Read the setup and the journal of the project in `dir`. Lines that cannot be read
     /// (the torn last line of a power cut) are skipped.
     pub fn open(&self, dir: &Path, now: u64) {
-        let setup = std::fs::read(dir.join(SETUP_FILE))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<ProductionSetup>(&bytes).ok())
-            .and_then(|setup| checked(setup).ok())
-            .unwrap_or_default();
+        let setup = match files::load::<ProductionSetup>(&dir.join(SETUP_FILE)) {
+            JsonFile::Ok(setup) => checked(setup).unwrap_or_default(),
+            JsonFile::Missing | JsonFile::Corrupt(_) => ProductionSetup::default(),
+        };
         let mut inner = Inner {
             dir: Some(dir.to_path_buf()),
             setup,
@@ -500,12 +503,7 @@ impl ProductionStore {
         let setup = checked(setup)?;
         let mut inner = self.inner.lock();
         if let Some(dir) = &inner.dir {
-            let bytes = serde_json::to_vec_pretty(&setup)
-                .map_err(|e| Error::internal(format!("cannot write {SETUP_FILE} ({e})")))?;
-            // Write beside, then swap: a crash never leaves half a file.
-            let tmp = dir.join(format!("{SETUP_FILE}.tmp"));
-            std::fs::write(&tmp, bytes)?;
-            std::fs::rename(&tmp, dir.join(SETUP_FILE))?;
+            files::write_json(&dir.join(SETUP_FILE), &setup)?;
         }
         inner.setup = setup.clone();
         drop(inner);
@@ -853,6 +851,15 @@ impl ProductionStore {
             .map(|r| r.id)
     }
 
+    /// The journal, while it cannot be written, and why.
+    pub fn not_saved(&self) -> Option<(PathBuf, String)> {
+        let inner = self.inner.lock();
+        Some((
+            inner.dir.as_ref()?.join(JOURNAL_FILE),
+            inner.write_failed.clone()?,
+        ))
+    }
+
     /// The project folder, where pictures of failed parts go.
     pub fn dir(&self) -> Option<PathBuf> {
         self.inner.lock().dir.clone()
@@ -905,6 +912,12 @@ impl ProductionStore {
 
     fn ping(&self) {
         self.bus.emit(CoreEvent::Production {});
+        let mut inner = self.inner.lock();
+        let failed = inner.write_failed.is_some();
+        if std::mem::replace(&mut inner.told_failed, failed) != failed {
+            drop(inner);
+            self.bus.emit(CoreEvent::Files {});
+        }
     }
 }
 

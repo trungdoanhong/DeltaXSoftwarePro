@@ -11,13 +11,19 @@
 //! | a program holds the cell                | `AutoRunning` |
 //! | otherwise                               | `Ready`       |
 //!
+//! Beside the mode there is the interlock: a reason (the emergency stop is pressed, or nobody
+//! can tell) for which nothing may move or switch, in any mode. [`CellInner::admit`],
+//! `begin_auto` and `reset_fault` ask it, and every line to a device passes `admit`: a new
+//! feature is covered without knowing the rule.
+//!
 //! Lock order: the cell lock may be taken **before** a device lock (command admission is
 //! atomic with respect to faults), never after one.
 
 use crate::shared::Shared;
 use deltax_contract::{
-    CellFault, CellGate, CellMode, CellState, CommandClass, CommandOrigin, CoreEvent, DeviceId,
-    Error, ErrorCode, LogDir, ProgramId, Result,
+    now_ms, CellFault, CellGate, CellInterlock, CellMode, CellState, CommandClass, CommandOrigin,
+    ConnectionState, CoreEvent, DeviceId, Error, ErrorCode, InterlockReason, LogDir, ProgramId,
+    Result,
 };
 
 #[derive(Default)]
@@ -32,6 +38,8 @@ pub(crate) struct CellInner {
     pub(crate) recovering: u32,
     /// Number of `stop_all` calls in progress.
     pub(crate) stopping: u32,
+    /// Why nothing may move now. Set only by [`Shared::set_interlock`].
+    pub(crate) interlock: Option<CellInterlock>,
 }
 
 impl CellInner {
@@ -57,6 +65,7 @@ impl CellInner {
             fault: self.fault.clone(),
             quarantined: self.quarantined.clone(),
             running: self.running.clone(),
+            interlock: self.interlock.clone(),
         }
     }
 
@@ -69,9 +78,30 @@ impl CellInner {
         }
     }
 
-    /// May `origin` send a command of `class` right now? (Safety rule 5 and the fault
-    /// rules.) Device-level checks (connected, quarantined, stopping) are the broker's.
+    pub(crate) fn ensure_unlocked(&self) -> Result<()> {
+        match &self.interlock {
+            Some(lock) => Err(Error::new(ErrorCode::EmergencyStop, lock.message.clone())),
+            None => Ok(()),
+        }
+    }
+
+    /// May `origin` send a command of `class` right now? (Safety rule 5, the interlock and
+    /// the fault rules.) Device-level checks (connected, quarantined, stopping) are the
+    /// broker's.
     pub(crate) fn admit(&self, origin: &CommandOrigin, class: CommandClass) -> Result<()> {
+        // Locked: only questions, whoever asks. The app's own lines that move nothing (the
+        // ones of a connection, the end of a jog) pass too: connecting is the way out.
+        let harmless = class == CommandClass::Query
+            || (matches!(origin, CommandOrigin::System) && class != CommandClass::Motion);
+        if !harmless {
+            self.ensure_unlocked().map_err(|e| match origin {
+                // A program learns it was stopped, not that it made a mistake.
+                CommandOrigin::Script { .. } => {
+                    Error::new(ErrorCode::Cancelled, format!("cancelled: {}", e.message))
+                }
+                _ => e,
+            })?;
+        }
         // The app's own traffic (connect, recover) is never blocked by the cell.
         if matches!(origin, CommandOrigin::System) {
             return Ok(());
@@ -197,6 +227,61 @@ impl Shared {
         faulted
     }
 
+    /// Lock the cell, or unlock it with `None` (see `DeviceManager::set_interlock`). Returns
+    /// whether that faulted the cell.
+    ///
+    /// Whether something moves is looked at under the cell lock: a line is either refused by
+    /// the new lock or already seen here, never missed.
+    pub(crate) fn set_interlock(&self, next: Option<CellInterlock>) -> bool {
+        let (before, stop) = self.cell_update(|cell| {
+            let before = std::mem::replace(&mut cell.interlock, next.clone());
+            let stop = next.as_ref().is_some_and(|next| match next.reason {
+                InterlockReason::EstopPressed => before
+                    .as_ref()
+                    .is_none_or(|b| b.reason != InterlockReason::EstopPressed),
+                // The signal is lost while something moves: that button could no longer stop
+                // it.
+                InterlockReason::EstopUnreadable | InterlockReason::LineSetupUnreadable => {
+                    before.is_none() && (!cell.running.is_empty() || self.anything_moves())
+                }
+                InterlockReason::ProjectOpening => false,
+            });
+            (before, stop)
+        });
+        let message = |lock: &Option<CellInterlock>| lock.as_ref().map(|l| l.message.clone());
+        if message(&before) != message(&next) {
+            let text = match &next {
+                Some(lock) => format!("the cell is locked: {}", lock.message),
+                None => "the cell is unlocked".to_string(),
+            };
+            self.log(None, LogDir::Info, &text, None, None);
+        }
+        if let (true, Some(lock)) = (stop, next) {
+            self.fault(
+                CellFault {
+                    code: ErrorCode::EmergencyStop,
+                    message: lock.message,
+                    device: None,
+                    program: None,
+                    at: now_ms(),
+                },
+                None,
+                false,
+            );
+        }
+        stop
+    }
+
+    /// Whether anything in the cell moves, or is about to: a hold, a line that is not a
+    /// question and waits or runs, or a device that says so.
+    fn anything_moves(&self) -> bool {
+        self.jogs.lock().any()
+            || self.all().iter().any(|dev| {
+                let core = dev.core.lock();
+                core.connection == ConnectionState::Connected && core.moves()
+            })
+    }
+
     /// Faulted → Ready (see `DeviceManager::reset_fault`).
     pub(crate) fn reset_fault(&self, confirm_safe: bool) -> Result<CellState> {
         if !confirm_safe {
@@ -224,6 +309,8 @@ impl Shared {
                     ),
                 ));
             }
+            // Not over a pressed emergency stop, nor one nobody can read.
+            cell.ensure_unlocked()?;
             cell.fault = None;
             // Every program ended with the fault. One that did not report it loses the
             // cell here: its commands are refused from now on.
@@ -249,18 +336,23 @@ impl CellGate for Shared {
     }
 
     fn begin_auto(&self, program: &str) -> Result<()> {
-        self.cell_update(|cell| match cell.mode() {
-            CellMode::Faulted => Err(Error::new(
-                ErrorCode::CellFaulted,
-                "the cell is faulted: reset the fault before running a program",
-            )),
-            CellMode::Recovering => Err(Error::new(ErrorCode::Busy, "a device is being recovered")),
-            CellMode::Stopping => Err(Error::new(ErrorCode::Busy, "the cell is stopping")),
-            CellMode::Ready | CellMode::AutoRunning => {
-                if !cell.running.iter().any(|p| p == program) {
-                    cell.running.push(program.to_string());
+        self.cell_update(|cell| {
+            cell.ensure_unlocked()?;
+            match cell.mode() {
+                CellMode::Faulted => Err(Error::new(
+                    ErrorCode::CellFaulted,
+                    "the cell is faulted: reset the fault before running a program",
+                )),
+                CellMode::Recovering => {
+                    Err(Error::new(ErrorCode::Busy, "a device is being recovered"))
                 }
-                Ok(())
+                CellMode::Stopping => Err(Error::new(ErrorCode::Busy, "the cell is stopping")),
+                CellMode::Ready | CellMode::AutoRunning => {
+                    if !cell.running.iter().any(|p| p == program) {
+                        cell.running.push(program.to_string());
+                    }
+                    Ok(())
+                }
             }
         })
     }
@@ -277,7 +369,6 @@ impl CellGate for Shared {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use deltax_contract::now_ms;
 
     fn fault() -> CellFault {
         CellFault {

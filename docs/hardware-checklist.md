@@ -243,6 +243,17 @@ Mở panel **Workspace**, bấm **3D**. Khung 3D chỉ vẽ, không gửi gì t�
 | K8b | Máy này: thẻ **Huấn luyện**, **Xuất gói huấn luyện…** ra USB. Máy có card đồ hoạ: cài Delta X Software Pro và Learn, mở một project trống, **Mở gói huấn luyện…**, huấn luyện, **Lưu mô hình…**. Về máy này: thẻ **Sử dụng**, **Đưa mô hình vào** file `.dxmodel` | Gói mở đủ ảnh và nhãn ở máy kia; mô hình về thành phiên bản mới, giữ mAP và ngưỡng, ghi "đưa vào từ …"; sửa một nhãn trước khi đưa về thì có cảnh báo | |
 | K9 | Plugin có `devices.control` (khi có): bật **Cho phép plugin này điều khiển**, cho nó Home và jog | Thanh trên cùng ghi tên plugin; panel Sản xuất ghi từng lệnh; Esc dừng ngay; tắt công tắc thì lệnh tiếp theo bị từ chối | |
 
+## L. Dừng khẩn cấp đấu vào module I/O
+
+Chưa thử mục nào trên máy thật. Mạch dừng khẩn cấp cắt nguồn phải có trước; app chỉ đọc một tiếp điểm phụ.
+
+| # | Làm gì | Mong đợi | Kết quả |
+|---|---|---|---|
+| L1 | Máy đứng yên, nhấn nút dừng khẩn cấp, rồi thử Home và jog | App báo lỗi và khoá; Home và jog bị từ chối, đọc vị trí vẫn được | |
+| L2 | Nhấn nút **trước** khi mở dự án | Vừa đọc được tín hiệu là app khoá và báo lỗi; không lệnh nào chuyển động | |
+| L3 | Giữ nút jog, rút dây mạng của module I/O | Robot dừng và app báo lỗi. Ghi thời gian từ lúc rút đến lúc dừng | |
+| L4 | Nhả nút, cắm lại module, xoá lỗi, Home | Xoá lỗi chỉ được sau khi nhả nút và đọc lại được tín hiệu | |
+
 ## Sau buổi thử
 
 Gửi lại các file trong `fixtures/transcripts/` cùng ghi chú những mục sai. Từ đó sẽ:

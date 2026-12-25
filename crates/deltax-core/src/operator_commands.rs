@@ -35,11 +35,37 @@ impl Engine {
                 }
             }
         }
-        let before = self.operator.setup().product;
-        let setup = self.operator.set_setup(setup, &self.project.programs())?;
-        if setup.product != before {
-            self.bus.emit(CoreEvent::Operator {});
+        // What Run started keeps its place in the setup while it runs: the operator's Stop
+        // finds it there.
+        let running: Vec<ProgramId> = self
+            .operator_program_ids()
+            .into_iter()
+            .filter(|id| self.is_running(id))
+            .collect();
+        let before = self.operator.setup();
+        if !running.is_empty() {
+            let same = before.product.as_ref().is_some_and(|chosen| {
+                setup
+                    .products
+                    .iter()
+                    .find(|p| p.id == *chosen)
+                    .is_some_and(|p| running.iter().all(|id| p.programs.contains(id)))
+            }) || (before.products.is_empty() && setup.products.is_empty());
+            if !same {
+                return Err(Error::new(
+                    ErrorCode::Busy,
+                    "Stop the cell before changing the programs Run starts.",
+                ));
+            }
         }
+        // The product is chosen with `select_product`, never here: a window that was open
+        // since before the last changeover must not bring the old product back.
+        let setup = OperatorSetup {
+            product: before.product,
+            ..setup
+        };
+        let setup = self.operator.set_setup(setup, &self.project.programs())?;
+        self.bus.emit(CoreEvent::Operator {});
         Ok(setup)
     }
 
@@ -61,6 +87,7 @@ impl Engine {
     /// The programs **Run** on the operator screen starts: the chosen product's, else the
     /// project's start list.
     pub(super) fn operator_programs(&self) -> Result<(Vec<ProgramMeta>, String)> {
+        self.operator.ensure_known()?;
         let Some(product) = self.operator.current_product() else {
             return Ok((self.project.start_list(), "Run".to_string()));
         };
@@ -82,6 +109,25 @@ impl Engine {
             })
             .collect::<Result<Vec<_>>>()?;
         Ok((list, format!("“{}”", product.name)))
+    }
+
+    /// The programs of [`Engine::operator_programs`] by id, for stopping them and for
+    /// keeping them while they run. Never fails: a program that is gone is still named, and
+    /// when nobody can tell what Run starts it is every program there is.
+    fn operator_program_ids(&self) -> Vec<ProgramId> {
+        if self.operator.ensure_known().is_err() {
+            return self.workers.list().into_iter().map(|w| w.program).collect();
+        }
+        self.operator.chosen_programs().unwrap_or_else(|| {
+            let list = self.project.start_list();
+            list.into_iter().map(|p| p.id).collect()
+        })
+    }
+
+    fn is_running(&self, program: &str) -> bool {
+        self.workers
+            .get(program)
+            .is_some_and(|w| w.state.is_active())
     }
 
     /// The operator chooses what the cell makes next. Refused while it makes something.
@@ -109,32 +155,27 @@ impl Engine {
             return Ok(setup);
         }
         let mut runs = Vec::new();
-        if let Ok((list, _)) = self.operator_programs() {
-            if list
-                .iter()
-                .any(|p| self.workers.get(&p.id).is_some_and(|w| w.state.is_active()))
-            {
-                let now: std::collections::BTreeSet<&str> =
-                    list.iter().map(|p| p.id.as_str()).collect();
-                let then: std::collections::BTreeSet<&str> =
-                    next.programs.iter().map(String::as_str).collect();
-                if now != then {
-                    return Err(Error::new(
-                        ErrorCode::Busy,
-                        format!(
-                            "Stop the cell before choosing “{}”: it runs other programs.",
-                            next.name
-                        ),
-                    ));
-                }
-                runs = self
-                    .production
-                    .active()
-                    .into_iter()
-                    .filter(|(_, programs)| programs.iter().any(|p| now.contains(p.as_str())))
-                    .map(|(run, _)| run)
-                    .collect();
+        let list = self.operator_program_ids();
+        if list.iter().any(|p| self.is_running(p)) {
+            let now: std::collections::BTreeSet<&str> = list.iter().map(String::as_str).collect();
+            let then: std::collections::BTreeSet<&str> =
+                next.programs.iter().map(String::as_str).collect();
+            if now != then {
+                return Err(Error::new(
+                    ErrorCode::Busy,
+                    format!(
+                        "Stop the cell before choosing “{}”: it runs other programs.",
+                        next.name
+                    ),
+                ));
             }
+            runs = self
+                .production
+                .active()
+                .into_iter()
+                .filter(|(_, programs)| programs.iter().any(|p| now.contains(p.as_str())))
+                .map(|(run, _)| run)
+                .collect();
         }
         let chosen = self.operator.select_product(id)?;
         let baseline = self.count_now();
@@ -195,20 +236,16 @@ impl Engine {
     /// STOP is what halts every device and program.
     pub async fn operator_stop(&self, origin: CommandOrigin) -> Result<()> {
         Self::ensure_in_app(&origin, "stop the cell from the operator screen")?;
-        let (list, _) = self.operator_programs()?;
-        let ids: Vec<ProgramId> = list.iter().map(|p| p.id.clone()).collect();
+        let ids = self.operator_program_ids();
         self.production
             .note_stop(Some(&ids), Self::operator_door(&origin), false);
-        for program in &list {
-            if self
-                .workers
-                .get(&program.id)
-                .is_some_and(|w| w.state.is_active())
-            {
-                self.workers.stop(&program.id).await?;
-            }
+        // Every one of them is asked to stop, also when stopping an earlier one failed.
+        let mut result = Ok(());
+        for program in ids.iter().filter(|id| self.is_running(id)) {
+            let stopped = self.workers.stop(program).await;
+            result = result.and(stopped.map(|_| ()));
         }
-        Ok(())
+        result
     }
 
     /// The operator changes one of the values the engineer let them change, within its

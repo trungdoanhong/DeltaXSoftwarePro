@@ -101,9 +101,7 @@ impl VisionService {
                 )));
             }
             let id = id_from(name, &inner.stored.practice_parts);
-            let tmp = dir.join(format!("{id}.glb.tmp"));
-            std::fs::write(&tmp, glb)?;
-            std::fs::rename(&tmp, dir.join(format!("{id}.glb")))?;
+            files::write_bytes(&dir.join(format!("{id}.glb")), glb)?;
             inner.stored.practice_parts.push(PracticePart {
                 id: id.clone(),
                 name: name.to_string(),

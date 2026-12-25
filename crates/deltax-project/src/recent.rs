@@ -50,7 +50,7 @@ impl RecentList {
     }
 
     fn set_aside(file: &Path, reason: &str) {
-        let kept = fsio::quarantine(file);
+        let kept = fsio::keep_aside(file);
         tracing::warn!(
             file = %file.display(),
             kept_as = ?kept.map(|p| p.display().to_string()),

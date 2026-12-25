@@ -2,8 +2,10 @@
 //!
 //! - **Buttons**: a signal of a PLC or I/O module (`io0.Start`) or a digital input of a robot
 //!   (`robot0.I2`) runs or stops the cell when it goes from 0 to 1.
-//! - **Emergency stop**: a signal watched all the time. Pressed: everything stops and the
-//!   cell faults. Pressed or unreadable: nothing may run.
+//! - **Emergency stop**: a signal watched all the time ([`Line::interlock`]). Pressed:
+//!   everything stops and the cell faults. Pressed, unreadable, or not known because
+//!   `line.json` is damaged: the device layer takes nothing that moves or switches,
+//!   whoever asks.
 //! - **PLC door**: the app answers as a Modbus TCP server. A PLC writes Run, Stop and Home
 //!   and reads the state of the cell (the register map is [`plc`]).
 //!
@@ -15,6 +17,7 @@
 //! A signal in software is not a safety circuit: the emergency-stop button must also cut the
 //! power of the drives by itself. What is here makes the app follow it.
 
+use deltax_contract::files::{self, JsonFile};
 use deltax_contract::*;
 use deltax_link::modbus::codec::Exception;
 use deltax_link::modbus::server::{Bank, BankResult, ModbusServer};
@@ -159,6 +162,11 @@ pub(crate) trait LineHost: Send + Sync {
 struct Stored {
     dir: Option<PathBuf>,
     setup: LineSetup,
+    /// Why the setup is not known (`line.json` is damaged). An empty setup would silently
+    /// mean "no emergency stop".
+    problem: Option<String>,
+    /// Another project is being opened: its setup is not read yet.
+    opening: bool,
 }
 
 #[derive(Default)]
@@ -167,8 +175,8 @@ struct State {
     /// The buttons as last read, to see them go from 0 to 1.
     start: Option<f64>,
     stop: Option<f64>,
-    /// Robots whose input reports were asked for in this connection, with what went wrong.
-    armed: HashMap<String, Option<String>>,
+    /// Robot inputs whose reports were asked for in this connection, with what went wrong.
+    armed: HashMap<(DeviceId, u8), Option<String>>,
     /// The command coils as the PLC last wrote them.
     coils: [bool; 3],
 }
@@ -178,8 +186,6 @@ struct State {
 pub(crate) struct Look {
     pub start: bool,
     pub stop: bool,
-    /// The emergency stop went from fine to pressed or unreadable.
-    pub estop: Option<LineInput>,
     /// Robot inputs whose reports must be turned on: device, pins.
     pub arm: Vec<(DeviceId, Vec<u8>)>,
     pub changed: bool,
@@ -192,6 +198,9 @@ pub(crate) struct Line {
     asked: Mutex<Option<mpsc::UnboundedReceiver<(Door, LineAsk)>>>,
     host: OnceLock<Weak<dyn LineHost>>,
     server: tokio::sync::Mutex<Option<ModbusServer>>,
+    /// Held while the emergency stop is read and the cell locked or unlocked: two readings
+    /// never overtake each other.
+    pub(crate) watch: Mutex<()>,
 }
 
 impl Line {
@@ -204,6 +213,7 @@ impl Line {
             asked: Mutex::new(Some(asked)),
             host: OnceLock::new(),
             server: tokio::sync::Mutex::new(None),
+            watch: Mutex::default(),
         }
     }
 
@@ -219,24 +229,25 @@ impl Line {
 
     // ───────────────────────────── setup (line.json) ─────────────────────────────
 
-    /// Read the setup of the project in `dir` (none yet: nothing is set up). A file that
-    /// cannot be read is kept aside as `line.json.bad`.
+    /// Another project is about to replace this one: the cell is locked until
+    /// [`Line::open`] has read the new setup.
+    pub(crate) fn hold_for_opening(&self) {
+        self.stored.lock().opening = true;
+    }
+
+    /// Read the setup of the project in `dir` (none yet: nothing is set up). One that cannot
+    /// be read is a problem the cell stays locked for until someone saves the setup again,
+    /// also after a restart.
     pub(crate) fn open(&self, dir: &Path) {
-        let path = dir.join(FILE);
-        let setup = match std::fs::read(&path) {
-            Ok(bytes) => match serde_json::from_slice::<LineSetup>(&bytes) {
-                Ok(setup) => checked(setup).unwrap_or_default(),
-                Err(e) => {
-                    tracing::warn!(error = %e, "line.json cannot be read; nothing is set up");
-                    let _ = std::fs::rename(&path, dir.join(format!("{FILE}.bad")));
-                    LineSetup::default()
-                }
-            },
-            Err(_) => LineSetup::default(),
+        let (setup, problem) = match read_setup(dir) {
+            Ok(setup) => (setup, None),
+            Err(problem) => (LineSetup::default(), Some(problem)),
         };
         *self.stored.lock() = Stored {
             dir: Some(dir.to_path_buf()),
             setup,
+            problem: problem.clone(),
+            opening: false,
         };
         // Another project: nothing read yet, nobody armed.
         let mut state = self.state.lock();
@@ -246,7 +257,7 @@ impl Line {
         state.status.start = None;
         state.status.stop = None;
         state.status.estop = None;
-        state.status.estop_active = false;
+        state.status.setup_problem = problem;
     }
 
     pub(crate) fn setup(&self) -> LineSetup {
@@ -257,19 +268,16 @@ impl Line {
         let setup = checked(setup)?;
         let mut stored = self.stored.lock();
         if let Some(dir) = &stored.dir {
-            let bytes = serde_json::to_vec_pretty(&setup)
-                .map_err(|e| Error::internal(format!("cannot write {FILE} ({e})")))?;
-            // Write beside, then swap: a crash never leaves half a file.
-            let tmp = dir.join(format!("{FILE}.tmp"));
-            std::fs::write(&tmp, bytes)?;
-            std::fs::rename(&tmp, dir.join(FILE))?;
+            files::write_json(&dir.join(FILE), &setup)?;
         }
         stored.setup = setup.clone();
+        stored.problem = None;
         drop(stored);
         // The buttons are read anew: a button held now is not a press.
         let mut state = self.state.lock();
         state.start = None;
         state.stop = None;
+        state.status.setup_problem = None;
         Ok(setup)
     }
 
@@ -282,106 +290,157 @@ impl Line {
         let mut state = self.state.lock();
         let mut look = Look::default();
 
-        // A robot that left (or reconnected) must be asked again.
-        state.armed.retain(|id, _| {
-            devices
-                .iter()
-                .any(|d| d.config.id == *id && d.connection == ConnectionState::Connected)
+        let signals = || {
+            [&setup.start, &setup.stop, &setup.estop]
+                .into_iter()
+                .flatten()
+        };
+        // Asked again: an input of a robot that left or reconnected, one no longer in the
+        // setup, and one of a robot in its software stop (it may have switched its reports
+        // off, and it does not answer until it is homed).
+        state.armed.retain(|(id, pin), problem| {
+            signals().any(|signal| {
+                robot_pin(devices, signal).is_some_and(|(device, wanted)| {
+                    device.config.id == *id
+                        && wanted == *pin
+                        && device.connection == ConnectionState::Connected
+                        && (problem.is_some() || !is_stopped(device))
+                })
+            })
         });
         let mut wanted: HashMap<DeviceId, Vec<u8>> = HashMap::new();
-        for signal in [&setup.start, &setup.stop, &setup.estop]
-            .into_iter()
-            .flatten()
-        {
+        for signal in signals() {
             let Some((device, pin)) = robot_pin(devices, signal) else {
                 continue;
             };
             if device.connection != ConnectionState::Connected {
                 continue;
             }
-            let id = device.config.id.clone();
+            let key = (device.config.id.clone(), pin);
+            if state.armed.contains_key(&key) {
+                continue;
+            }
             if !has_reports(&device.config.profile) {
-                state.armed.entry(id).or_insert_with(|| {
-                    Some(format!(
-                        "{} cannot report its inputs by itself: wire this signal to an I/O module",
-                        device.config.name
-                    ))
-                });
-            } else if !state.armed.contains_key(&id) {
-                wanted.entry(id).or_default().push(pin);
+                let problem = format!(
+                    "{} cannot report its inputs by itself: wire this signal to an I/O module",
+                    device.config.name
+                );
+                state.armed.insert(key, Some(problem));
+            } else if !is_stopped(device) {
+                wanted.entry(key.0).or_default().push(pin);
             }
         }
         for (id, pins) in wanted {
-            state.armed.insert(id.clone(), None);
+            for pin in &pins {
+                state.armed.insert((id.clone(), *pin), None);
+            }
             look.arm.push((id, pins));
         }
 
-        let read = |signal: &Option<String>, state: &State| {
-            signal.as_ref().map(|signal| {
-                let mut input = read_signal(devices, signal);
-                if input.problem.is_none() {
-                    if let Some((device, _)) = robot_pin(devices, signal) {
-                        if let Some(Some(problem)) = state.armed.get(&device.config.id) {
-                            input.value = None;
-                            input.problem = Some(problem.clone());
-                        }
-                    }
-                }
-                input
-            })
+        let read = |signal: &Option<String>| {
+            signal
+                .as_ref()
+                .map(|signal| read_input(devices, signal, &state.armed, has_reports))
         };
-        let start = read(&setup.start, &state);
-        let stop = read(&setup.stop, &state);
-        let estop = read(&setup.estop, &state);
-        let estop_active = estop
-            .as_ref()
-            .is_some_and(|input| pressed(input, setup.estop_ok_high));
+        let start = read(&setup.start);
+        let stop = read(&setup.stop);
+        let estop = read(&setup.estop);
 
         let value = |input: &Option<LineInput>| input.as_ref().and_then(|i| i.value);
         look.start = rising(state.start, value(&start));
         look.stop = rising(state.stop, value(&stop));
         state.start = value(&start);
         state.stop = value(&stop);
-        if estop_active && !state.status.estop_active {
-            look.estop = estop.clone();
-        }
-        look.changed = state.status.start != start
-            || state.status.stop != stop
-            || state.status.estop != estop
-            || state.status.estop_active != estop_active;
+        look.changed =
+            state.status.start != start || state.status.stop != stop || state.status.estop != estop;
         state.status.start = start;
         state.status.stop = stop;
         state.status.estop = estop;
-        state.status.estop_active = estop_active;
         look
     }
 
-    /// Turning on the input reports of `device` failed.
-    pub(crate) fn arm_failed(&self, device: &str, problem: String) {
-        if let Some(slot) = self.state.lock().armed.get_mut(device) {
-            *slot = Some(problem);
+    /// Why nothing may move now, or `None`: the emergency stop is pressed, cannot be read,
+    /// or is not known. A project without such a signal is never locked.
+    pub(crate) fn interlock(
+        &self,
+        devices: &[DeviceInfo],
+        has_reports: &dyn Fn(&str) -> bool,
+    ) -> Option<CellInterlock> {
+        let (setup, problem, opening) = {
+            let stored = self.stored.lock();
+            (stored.setup.clone(), stored.problem.clone(), stored.opening)
+        };
+        let lock = |reason, message| CellInterlock {
+            reason,
+            message,
+            device: None,
+        };
+        if opening {
+            return Some(lock(
+                InterlockReason::ProjectOpening,
+                "A project is being opened.".to_string(),
+            ));
         }
+        if let Some(why) = problem {
+            return Some(lock(
+                InterlockReason::LineSetupUnreadable,
+                format!(
+                    "The line setup of this project ({FILE}) cannot be read: {why}. Nothing moves until it is saved again under Settings, Line control."
+                ),
+            ));
+        }
+        let signal = setup.estop?;
+        let input = read_input(devices, &signal, &self.state.lock().armed, has_reports);
+        match (&input.problem, input.value) {
+            (None, Some(value)) if (value != 0.0) == setup.estop_ok_high => None,
+            (None, Some(_)) => {
+                let mut message = format!("The emergency stop is pressed ({signal}).");
+                // A robot in its software stop may not tell the release.
+                if let Some((robot, _)) =
+                    robot_pin(devices, &signal).filter(|(robot, _)| is_stopped(robot))
+                {
+                    message.push_str(&format!(
+                        " If it is released and this stays, disconnect {} and connect it again.",
+                        robot.config.name
+                    ));
+                }
+                Some(lock(InterlockReason::EstopPressed, message))
+            }
+            (problem, _) => Some(CellInterlock {
+                reason: InterlockReason::EstopUnreadable,
+                message: format!(
+                    "The emergency-stop signal {signal} cannot be read: {}.",
+                    problem.as_deref().unwrap_or("it has no value")
+                ),
+                device: split_signal(&signal)
+                    .map(|(id, _)| id)
+                    .filter(|id| devices.iter().any(|d| d.config.id == *id)),
+            }),
+        }
+    }
+
+    /// Asking `device` to report `pin` went wrong. `None`: it was only interrupted (a stop):
+    /// ask again at the next look.
+    pub(crate) fn arm_failed(&self, device: &str, pin: u8, problem: Option<String>) {
+        let mut state = self.state.lock();
+        let key = (device.to_string(), pin);
+        match problem {
+            Some(problem) => {
+                if let Some(slot) = state.armed.get_mut(&key) {
+                    *slot = Some(problem);
+                }
+            }
+            None => {
+                state.armed.remove(&key);
+            }
+        }
+        drop(state);
         self.look_again();
     }
 
     /// Have the engine read the inputs again soon.
     pub(crate) fn look_again(&self) {
         let _ = self.asks.send((Door::System, LineAsk::Look));
-    }
-
-    /// `Err` while the emergency stop is pressed or cannot be read.
-    pub(crate) fn ensure_no_estop(&self) -> Result<()> {
-        let state = self.state.lock();
-        if !state.status.estop_active {
-            return Ok(());
-        }
-        Err(Error::new(
-            ErrorCode::EmergencyStop,
-            match &state.status.estop {
-                Some(input) => estop_message(input),
-                None => "The emergency stop is pressed.".to_string(),
-            },
-        ))
     }
 
     // ───────────────────────────── status ─────────────────────────────
@@ -477,27 +536,67 @@ impl Line {
     }
 }
 
-/// The emergency-stop input says "pressed", or says nothing.
-fn pressed(input: &LineInput, ok_high: bool) -> bool {
-    match input.value {
-        None => true,
-        Some(value) => (value != 0.0) != ok_high,
+/// The setup kept in `dir`; `Err` says why nobody can tell what it was. A missing file is an
+/// empty setup, unless a damaged one was kept aside and nothing was saved since (versions up
+/// to beta.8 moved it away).
+fn read_setup(dir: &Path) -> std::result::Result<LineSetup, String> {
+    let path = dir.join(FILE);
+    match files::load::<LineSetup>(&path) {
+        JsonFile::Ok(setup) => checked(setup).map_err(|e| {
+            files::keep_aside(&path);
+            e.message
+        }),
+        JsonFile::Corrupt(why) => Err(why),
+        JsonFile::Missing if files::has_kept_copy(&path) => {
+            Err("it was damaged and was not saved again since".into())
+        }
+        JsonFile::Missing => Ok(LineSetup::default()),
     }
+}
+
+/// A robot in its software stop answers no question about its inputs until it is homed.
+fn is_stopped(device: &DeviceInfo) -> bool {
+    device.state.robot.as_ref().is_some_and(|r| r.stopped)
+}
+
+/// What `signal` reads now, with what is known about the reports of a robot's input.
+fn read_input(
+    devices: &[DeviceInfo],
+    signal: &str,
+    armed: &HashMap<(DeviceId, u8), Option<String>>,
+    has_reports: &dyn Fn(&str) -> bool,
+) -> LineInput {
+    let mut input = read_signal(devices, signal);
+    let Some((device, pin)) = robot_pin(devices, signal) else {
+        return input;
+    };
+    let robot = device.state.robot.as_ref();
+    let has_pin = robot.is_some_and(|r| r.inputs.iter().any(|p| !p.analog && p.index == pin));
+    if device.connection != ConnectionState::Connected || !has_pin {
+        return input;
+    }
+    let asked = armed.get(&(device.config.id.clone(), pin));
+    if let Some(Some(problem)) = asked {
+        input.value = None;
+        input.problem = Some(problem.clone());
+    } else if !has_reports(&device.config.profile) {
+        input.value = None;
+        input.problem = Some(format!(
+            "{} cannot report its inputs by itself: wire this signal to an I/O module",
+            device.config.name
+        ));
+    } else if input.value.is_none() && is_stopped(device) {
+        input.problem = Some(format!(
+            "{} is stopped and does not answer for its inputs: switch it off and on, then connect it again",
+            device.config.name
+        ));
+    }
+    input
 }
 
 /// 0 → not 0. A value that could not be read before is not a press.
 fn rising(before: Option<f64>, now: Option<f64>) -> bool {
     before == Some(0.0) && now.is_some_and(|v| v != 0.0)
-}
-
-pub(crate) fn estop_message(input: &LineInput) -> String {
-    match &input.problem {
-        Some(problem) => format!(
-            "The emergency-stop signal {} cannot be read: {problem}.",
-            input.signal
-        ),
-        None => format!("The emergency stop is pressed ({}).", input.signal),
-    }
 }
 
 /// `<device>.<name>`: both parts, the device in lower case.
@@ -857,29 +956,29 @@ mod tests {
         );
     }
 
+    fn reason(line: &Line, devices: &[DeviceInfo]) -> Option<InterlockReason> {
+        line.interlock(devices, NO_REPORTS).map(|lock| lock.reason)
+    }
+
     #[test]
-    fn the_emergency_stop_is_active_when_pressed_or_unreadable() {
+    fn the_emergency_stop_locks_when_pressed_or_unreadable() {
         let line = line(LineSetup {
             estop: Some("io0.EStopOk".into()),
             ..LineSetup::default()
         });
-        // Not connected: nothing may run, but nothing is "pressed" either.
-        let look = line.look(&[io("io0", false, &[])], NO_REPORTS);
-        assert!(look.estop.as_ref().is_some_and(|i| i.problem.is_some()));
+        // Not connected: nobody can tell. The device to connect is named.
+        let lock = line
+            .interlock(&[io("io0", false, &[])], NO_REPORTS)
+            .unwrap();
+        assert_eq!(lock.reason, InterlockReason::EstopUnreadable);
+        assert_eq!(lock.device.as_deref(), Some("io0"));
+        assert_eq!(reason(&line, &[]), Some(InterlockReason::EstopUnreadable));
+        // Fine: 1 on a normally closed contact. Pressed, or the wire broke: 0.
+        assert_eq!(reason(&line, &[io("io0", true, &[("EStopOk", 1.0)])]), None);
         assert_eq!(
-            line.ensure_no_estop().unwrap_err().code,
-            ErrorCode::EmergencyStop
+            reason(&line, &[io("io0", true, &[("EStopOk", 0.0)])]),
+            Some(InterlockReason::EstopPressed)
         );
-        // Fine: 1 on a normally closed contact.
-        let fine = [io("io0", true, &[("EStopOk", 1.0)])];
-        assert_eq!(line.look(&fine, NO_REPORTS).estop, None);
-        line.ensure_no_estop().unwrap();
-        // Pressed (or the wire broke).
-        let pressed = [io("io0", true, &[("EStopOk", 0.0)])];
-        let look = line.look(&pressed, NO_REPORTS);
-        assert_eq!(look.estop.unwrap().value, Some(0.0));
-        assert!(line.look(&pressed, NO_REPORTS).estop.is_none(), "told once");
-        assert!(line.ensure_no_estop().is_err());
 
         // The other wiring: 1 means pressed.
         let line = super::tests::line(LineSetup {
@@ -887,14 +986,60 @@ mod tests {
             estop_ok_high: false,
             ..LineSetup::default()
         });
-        assert!(line
-            .look(&[io("io0", true, &[("EStop", 0.0)])], NO_REPORTS)
-            .estop
-            .is_none());
-        assert!(line
-            .look(&[io("io0", true, &[("EStop", 1.0)])], NO_REPORTS)
-            .estop
-            .is_some());
+        assert_eq!(reason(&line, &[io("io0", true, &[("EStop", 0.0)])]), None);
+        assert_eq!(
+            reason(&line, &[io("io0", true, &[("EStop", 1.0)])]),
+            Some(InterlockReason::EstopPressed)
+        );
+        // Without a signal nothing is ever locked.
+        assert_eq!(reason(&super::tests::line(LineSetup::default()), &[]), None);
+    }
+
+    #[test]
+    fn a_setup_nobody_can_read_locks_until_it_is_saved_again() {
+        for damage in [
+            "",
+            "{ \"estop\": \"io0.E",
+            "[1]",
+            r#"{"start":"Go","estop":"io0.E"}"#,
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::write(dir.path().join(FILE), damage).unwrap();
+            for _ in 0..2 {
+                // Also after a restart.
+                let line = Line::new();
+                line.open(dir.path());
+                assert_eq!(
+                    reason(&line, &[]),
+                    Some(InterlockReason::LineSetupUnreadable),
+                    "{damage}"
+                );
+                assert!(line.status().setup_problem.is_some());
+            }
+            let kept = dir.path().join("line.json.bad");
+            assert_eq!(std::fs::read_to_string(kept).unwrap(), damage);
+            let line = Line::new();
+            line.open(dir.path());
+            line.set_setup(LineSetup::default()).unwrap();
+            assert_eq!(reason(&line, &[]), None);
+            line.open(dir.path());
+            assert_eq!(reason(&line, &[]), None);
+        }
+        // What beta.8 left behind: the file moved away and an empty setup in use.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("line.json.bad"), "{").unwrap();
+        let line = Line::new();
+        line.open(dir.path());
+        assert_eq!(
+            reason(&line, &[]),
+            Some(InterlockReason::LineSetupUnreadable)
+        );
+        // Between two projects.
+        line.set_setup(LineSetup::default()).unwrap();
+        line.hold_for_opening();
+        assert_eq!(reason(&line, &[]), Some(InterlockReason::ProjectOpening));
+        line.open(tempfile::tempdir().unwrap().path());
+        assert_eq!(reason(&line, &[]), None);
     }
 
     fn robot(id: &str, input: Option<f64>) -> DeviceInfo {
@@ -938,11 +1083,39 @@ mod tests {
         line.look(&[gone], &|_| true);
         assert_eq!(line.look(&[robot("robot0", None)], &|_| true).arm.len(), 1);
         // Turning the reports on failed: the input is not trusted.
-        line.arm_failed("robot0", "its input reports could not be turned on".into());
+        line.arm_failed(
+            "robot0",
+            2,
+            Some("its input reports could not be turned on".into()),
+        );
         line.look(&[robot("robot0", Some(0.0))], &|_| true);
         let status = line.status().start.unwrap();
         assert_eq!(status.value, None);
         assert!(status.problem.unwrap().contains("could not be turned on"));
+
+        // A pin chosen later is asked for too.
+        let mut two = setup.clone();
+        two.estop = Some("robot0.I3".into());
+        let line = super::tests::line(setup.clone());
+        line.look(&[robot("robot0", None)], &|_| true);
+        line.set_setup(two).unwrap();
+        let look = line.look(&[robot("robot0", None)], &|_| true);
+        assert_eq!(look.arm, vec![("robot0".to_string(), vec![3])]);
+
+        // A robot in its software stop: what it said last counts and it is not asked; asked
+        // again once it is homed. An ask cut short by a stop is no failure.
+        let mut stopped = robot("robot0", Some(0.0));
+        stopped.state.robot.as_mut().unwrap().stopped = true;
+        assert!(line.look(&[stopped.clone()], &|_| true).arm.is_empty());
+        assert_eq!(line.status().start.unwrap().value, Some(0.0));
+        let homed = [robot("robot0", Some(0.0))];
+        assert_eq!(line.look(&homed, &|_| true).arm[0].1.len(), 2);
+        line.arm_failed("robot0", 2, None);
+        assert_eq!(line.look(&homed, &|_| true).arm[0].1, vec![2]);
+        stopped.state.robot.as_mut().unwrap().inputs[0].value = None;
+        line.look(&[stopped], &|_| true);
+        let problem = line.status().start.unwrap().problem.unwrap();
+        assert!(problem.contains("is stopped"), "{problem}");
 
         // A model that cannot: never asked, never a press, and the reason is told.
         let line = super::tests::line(setup);

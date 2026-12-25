@@ -131,6 +131,18 @@ impl Core {
         self.belt_model.heads_for(clock, target, conveyor.accel);
     }
 
+    /// Whether the device moves, or has something to do that is not a question.
+    pub(crate) fn moves(&self) -> bool {
+        self.state.moves()
+            || self
+                .queue
+                .iter()
+                .chain(self.in_flight.iter().map(|f| &f.pending))
+                .any(|p| {
+                    p.out.class != CommandClass::Query && p.record.origin != CommandOrigin::System
+                })
+    }
+
     pub(crate) fn snapshot(&self) -> DeviceInfo {
         DeviceInfo {
             config: self.config.clone(),
@@ -595,6 +607,10 @@ impl Shared {
                     // have allowed it anyway, say that (it is the reason that matters).
                     if matches!(e.code, ErrorCode::NotHomed | ErrorCode::OutOfWorkspace) {
                         cell.admit(origin, CommandClass::Motion)?;
+                    }
+                    // "Press Home" is no advice while the emergency stop is pressed.
+                    if e.is(ErrorCode::Stopped) && !matches!(origin, CommandOrigin::System) {
+                        cell.ensure_unlocked()?;
                     }
                     return Err(e);
                 }

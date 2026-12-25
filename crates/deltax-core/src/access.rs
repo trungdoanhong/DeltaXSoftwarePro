@@ -6,6 +6,7 @@
 //! on the computer can delete `access.json`, which removes the password: it guards the
 //! interface, not the disk.
 
+use deltax_contract::files::{self, JsonFile};
 use deltax_contract::{now_ms, Error, ErrorCode, Result};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -50,16 +51,9 @@ impl AccessStore {
     /// `access.json.bad` and there is no password: the person at the computer sets a new one.
     pub fn load(data_dir: &Path) -> Self {
         let path = data_dir.join(FILE);
-        let stored = match std::fs::read(&path) {
-            Ok(bytes) => match serde_json::from_slice::<Stored>(&bytes) {
-                Ok(stored) => Some(stored),
-                Err(e) => {
-                    tracing::warn!(error = %e, "access.json cannot be read; no engineer password");
-                    let _ = std::fs::rename(&path, data_dir.join(format!("{FILE}.bad")));
-                    None
-                }
-            },
-            Err(_) => None,
+        let stored = match files::load::<Stored>(&path) {
+            JsonFile::Ok(stored) => Some(stored),
+            JsonFile::Missing | JsonFile::Corrupt(_) => None,
         };
         let seen = written_at(&path);
         Self {
@@ -155,7 +149,7 @@ impl AccessStore {
             Some(stored) => {
                 let bytes = serde_json::to_vec_pretty(stored)
                     .map_err(|e| Error::internal(format!("cannot write {FILE} ({e})")))?;
-                write_private(&self.path, &bytes)?;
+                files::write_private(&self.path, &bytes)?;
             }
             None => match std::fs::remove_file(&self.path) {
                 Ok(()) => {}
@@ -238,19 +232,6 @@ fn pbkdf2(password: &[u8], salt: &[u8], iterations: u32) -> [u8; 32] {
         }
     }
     out
-}
-
-/// Write a file that only this user may read (it holds password or token hashes).
-/// Written beside and then swapped in: a crash never leaves half a file.
-pub fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, bytes)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
-    }
-    std::fs::rename(&tmp, path)
 }
 
 #[cfg(test)]

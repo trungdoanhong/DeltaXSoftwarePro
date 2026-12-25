@@ -106,6 +106,7 @@ const READ: &[&str] = &[
     "production_picture",
     "line_setup",
     "line_status",
+    "file_problems",
     "list_vars",
     "project_info",
     "recent_projects",
@@ -254,6 +255,8 @@ pub(crate) const DISPATCHED: &[&str] = &[
     "line_setup",
     "set_line_setup",
     "line_status",
+    "file_problems",
+    "file_problem_seen",
     "set_device_signals",
     "list_vars",
     "set_var",
@@ -793,6 +796,17 @@ pub(crate) async fn dispatch(
         }
         "line_status" => {
             let done: Result<LineStatus> = { Ok(engine.line_status()) };
+            reply(done)
+        }
+        "file_problems" => {
+            let done: Result<Vec<FileProblem>> =
+                { blocking(engine, move |e| Ok(e.file_problems())).await };
+            reply(done)
+        }
+        "file_problem_seen" => {
+            let id: String = arg(&mut raw, "id")?;
+            let done: Result<()> =
+                { blocking(engine, move |e| e.file_problem_seen(&id, ORIGIN)).await };
             reply(done)
         }
         "set_device_signals" => {

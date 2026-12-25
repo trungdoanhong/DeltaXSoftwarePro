@@ -13,6 +13,7 @@
 //!
 //! Plain threads: one supervisor per detector, two readers for its output.
 
+use deltax_contract::files::{self, JsonFile};
 use deltax_contract::*;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -128,15 +129,10 @@ impl Launcher {
 
     /// Keep the approvals in `file` (read now). Without a file they last until the app quits.
     pub fn use_approvals(&self, file: PathBuf) {
-        let allowed = match std::fs::read(&file) {
-            Ok(bytes) => match serde_json::from_slice::<ApprovalFile>(&bytes) {
-                Ok(read) => read.allowed,
-                Err(e) => {
-                    tracing::error!(path = %file.display(), error = %e, "the detector approvals cannot be read: every detector asks again");
-                    Vec::new()
-                }
-            },
-            Err(_) => Vec::new(),
+        // Approvals that cannot be read: every detector asks again.
+        let allowed = match files::load::<ApprovalFile>(&file) {
+            JsonFile::Ok(read) => read.allowed,
+            JsonFile::Missing | JsonFile::Corrupt(_) => Vec::new(),
         };
         *self.approvals.lock() = Approvals {
             file: Some(file),
@@ -162,18 +158,10 @@ impl Launcher {
         let Some(file) = approvals.file.clone() else {
             return Ok(());
         };
-        let bytes = serde_json::to_vec_pretty(&ApprovalFile {
+        let approvals = ApprovalFile {
             allowed: approvals.allowed.clone(),
-        })
-        .map_err(|e| Error::internal(format!("cannot write the detector approvals ({e})")))?;
-        if let Some(parent) = file.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        // Write beside, then swap: a crash never leaves half a file.
-        let tmp = file.with_extension("json.tmp");
-        std::fs::write(&tmp, bytes)?;
-        std::fs::rename(&tmp, &file)?;
-        Ok(())
+        };
+        files::write_json(&file, &approvals)
     }
 
     /// Make the running detectors match the jobs of the project in `dir` (`None`: no project):

@@ -4,6 +4,7 @@
 //! - [`types`]  — data shapes, mirrored 1:1 in `src/api/types.ts` (serde camelCase),
 //! - [`error`]  — the single [`Error`] `{ code, message }` every API returns,
 //! - [`events`] — [`CoreEvent`] and the broadcast [`Bus`],
+//! - [`files`]  — the one place that reads and writes the files the app keeps,
 //! - [`ports`]  — traits that let crates talk without depending on each other,
 //! - [`protocol`] — the protocol ⇄ runtime seam ([`Protocol`], [`ProfileSource`]),
 //! - [`signal_lines`] — the text lines a PLC or I/O module is spoken to in,
@@ -13,6 +14,7 @@
 
 pub mod error;
 pub mod events;
+pub mod files;
 pub mod phone;
 pub mod plugins;
 pub mod ports;

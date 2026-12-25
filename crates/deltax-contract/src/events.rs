@@ -79,6 +79,12 @@ pub enum CoreEvent {
     /// The product chosen changed (the operator, a PLC, a program): ask for
     /// `operator_setup` again.
     Operator {},
+    /// The Vision setup changed (a job, a calibration, a camera's settings), whoever changed
+    /// it: ask for `vision_state` again.
+    Vision {},
+    /// The list of files that are damaged or cannot be saved changed: ask for
+    /// `file_problems` again.
+    Files {},
     /// The installed plugins changed (installed, removed, turned on or off, withdrawn by the
     /// store): ask for `plugin_list` again.
     Plugins {},

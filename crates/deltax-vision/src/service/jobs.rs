@@ -158,12 +158,9 @@ impl VisionService {
             ));
         }
         if job.id.is_empty() {
-            let mut n = 1;
-            while inner.stored.jobs.iter().any(|j| j.id == format!("job-{n}")) {
-                n += 1;
-            }
-            job.id = format!("job-{n}");
-            inner.stored.jobs.push(job.clone());
+            let Stored { jobs, last_job, .. } = &mut inner.stored;
+            job.id = next_id("job", last_job, |id| jobs.iter().any(|j| j.id == id));
+            jobs.push(job.clone());
         } else {
             let slot = inner
                 .stored

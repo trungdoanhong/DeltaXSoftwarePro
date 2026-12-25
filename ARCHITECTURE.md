@@ -171,9 +171,19 @@ absolute mode and the cautious motion setup are part of Home.
   `home_cell`) with `Door::Plc`. Buttons use the same path with `Door::Button`. The door is a
   setting of the computer (`Settings.line`, changed only by `set_line_settings`, never by
   `set_settings`); buttons and the emergency-stop signal are the project's (`line.json`).
-- **The emergency-stop signal** raises a cell fault (`ErrorCode::EmergencyStop`) when it
-  reads pressed, and when it cannot be read while the cell runs; `run_program` and
-  `cell_reset_fault` refuse while it is active. It is a software stop.
+- **The emergency-stop signal** locks the cell (`CellState.interlock`) while it reads pressed
+  or cannot be read, while `line.json` is damaged, and while another project is being opened.
+  One check in `deltax-device` (`CellInner::admit`, `begin_auto`, `reset_fault`) refuses
+  everything but questions and STOP, from every door; no command checks it for itself. A press
+  also raises a cell fault (`ErrorCode::EmergencyStop`), and so does losing the signal while
+  anything moves. It is a software stop.
+- **Files.** Every JSON file of a project or of the app is read and written through
+  `deltax_contract::files`: written whole or not at all, and a damaged one is kept as
+  `<name>.bad` before anything replaces it. `Engine::file_problems` lists what is damaged or
+  cannot be saved, and `CoreEvent::Files` tells the UI. A damaged `line.json` locks the cell
+  and a damaged `operator.json` refuses Run until someone saves that setup again.
+- **Ids of products and Vision jobs** come from a counter saved with the project (`next_id`):
+  the id of a deleted one is never given again.
 - **Products and their Vision jobs** (`operator.json`, `deltax-core/src/operator.rs`): each
   `OperatorProduct` names a job for every role (`ProductJob`; every product names one for each
   role, checked on save). `VisionExtension::job_named` turns a role a program asks for

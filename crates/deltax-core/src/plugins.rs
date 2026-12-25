@@ -22,6 +22,7 @@
 //!   from a file. See `plugin_market.rs`.
 
 use crate::Engine;
+use deltax_contract::files::{self, JsonFile};
 use deltax_contract::*;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -497,19 +498,6 @@ fn developer_mode_error(id: &str) -> Error {
     )
 }
 
-pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
-    let dir = path.parent().ok_or_else(|| Error::internal("no folder"))?;
-    std::fs::create_dir_all(dir)?;
-    let mut suffix = [0u8; 6];
-    let _ = getrandom::fill(&mut suffix);
-    let temp = dir.join(format!(".{}.{}", hex(&suffix), "tmp"));
-    std::fs::write(&temp, bytes)?;
-    std::fs::rename(&temp, path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&temp);
-    })?;
-    Ok(())
-}
-
 impl PluginStore {
     pub fn new(data_dir: &Path) -> Self {
         Self {
@@ -749,7 +737,7 @@ impl PluginStore {
             }
             info.withdrawn = now;
             let saved = self.folder(&info.manifest.id).and_then(|folder| {
-                write_atomic(&folder.join(INFO_FILE), &serde_json::to_vec_pretty(&info)?)
+                files::write_bytes(&folder.join(INFO_FILE), &serde_json::to_vec_pretty(&info)?)
             });
             match saved {
                 Ok(()) => changed = true,
@@ -768,7 +756,7 @@ impl PluginStore {
             }
         }
         info.enabled = enabled;
-        write_atomic(
+        files::write_bytes(
             &self.folder(id)?.join(INFO_FILE),
             &serde_json::to_vec_pretty(&info)?,
         )?;
@@ -954,11 +942,10 @@ impl Engine {
             }
             "storage.get" => {
                 let path = self.plugin_storage_path(id)?;
-                match std::fs::read(&path) {
-                    Ok(bytes) => Ok(serde_json::from_slice(&bytes).unwrap_or(Value::Null)),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Value::Null),
-                    Err(e) => Err(e.into()),
-                }
+                Ok(match files::load::<Value>(&path) {
+                    JsonFile::Ok(value) => value,
+                    JsonFile::Missing | JsonFile::Corrupt(_) => Value::Null,
+                })
             }
             "storage.set" => {
                 let set: SetStorage = params(method, params_value)?;
@@ -966,7 +953,7 @@ impl Engine {
                 if bytes.len() > MAX_STORAGE {
                     return Err(Error::invalid("a plugin keeps at most 1 MB per project"));
                 }
-                write_atomic(&self.plugin_storage_path(id)?, &bytes)?;
+                files::write_bytes(&self.plugin_storage_path(id)?, &bytes)?;
                 Ok(Value::Null)
             }
             _ => self.plugin_call_more(&plugin, method, params_value).await,

@@ -18,6 +18,7 @@ use crate::scene::Scene;
 use crate::shape;
 use crate::teach;
 use base64::Engine as _;
+use deltax_contract::files::{self, JsonFile};
 use deltax_contract::*;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -151,6 +152,13 @@ struct Stored {
     /// Practice parts made from 3D files (stage 33); their files are in `objects/`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     practice_parts: Vec<PracticePart>,
+    /// The number of the last job made (see `next_id`).
+    #[serde(skip_serializing_if = "is_zero")]
+    last_job: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 #[derive(Default)]
@@ -328,18 +336,9 @@ impl VisionService {
     /// Switch to the project in `dir`: read its `vision.json`, or start empty.
     pub fn open(&self, dir: &Path) {
         let path = dir.join(FILE);
-        let stored = match std::fs::read(&path) {
-            Ok(bytes) => match serde_json::from_slice::<Stored>(&bytes) {
-                Ok(stored) => stored,
-                Err(e) => {
-                    // Keep what was there for a person to look at; never overwrite it blindly.
-                    let bad = dir.join(format!("{FILE}.bad"));
-                    let _ = std::fs::copy(&path, &bad);
-                    tracing::error!(path = %path.display(), error = %e, "vision.json is damaged; a copy was kept as vision.json.bad");
-                    Stored::default()
-                }
-            },
-            Err(_) => Stored::default(),
+        let stored = match files::load::<Stored>(&path) {
+            JsonFile::Ok(stored) => stored,
+            JsonFile::Missing | JsonFile::Corrupt(_) => Stored::default(),
         };
         let mut inner = self.inner.lock();
         inner.dir = Some(dir.to_path_buf());
@@ -377,13 +376,7 @@ fn save(inner: &Inner) -> Result<()> {
     for part in &mut stored.practice_parts {
         part.problem = None;
     }
-    let bytes = serde_json::to_vec_pretty(&stored)
-        .map_err(|e| Error::internal(format!("cannot write vision.json ({e})")))?;
-    // Write beside, then swap: a crash never leaves half a file.
-    let tmp = dir.join(format!("{FILE}.tmp"));
-    std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, dir.join(FILE))?;
-    Ok(())
+    files::write_json(&dir.join(FILE), &stored)
 }
 
 #[cfg(test)]

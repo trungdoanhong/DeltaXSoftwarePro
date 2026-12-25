@@ -1812,6 +1812,11 @@ impl DeltaXMcp {
                     "recover_device reconnects each quarantined device; then the operator resets the fault in the app after checking that the cell is safe. No tool can reset a fault."
                 );
             }
+            if cell.interlock.is_some() {
+                data["howToUnlock"] = json!(
+                    "The emergency stop is pressed, or the app cannot tell whether it is. Tell the user what the interlock says: only someone at the machine can release it or repair the signal. No tool can lift it; do not retry."
+                );
+            }
             ok(cell_line(&cell), data)
         })
         .await

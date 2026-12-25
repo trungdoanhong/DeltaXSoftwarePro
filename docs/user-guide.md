@@ -1883,7 +1883,7 @@ A command is given when its coil goes from 0 to 1. All addresses start at 0.
 | | 1 | Running |
 | | 2 | Fault |
 | | 3 | A robot must be homed first |
-| | 4 | The emergency stop is pressed or cannot be read |
+| | 4 | The emergency stop is pressed or not known |
 | | 16–31 | Free bits written by programs: `#PLC.Out0` … `#PLC.Out15` |
 | Holding register (PLC writes) | 0 | Product, counted from 1 in the order of the operator screen (while the cell runs, only one with the same programs) |
 | | 16–31 | Free words for programs: `#PLC.InWord0` … `#PLC.InWord15` |
@@ -1917,13 +1917,18 @@ first.
 - **Start button** and **Stop button** act when their signal goes from 0 to 1, exactly like
   Run and Stop on the operator screen.
 - **Emergency-stop signal** is watched all the time. Pressed: the programs stop and the cell
-  goes into a fault that names the signal; it can be reset once the button is released. If
-  the signal cannot be read (the device is disconnected, the name is wrong), the cell cannot
-  be started, and a running cell stops with a fault.
+  goes into a fault that names the signal; it can be reset once the button is released.
+  While it is pressed, or cannot be read (the device is disconnected, the name is wrong),
+  **nothing moves**: no program, no Home, no jog, no conveyor. The bar at the top says why.
+  Losing the signal while something moves stops it with a fault. Reading a position and STOP
+  always work.
+- The simulated I/O module starts with every signal at 0. With *1 = fine* that reads as
+  pressed: set the signal to 1 first.
 - **Contact**: choose *1 = fine (normally closed)* whenever you can. A broken wire then
   reads as pressed.
 - A robot's input works as a button only on robots that report their inputs by themselves
-  (Delta X 3 and Delta X S). The page says so when a robot cannot.
+  (Delta X 3 and Delta X S). The page says so when a robot cannot. Wire the emergency stop to
+  a PLC or I/O module: a robot's own input is not read again while the robot is stopped.
 
 This emergency-stop signal stops the programs and the robots **through software**. It does
 not replace the hardware emergency-stop circuit that cuts the power of the machine: wire
@@ -2172,6 +2177,9 @@ Press Ctrl+C to stop.
 | "Outside the workspace" | The target is beyond what the robot can reach at that height. Move closer to the centre or to a different height. |
 | The robot moves slower than the program says | The speed limit is on (chip **≤ … mm/s** in the control panel). |
 | STOP did not stop the move at once | Some older firmware finishes the current move after a software stop. Use the robot's emergency stop when it matters. |
+| "Nothing may move" is shown | The emergency stop is pressed, or its signal cannot be read. Release the button, or connect the PLC or I/O module it is wired to. If the bar says the line setup cannot be read, check the buttons and the emergency stop under Settings → Line control and press **Save this setup**. |
+| "… was damaged" is shown | A file of the project could not be read, for example after a power cut. What it held is not in use; the file as it was is kept beside it with the name shown. Check that part of the project, then press **I have seen it**. |
+| "… cannot be saved" is shown | The disk is full, or something else holds the file. Leave the app open: it keeps trying, and the line goes away once saving works. |
 | A program fails with a message from `assert` | That is the program's own check: read the message and fix the value it names. |
 | The phone cannot open the address | Is the phone on the same network as the computer (not on mobile data or a guest Wi-Fi)? Is remote access on (Settings → Access shows **On**)? Does the computer's firewall let the port through? |
 | The browser asks for a pairing code again | It was unpaired at the app, or the browser's site data was cleared. Pair it again with a new code. |

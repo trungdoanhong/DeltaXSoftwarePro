@@ -7,6 +7,7 @@ mod commands;
 mod config;
 mod connect;
 mod faults;
+mod interlock;
 mod jog;
 mod stop;
 mod stress;

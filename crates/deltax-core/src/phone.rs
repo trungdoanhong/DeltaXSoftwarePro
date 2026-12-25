@@ -15,6 +15,7 @@
 
 use crate::Engine;
 use base64::Engine as _;
+use deltax_contract::files::{self, JsonFile};
 use deltax_contract::*;
 use deltax_vision::charuco;
 use deltax_vision::codes::qr;
@@ -242,11 +243,9 @@ impl Engine {
         let mut cameras = self.phone.cameras.lock();
         if cameras.is_none() {
             let path = self.data_dir().join("phones.json");
-            let list = match std::fs::read(&path) {
-                Ok(bytes) => serde_json::from_slice::<SavedCameras>(&bytes)
-                    .map(|s| s.cameras)
-                    .unwrap_or_default(),
-                Err(_) => Vec::new(),
+            let list = match files::load::<SavedCameras>(&path) {
+                JsonFile::Ok(saved) => saved.cameras,
+                JsonFile::Missing | JsonFile::Corrupt(_) => Vec::new(),
             };
             *cameras = Some(list);
         }
@@ -281,14 +280,10 @@ impl Engine {
 
     fn save_cameras(&self, cameras: Vec<PhoneCamera>) -> Result<()> {
         let path = self.data_dir().join("phones.json");
-        let bytes = serde_json::to_vec_pretty(&SavedCameras {
+        let saved = SavedCameras {
             cameras: cameras.clone(),
-        })
-        .map_err(|e| Error::internal(e.to_string()))?;
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, bytes)
-            .and_then(|_| std::fs::rename(&tmp, &path))
-            .map_err(|e| Error::internal(format!("{}: {e}", path.display())))?;
+        };
+        files::write_json(&path, &saved)?;
         *self.phone.cameras.lock() = Some(cameras);
         Ok(())
     }

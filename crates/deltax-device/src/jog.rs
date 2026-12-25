@@ -66,6 +66,12 @@ pub(crate) struct JogTable {
     pub(crate) follows: HashMap<u64, Arc<crate::follow::Follow>>,
 }
 
+impl JogTable {
+    pub(crate) fn any(&self) -> bool {
+        !self.holds.is_empty() || !self.follows.is_empty()
+    }
+}
+
 impl crate::DeviceManager {
     /// A quiet sample between two segments is still part of a hold or follow.
     pub fn has_motion_lease(&self, device: &str) -> bool {

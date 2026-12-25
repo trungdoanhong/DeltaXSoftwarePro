@@ -40,7 +40,7 @@
 //!
 //! OWNER: ui-plugins with lead (the control gate is the engine's).
 
-use crate::plugins::{plain_path, write_atomic};
+use crate::plugins::plain_path;
 use crate::Engine;
 use base64::Engine as _;
 use deltax_contract::*;
@@ -1093,7 +1093,7 @@ impl Engine {
                 if let Some(parent) = path.parent() {
                     std::fs::create_dir_all(parent)?;
                 }
-                write_atomic(&path, &out)?;
+                files::write_bytes(&path, &out)?;
                 Ok(json!({ "status": status, "headers": headers, "size": size }))
             }
             None => {
@@ -1265,7 +1265,7 @@ fn files_call(folder: &Path, method: &str, value: Value) -> Result<Value> {
                     .open(&path)?
                     .write_all(&bytes)?;
             } else {
-                write_atomic(&path, &bytes)?;
+                files::write_bytes(&path, &bytes)?;
             }
             Ok(json!({ "size": std::fs::metadata(&path)?.len() }))
         }

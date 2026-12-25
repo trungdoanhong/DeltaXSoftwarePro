@@ -96,6 +96,15 @@ impl Engine {
 
     pub fn vision_delete_job(&self, id: &str, origin: CommandOrigin) -> Result<()> {
         self.ensure_control_allowed(&origin)?;
+        let uses = |product: &OperatorProduct| product.jobs.iter().any(|j| j.job == id);
+        if let Some(product) = self.operator.product_that(uses) {
+            return Err(Error::new(
+                ErrorCode::Conflict,
+                format!(
+                    "“{product}” uses this Vision job. Choose another job for that product first."
+                ),
+            ));
+        }
         self.vision.delete_job(id)
     }
 

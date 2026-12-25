@@ -60,3 +60,22 @@ on GitHub's latest release. The beta suffix alone cannot select that channel.
 This requires a deliberate publication choice and an asset review across
 platforms. Verify version parity locally and follow the [release runbook](../release.md)
 before changing channels, signing configuration or the distribution host.
+
+### 07 · One gate decides whether anything may move
+
+The emergency-stop signal used to be checked by the commands that remembered
+to ask, so a program was refused while Home by hand was not. The check now
+sits where every device line, program start and fault reset passes, in
+`deltax-device`. A new door needs no check of its own. What cannot be read
+counts as pressed: a lost module or a damaged `line.json` locks the cell
+until someone repairs it. The cost is a cell that waits for its I/O module
+each time a project opens. It remains a software watch and does not replace
+the hardware circuit.
+
+### 08 · Damaged or unsaved files are said, not only logged
+
+Each part of the app had its own way to write a file, and some opened empty
+after damage without a word. One module reads and writes them all. The file
+as it was is kept, the app shows a line until someone has seen it, and a
+save that fails is tried again. A setup that decides what moves is never
+guessed: it stays "not known" until it is saved again.

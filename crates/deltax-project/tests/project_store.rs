@@ -1691,17 +1691,22 @@ fn damaged_files_never_block_opening_a_project() {
         read_json(&dir.join("programs/programs.json"))["beta"]["revision"],
         1
     );
-    assert!(!dir.join("layout.json").exists());
+    assert_eq!(
+        fs::read(dir.join("layout.json")).unwrap(),
+        garbage,
+        "a damaged file stays until it is saved again"
+    );
 
-    // Damaged again: the newest damaged copy replaces the older one, nothing piles up.
+    // Damaged again: under a name of its own, the first copy is not lost.
     drop(store);
     fs::write(dir.join("variables.json"), b"second damage").unwrap();
     let store = env.open();
     assert!(store.list(None).is_empty());
     assert_eq!(
-        fs::read(dir.join("variables.json.bad")).unwrap(),
+        fs::read(dir.join("variables.json.bad-2")).unwrap(),
         b"second damage"
     );
+    assert_eq!(fs::read(dir.join("variables.json.bad")).unwrap(), garbage);
     assert_eq!(store.devices().len(), 1, "the other files are fine");
 }
 
@@ -1793,8 +1798,11 @@ fn files_of_the_wrong_shape_or_with_bad_entries_keep_what_is_good() {
     assert!(store.devices().is_empty());
     assert!(store.list(None).is_empty());
     assert_eq!(store.programs().len(), 2);
-    assert_eq!(fs::read(dir.join("devices.json.bad")).unwrap(), b"{}");
-    assert_eq!(fs::read(dir.join("variables.json.bad")).unwrap(), b"[1, 2]");
+    assert_eq!(fs::read(dir.join("devices.json.bad-2")).unwrap(), b"{}");
+    assert_eq!(
+        fs::read(dir.join("variables.json.bad-2")).unwrap(),
+        b"[1, 2]"
+    );
     assert_eq!(
         fs::read(dir.join("programs/programs.json.bad")).unwrap(),
         b"\"text\""

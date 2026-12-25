@@ -360,6 +360,18 @@ pub(crate) fn cell_json(cell: &CellState) -> Value {
 
 /// `ready`, `autoRunning (pick-place)`, `FAULTED: timeout on robot0 — …`.
 pub(crate) fn cell_line(cell: &CellState) -> String {
+    let line = cell_mode_line(cell);
+    match &cell.interlock {
+        Some(lock) => format!(
+            "{line}; LOCKED ({}: {}) — nothing may move, only questions and STOP work",
+            tag(&lock.reason),
+            short(&lock.message, 120)
+        ),
+        None => line,
+    }
+}
+
+fn cell_mode_line(cell: &CellState) -> String {
     match (&cell.fault, cell.running.is_empty()) {
         (Some(fault), _) => format!(
             "cell FAULTED ({}: {}) — only the operator can reset it in the app",

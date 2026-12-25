@@ -6,6 +6,7 @@
 //! few wrong tries. The file is read again before every pairing try, so a code made by
 //! `deltax-pro remote pair` reaches a door that is already running.
 
+use deltax_core::files::{self, JsonFile};
 use deltax_core::{now_ms, Error, ErrorCode, PairedDevice, PairingCode, Result};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -76,22 +77,16 @@ impl Store {
 
     /// What is on disk now. A file that cannot be read counts as empty: nobody is paired.
     fn read(&self) -> Stored {
-        match std::fs::read(&self.path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|e| {
-                tracing::warn!(error = %e, "remote.json cannot be read; no browser is paired");
-                Stored::default()
-            }),
-            Err(_) => Stored::default(),
+        match files::load::<Stored>(&self.path) {
+            JsonFile::Ok(stored) => stored,
+            JsonFile::Missing | JsonFile::Corrupt(_) => Stored::default(),
         }
     }
 
     fn write(&self, stored: &Stored) -> Result<()> {
         let mut stored = stored.clone();
         stored.version = 1;
-        let bytes = serde_json::to_vec_pretty(&stored)
-            .map_err(|e| Error::internal(format!("cannot write {FILE} ({e})")))?;
-        deltax_core::access::write_private(&self.path, &bytes)?;
-        Ok(())
+        files::write_private(&self.path, &files::to_pretty_json(&stored)?)
     }
 
     pub fn devices(&self) -> Vec<PairedDevice> {

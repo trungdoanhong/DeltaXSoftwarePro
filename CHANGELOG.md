@@ -26,6 +26,24 @@ keep their programs. The new cycles were tested on simulators only.
 - **Tray / pallet** opens with the taught corners, name, rows and columns of the
   tray the project already has. Saving the list again is now the main button.
 
+### Emergency stop and damaged files
+
+Tested on simulators only.
+
+- While the emergency-stop signal reads pressed, or cannot be read, nothing moves: no
+  program, no Home, no jog and no conveyor, from the app, a PLC, a plugin or an AI
+  assistant. Before, only programs were refused. **A project with an emergency-stop signal
+  now waits for its I/O module before anything moves.**
+- Losing that signal while a conveyor or a jog runs by hand stops it with a fault.
+- A damaged line setup locks the cell until it is saved again, and says so. Before, the app
+  went on without watching the emergency stop.
+- A line at the top names every file that is damaged or cannot be saved. The file as it was
+  is kept, and a failed save is tried again.
+- A damaged operator setup refuses Run until it is saved again. Stop on the operator screen
+  stops every program it started, also when one was deleted since.
+- A deleted product or Vision job never passes its place on to the next one made. What a
+  product uses cannot be deleted, and products follow a program that is renamed.
+
 ## [1.0.0-beta.8] - 2026-12-23
 
 This beta adds stop-to-fill carton packing, automatic logo alignment and
