@@ -1,5 +1,6 @@
 import { IconSchool, IconFocus2, IconCircleCheck } from "@tabler/icons-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { programsHoldCell } from "../../api/motionReadiness";
 import { isTauri } from "../../api";
 import { useT } from "../../i18n";
 import { newProgramWith, setProgramDevice } from "../../panels/program/programActions";
@@ -68,7 +69,7 @@ export function Guide({ session, step, device, packing, arm, ...props }: Props &
     {home === "exam" ? <NewProjectWizard initial="feeder" guided launch={{ id: 1, mode: "exam" }} onClose={() => setHome(undefined)}/> :
       home && <Suspense fallback={<Spinner/>}><AcademyHome session={session} initial={step} watch={home === "watch"}
         close={() => setHome(undefined)} exam={() => setHome("exam")} start={(id, mode) => {
-          if (useApp.getState().cell.running.length) return;
+          if (programsHoldCell(useApp.getState().cell)) return;
           if (id !== step || mode !== restore(session).mode) {
             resumeGuide(session, id, mode);
             setRevision(n => n + 1);
@@ -99,7 +100,7 @@ function Lesson({ session, id, device, active, setup, pointers, toggle, restart,
   const robot = app.devices[device];
   const state = robot.state.robot;
   const connected = robot.connection === "connected";
-  const busy = app.cell.running.length > 0 || app.cell.mode === "autoRunning";
+  const busy = programsHoldCell(app.cell);
   const lesson = byId(id);
   const { skill } = lesson;
   const [progress, setProgress] = useState(() => restore(session));

@@ -6,7 +6,7 @@ import { useEffect, useId, useState } from "react";
 import { errorText } from "../../components/format";
 import { IconAlertTriangle, IconLoader2, IconPlugConnected, IconSettings, IconShieldCheck } from "@tabler/icons-react";
 import { api } from "../../api";
-import { devicesToReconnect } from "../../api/motionReadiness";
+import { devicesToReconnect, faultShown } from "../../api/motionReadiness";
 import { toApiError } from "../../api/errors";
 import type { ApiError, CellFault, DeviceId } from "../../api/types";
 import { Dialog } from "../../components/Dialog";
@@ -29,7 +29,7 @@ export function FaultBanner() {
   const lock = cell.interlock ?? null;
   // A project being opened is locked for a moment only: the bar would just flash.
   const locked = lock !== null && lock.reason !== "projectOpening";
-  const visible = locked || cell.mode === "faulted" || (recovering && (cell.fault !== null || cell.quarantined.length > 0));
+  const visible = locked || faultShown(cell);
 
   // A new fault starts with a clean slate.
   const faultAt = cell.fault?.at ?? 0;

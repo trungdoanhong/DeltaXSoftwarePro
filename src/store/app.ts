@@ -128,15 +128,15 @@ export function applyEvents(batch: CoreEvent[]) {
 
 // ── selectors ──
 
-export function useDevices(): DeviceInfo[] {
-  const devices = useApp((s) => s.devices);
-  const order = useApp((s) => s.deviceOrder);
-  return order.map((id) => devices[id]).filter(Boolean);
+/** The devices of the project, in the order they were added. */
+export function deviceList(s: Pick<AppState, "devices" | "deviceOrder">): DeviceInfo[] {
+  return s.deviceOrder.map((id) => s.devices[id]).filter(Boolean);
 }
 
-/** Control and its dock layout must follow the same selection, including on removal. */
-export function selectedDevice(s: AppState, active: DeviceId | null | undefined) {
-  return (active ? s.devices[active] : undefined) ?? s.devices[s.deviceOrder[0]];
+export function useDevices(): DeviceInfo[] {
+  const devices = useApp((s) => s.devices);
+  const deviceOrder = useApp((s) => s.deviceOrder);
+  return deviceList({ devices, deviceOrder });
 }
 
 export function useDevice(id: DeviceId | null | undefined): DeviceInfo | undefined {

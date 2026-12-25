@@ -2,11 +2,12 @@
 // by the panel's buttons and by the command palette, so both behave the same.
 // OWNER: ui-program.
 import { runKey, taskReporter, useTask } from "../../workspace/tasks";
+import { robotInUse } from "../../store/inUse";
 import { programName } from "../../api/programState";
 import { api } from "../../api";
 import type { DeviceId, ProgramId, ProgramMeta, WorkerInfo } from "../../api/types";
 import { t } from "../../i18n";
-import { applyEvents, useApp } from "../../store/app";
+import { deviceList, applyEvents, useApp } from "../../store/app";
 import { ui, useUi } from "../../store/ui";
 import { registerAction } from "../../workspace/actions";
 import { hasErrors } from "./docSession";
@@ -140,12 +141,11 @@ function takenNames(): string[] {
   return Object.values(useApp.getState().programs).map(programName);
 }
 
-/** The robot examples are written for (the active device, when it is a robot). */
+/** The robot examples are written for. */
 function exampleRobot(): ExampleRobot | null {
   const app = useApp.getState();
-  const active = useUi.getState().activeDevice;
-  const device = active ? app.devices[active] : undefined;
-  if (!device || device.config.kind !== "robot") return null;
+  const device = robotInUse(deviceList(app), useUi.getState().activeDevice);
+  if (!device) return null;
   const profile = app.profiles.find((p) => p.id === device.config.profile);
   return {
     workspace: device.config.options.workspace ?? profile?.workspace ?? null,

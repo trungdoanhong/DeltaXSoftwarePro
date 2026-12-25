@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../../api";
+import { programsHoldCell } from "../../../api/motionReadiness";
 import { useT } from "../../../i18n";
 import { newProgramWith, setProgramDevice } from "../../../panels/program/programActions";
 import { useApp } from "../../../store/app";
@@ -33,7 +34,7 @@ export default function ElbotGuide({ session, id, device, restart }: Props) {
   const [passed, pass] = useState(false);
   useEffect(() => {
     const state = useApp.getState();
-    if (state.project && projectKey(state.project) === session && !state.cell.running.length) openPanel("control");
+    if (state.project && projectKey(state.project) === session && !programsHoldCell(state.cell)) openPanel("control");
   }, [session]);
   const quiz = useRef<HTMLDivElement>(null);
   const robot = app.devices[device];
@@ -49,7 +50,7 @@ export default function ElbotGuide({ session, id, device, restart }: Props) {
   const text = (field: string) => t("armLab." + id + "." + field);
   const solo = task.facts.solo === "yes";
   const mode = solo ? "solo" : "guided";
-  const locked = busy || !!app.cell.running.length || app.cell.mode === "autoRunning";
+  const locked = busy || programsHoldCell(app.cell);
   const go = (step: number, next: Mode = mode) => {
     if (locked) return;
     resumeElbot(session, step, next);
@@ -59,7 +60,7 @@ export default function ElbotGuide({ session, id, device, restart }: Props) {
   const current = () => {
     const state = useApp.getState();
     return useTask.getState().observer?.attempt === task.attempt && state.project && projectKey(state.project) === session &&
-      !state.cell.running.length && practiceRobot(Object.values(state.devices), state.vars)?.config.id === device;
+      !programsHoldCell(state.cell) && practiceRobot(Object.values(state.devices), state.vars)?.config.id === device;
   };
   const act = async (action: "fill" | "create" | "resume") => {
     if (locked || !current()) return;

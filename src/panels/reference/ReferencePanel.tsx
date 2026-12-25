@@ -4,6 +4,7 @@
 // assistants read), in the app's language.
 // OWNER: ui-program.
 import { IconArrowLeft, IconChevronRight, IconCopy, IconRowInsertBottom, IconSearch, IconX } from "@tabler/icons-react";
+import { deviceInUse } from "../../store/inUse";
 import { useEffect, useMemo, useState } from "react";
 import type { Language, ReferenceCategory, ReferenceItem } from "../../api/types";
 import { Segmented } from "../../components/Segmented";
@@ -173,7 +174,7 @@ export function ReferencePanel(_props: PanelProps) {
   const setChosen = (next: string | null) => setChosenState((memory.device = next));
 
   const devices = deviceOrder.map((id) => devicesById[id]).filter(Boolean);
-  const device = (chosen != null ? devicesById[chosen] : undefined) ?? (activeDevice ? devicesById[activeDevice] : undefined);
+  const device = (chosen != null ? devicesById[chosen] : undefined) ?? deviceInUse(devices, activeDevice);
   const profile = device?.config.profile ?? null;
 
   const [items, setItems] = useState<ReferenceItem[] | null>(null);

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { IconSchool, IconX } from "@tabler/icons-react";
+import { programsHoldCell } from "../../api/motionReadiness";
 import { api } from "../../api";
 import { isActive } from "../../api/programState";
 import { useT } from "../../i18n";
@@ -23,7 +24,7 @@ export function Exam({ session, device, restart }: { session: string; device: st
   const profile = useProfile(robot.config.profile);
   const facts = useTask(s => s.observer?.facts) ?? {};
   const t = useT();
-  const busy = !!app.cell.running.length || app.cell.mode === "autoRunning";
+  const busy = programsHoldCell(app.cell);
   const [writing, setWriting] = useState(false);
   const [errors, setErrors] = useState(0);
   const [draft, setDraft] = useState("");
@@ -54,7 +55,7 @@ export function Exam({ session, device, restart }: { session: string; device: st
     const state = useApp.getState();
     return !!state.project && projectKey(state.project) === session &&
       feederRobot(Object.values(state.devices))?.config.id === device && !!state.vars.AcademyExam &&
-      !state.cell.running.length && state.cell.mode !== "autoRunning";
+      !programsHoldCell(state.cell);
   };
   const retry = async () => {
     if (locked || !current() || robot.state.robot?.endEffector?.on) return;

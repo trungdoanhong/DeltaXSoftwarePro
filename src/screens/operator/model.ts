@@ -3,8 +3,9 @@
 // without a screen. OWNER: ui-operator.
 
 import { unchecked } from "../../api/programCheck";
+import { programDevice } from "../../store/inUse";
 import { parseNumber } from "../../components/format";
-import { referenceBlock } from "../../api/motionReadiness";
+import { faultShown, referenceBlock } from "../../api/motionReadiness";
 import { isActive, startList } from "../../api/programState";
 import type {
   CellState,
@@ -108,7 +109,7 @@ export function operatorView(input: ViewInput): OperatorView {
   for (const meta of list) {
     if (meta.defaultDevice) used.add(meta.defaultDevice);
     else {
-      const robot = devices.find((d) => d.state.robot !== null) ?? devices[0];
+      const robot = programDevice(devices);
       if (robot) used.add(robot.config.id);
     }
   }
@@ -136,9 +137,7 @@ export function operatorView(input: ViewInput): OperatorView {
   const problems = input.problems ?? [];
   const base = { list, product, offline, unhomed, startedAt, missing, failure, problems };
 
-  const faulted =
-    cell.mode === "faulted" || (cell.mode === "recovering" && (cell.fault !== null || cell.quarantined.length > 0));
-  if (faulted) return { ...base, phase: "fault" };
+  if (faultShown(cell)) return { ...base, phase: "fault" };
   if (cell.interlock) return { ...base, phase: "locked" };
   if (activeWorkers.some((w) => w.state === "stopping")) return { ...base, phase: "stopping" };
   if (activeWorkers.length > 0) return { ...base, phase: "running" };
@@ -163,11 +162,6 @@ export function detectNames(source: string): string[] {
   return names;
 }
 
-/** Like the core: a program without a device goes to the first robot, else the first device. */
-function firstRobot(devices: DeviceInfo[]): string | null {
-  return (devices.find((d) => d.config.kind === "robot") ?? devices[0])?.config.id ?? null;
-}
-
 /** What Run's programs need that is not set up yet, each once, in the order found. */
 export function setupProblems(input: {
   /** Each program Run starts, in order. */
@@ -187,7 +181,7 @@ export function setupProblems(input: {
       const job = role ? input.jobs.find((j) => j.id === role.job) : input.jobs.find((j) => j.name === name);
       if (job && !job.camera) add({ kind: "noCamera", job: job.name });
     }
-    for (const device of unchecked(source, meta.defaultDevice ?? firstRobot(input.devices), meta.checkedOn, input.devices)) {
+    for (const device of unchecked(source, meta.defaultDevice ?? (programDevice(input.devices)?.config.id ?? null), meta.checkedOn, input.devices)) {
       add({ kind: "notChecked", program: meta.name || meta.id, robot: device.config.name });
     }
   }

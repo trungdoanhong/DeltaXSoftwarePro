@@ -4,7 +4,8 @@
 import { api } from "../../api";
 import { cellBlock } from "../../api/motionReadiness";
 import type { DeviceInfo } from "../../api/types";
-import { useApp } from "../../store/app";
+import { deviceList, useApp } from "../../store/app";
+import { deviceInUse } from "../../store/inUse";
 import { ui, useUi } from "../../store/ui";
 import { t } from "../../i18n";
 import { openPanel } from "../../workspace/panels";
@@ -15,9 +16,7 @@ const GROUP = "palette.group.device";
 
 /** The device the control panel shows: the selected one, else the first. */
 function activeDevice(): DeviceInfo | undefined {
-  const { devices, deviceOrder } = useApp.getState();
-  const id = useUi.getState().activeDevice;
-  return (id ? devices[id] : undefined) ?? devices[deviceOrder[0]];
+  return deviceInUse(deviceList(useApp.getState()), useUi.getState().activeDevice);
 }
 
 const connected = () => activeDevice()?.connection === "connected";

@@ -3,6 +3,7 @@
 // screen — so a newcomer runs something before writing a line.
 // OWNER: ui-templates.
 import "./templates.css";
+import { programsHoldCell } from "../../api/motionReadiness";
 import type { ApiError } from "../../api/types";
 import { ErrorNote } from "../../components/ErrorNote";
 import { errorText } from "../../components/format";
@@ -103,7 +104,7 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
     if (nameProblem || problem) return;
     if (guided && (!profile || !simulate || !(elbot || feeder || configured.packing))) return;
     const current = useApp.getState();
-    if ((guided || configured.packing || configured.indexing) && (current.cell.running.length || current.cell.mode === "autoRunning" ||
+    if ((guided || configured.packing || configured.indexing) && (programsHoldCell(current.cell) ||
       Object.values(current.devices).some(d => d.config.link.type !== "simulated" && d.connection !== "disconnected"))) {
       setNameError(t("ac.blocked"));
       return;

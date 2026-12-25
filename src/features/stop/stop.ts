@@ -3,6 +3,7 @@
 // OWNER: ui-workspace.
 
 import { create } from "zustand";
+import { programsHoldCell } from "../../api/motionReadiness";
 import { dryView, useDryView } from "../dryview/store";
 import { api } from "../../api";
 import { t } from "../../i18n";
@@ -24,8 +25,7 @@ export const useStop = create<StopState>(() => ({ sending: 0, lastAt: 0 }));
 function somethingToStop(): boolean {
   const app = useApp.getState();
   return (
-    app.cell.mode === "autoRunning" ||
-    app.cell.running.length > 0 ||
+    programsHoldCell(app.cell) ||
     Object.values(app.devices).some((d) => d.connection === "connected")
   );
 }

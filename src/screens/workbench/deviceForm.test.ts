@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { DeviceConfig, DeviceInfo, ProfileInfo } from "../../api/types";
 import { asModel, deviceNameProblem, hostProblem, MAX_DEVICE_NAME, modelChoices, parseTcpPort, simulatorSizes } from "./deviceForm";
 import { programName } from "../../api/programState";
-import { deviceTone, isQuarantined } from "./deviceText";
+import { deviceTone } from "./deviceText";
 import { humanizeId, panelTitle, panelTitleKey } from "./panelTitle";
 
 describe("hostProblem", () => {
@@ -81,13 +81,6 @@ describe("device text", () => {
     expect(deviceTone(device({ connection: "lost" }), false)).toBe("bad");
     expect(deviceTone(device({ connection: "disconnected" }), false)).toBe("off");
     expect(deviceTone(device({ connection: "connected" }), true)).toBe("held");
-  });
-
-  it("treats a device as held when its queue or the cell says so", () => {
-    expect(isQuarantined(device({}), [])).toBe(false);
-    expect(isQuarantined(device({ quarantined: true }), [])).toBe(true);
-    expect(isQuarantined(device({}), ["robot0"])).toBe(true);
-    expect(isQuarantined(device({}), ["conveyor0"])).toBe(false);
   });
 
   it("shows a program by the name the user gave it", () => {

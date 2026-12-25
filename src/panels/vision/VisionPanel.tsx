@@ -3,6 +3,7 @@
 // The panel never moves a robot: for calibration the user brings the tool to a mark
 // themselves and the panel only reads where it is. OWNER: ui-vision.
 import { IconAlertTriangle, IconCamera, IconCheck, IconPlus, IconTrash } from "@tabler/icons-react";
+import { robotInUse } from "../../store/inUse";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api";
 import type { TeachBox, TeachBy, TeachProposal, TextReads, VisionJob, VisionRegion } from "../../api/types";
@@ -100,8 +101,7 @@ export function VisionPanel(_props: PanelProps) {
   const calDevice =
     robots.find((d) => d.config.id === calRobot) ??
     robots.find((d) => d.config.id === setup?.calibration.robot) ??
-    robots.find((d) => d.config.id === active) ??
-    robots[0];
+    robotInUse(robots, active);
   // A proposal talks about the picture it was taught on: hold that picture.
   const picture = usePicture(job, live && !proposal, vision.revision, root);
   const frame = picture.frame;

@@ -2,6 +2,7 @@
 // closes the top-most dialog only, and focus returns to where it was.
 // OWNER: ui-workspace.
 import { useEffect, useId, useRef, type ReactNode } from "react";
+import { programsHoldCell } from "../api/motionReadiness";
 import { createPortal } from "react-dom";
 import { IconX } from "@tabler/icons-react";
 import { useApp } from "../store/app";
@@ -37,7 +38,7 @@ const FOCUSABLE =
 
 function StopHint({ onStop }: Pick<DialogProps, "onStop">) {
   const t = useT();
-  const active = useApp((s) => s.cell.running.length > 0 || Object.values(s.devices).some((d) => d.connection === "connected"));
+  const active = useApp((s) => programsHoldCell(s.cell) || Object.values(s.devices).some((d) => d.connection === "connected"));
   if (!active) return null;
   if (onStop) {
     return (

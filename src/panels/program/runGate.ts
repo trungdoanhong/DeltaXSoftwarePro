@@ -2,6 +2,7 @@
 // Run button and the check made when Run is pressed are the same code.
 // OWNER: ui-program.
 import { isActive } from "../../api/programState";
+import { modeBlock } from "../../api/motionReadiness";
 import { unchecked } from "../../api/programCheck";
 import type { CellMode, DeviceConfig, Diagnostic, WorkerState } from "../../api/types";
 import type { SaveStatus } from "./docSession";
@@ -105,8 +106,10 @@ export function targetDevice(input: Pick<GateInput, "defaultDevice" | "activeDev
 export function runBlock(input: GateInput): RunBlock | null {
   if (input.status === "loading" || input.status === "failed") return { reason: "loading" };
   if (isActive(input.workerState)) return { reason: "running" };
-  if (input.cellMode === "faulted") return { reason: "cellFaulted" };
-  if (input.cellMode === "stopping" || input.cellMode === "recovering") return { reason: "cellBusy" };
+  // Another program may be running: they run side by side.
+  const held = modeBlock({ mode: input.cellMode, running: [] });
+  if (held === "fault") return { reason: "cellFaulted" };
+  if (held === "cellBusy") return { reason: "cellBusy" };
   if (input.status === "conflict") return { reason: "conflict" };
 
   const errors = input.diagnostics.filter((d) => d.severity === "error");

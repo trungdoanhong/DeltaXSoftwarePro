@@ -1,6 +1,6 @@
 // Why a control is disabled. The panel disables controls with a reason instead of letting
 // calls fail; the core still enforces the same rules. Pure. OWNER: ui-core.
-import { cellBlock, isInterlock, referenceBlock, type CellBlock, type ReferenceBlock } from "../../api/motionReadiness";
+import { type CellBlock, type ReferenceBlock, cellBlock, isInterlock, isQuarantined, referenceBlock } from "../../api/motionReadiness";
 import type {
   Axis,
   AxisRange,
@@ -31,7 +31,7 @@ export function deviceBlock(device: DeviceInfo, cell: CellState): DeviceBlock | 
   if (device.connection === "connecting" || device.connection === "identifying") return "connecting";
   if (device.connection === "lost") return "lost";
   if (device.connection !== "connected") return "notConnected";
-  if (device.queue.quarantined || cell.quarantined.includes(device.config.id)) return "quarantined";
+  if (isQuarantined(device, cell)) return "quarantined";
   return cellBlock(cell);
 }
 

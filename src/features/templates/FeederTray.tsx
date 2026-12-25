@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "../../api";
+import { programsHoldCell } from "../../api/motionReadiness";
 import { NumberField } from "../../components/NumberField";
 import { useT } from "../../i18n";
 import { useApp, useDevices } from "../../store/app";
@@ -36,15 +37,15 @@ export function EditFeederTray() {
   const feeder = useApp(s => feederProject(s.vars));
   const entry = useApp(s => s.vars.Tray);
   const path = useApp(s => s.project?.path);
-  const busy = useApp(s => s.cell.mode !== "ready" || s.cell.running.length > 0);
+  const busy = useApp(s => programsHoldCell(s.cell));
   const [draft, setDraft] = useState<FeederTray | null>(null);
   const [saving, setSaving] = useState(false);
   const tray = readFeederTray(entry?.value);
   if (!tray || !feeder || !feederRobot(devices)) return null;
   async function save(value: FeederTray) {
     const s = useApp.getState();
-    if (s.project?.path !== path || s.vars.Tray !== entry || !feederProject(s.vars) || s.cell.mode !== "ready" ||
-      s.cell.running.length || !feederRobot(Object.values(s.devices)) || !validFeederTray(value)) return;
+    if (s.project?.path !== path || s.vars.Tray !== entry || !feederProject(s.vars) || programsHoldCell(s.cell) ||
+      !feederRobot(Object.values(s.devices)) || !validFeederTray(value)) return;
     setSaving(true);
     try {
       await api.setVar("Tray", trayValue(feederSlots(value)), true);

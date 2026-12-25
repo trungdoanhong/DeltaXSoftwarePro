@@ -25,6 +25,7 @@ import {
   IconScribble,
   IconX,
 } from "@tabler/icons-react";
+import { robotInUse } from "../../store/inUse";
 import {
   lazy,
   Suspense,
@@ -88,7 +89,7 @@ export function WorkspacePanel(_props: PanelProps) {
   const activeId = useUi((s) => s.activeDevice);
   const devices = useDevices();
   const robots = devices.filter((d) => d.config.kind === "robot");
-  const device = robots.find((d) => d.config.id === activeId) ?? robots[0];
+  const device = robotInUse(robots, activeId);
 
   if (!device) {
     return (

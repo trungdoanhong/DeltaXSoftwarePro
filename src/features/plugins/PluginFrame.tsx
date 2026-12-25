@@ -7,6 +7,7 @@
 // OWNER: ui-plugins.
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { modeBlock } from "../../api/motionReadiness";
 import { toApiError } from "../../api/errors";
 import { ErrorNote } from "../../components/ErrorNote";
 import { previewCore, type Preview } from "./remotePreview";
@@ -139,8 +140,10 @@ export function PluginFrame({ plugin, preview }: { plugin: PluginInfo; preview?:
   const controlAllowed = async () => {
     const { allowed, cell } = (await api.pluginCall(id, "control.state", null)) as { allowed: boolean; cell: CellState };
     if (cell.interlock) throw { code: "emergencyStop", message: cell.interlock.message } satisfies ApiError;
-    if (cell.mode !== "ready") {
-      throw { code: cell.mode === "autoRunning" ? "cellAuto" : "busy", message: "the cell is not ready for manual motion" } satisfies ApiError;
+    const held = modeBlock(cell);
+    if (held) {
+      const code = held === "fault" ? "cellFaulted" : held === "programRunning" ? "cellAuto" : "busy";
+      throw { code, message: "the cell is not ready for manual motion" } satisfies ApiError;
     }
     return allowed === true;
   };

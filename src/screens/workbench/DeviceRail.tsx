@@ -4,6 +4,7 @@
 // Collapses to icons (by hand, and by itself on narrow windows).
 // OWNER: ui-workspace.
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { isQuarantined } from "../../api/motionReadiness";
 import {
   IconDots,
   IconLayoutSidebarLeftCollapse,
@@ -29,7 +30,7 @@ import { AddDeviceDialog } from "./AddDeviceDialog";
 import { ChangeModelDialog, EditLinkDialog, RemoveDeviceDialog, RenameDeviceDialog } from "./DeviceDialogs";
 import { DeviceIcon } from "../../components/DeviceIcon";
 import { describeLink } from "../../components/format";
-import { deviceTone, isQuarantined } from "./deviceText";
+import { deviceTone } from "./deviceText";
 import { setRailCollapsed, useLayout } from "./layoutStore";
 import { useNarrow } from "./useNarrow";
 
@@ -39,7 +40,7 @@ export function DeviceRail() {
   const t = useT();
   const devices = useDevices();
   const active = useUi((s) => s.activeDevice);
-  const cellQuarantined = useApp((s) => s.cell.quarantined);
+  const cell = useApp((s) => s.cell);
   const profiles = useApp((s) => s.profiles);
   const byHand = useLayout((s) => s.railCollapsed);
   const narrow = useNarrow();
@@ -75,7 +76,7 @@ export function DeviceRail() {
 
   const menuItems = (device: DeviceInfo): MenuEntry[] => {
     const id = device.config.id;
-    const held = isQuarantined(device, cellQuarantined);
+    const held = isQuarantined(device, cell);
     const busy = pending[id] === true;
     const items: MenuEntry[] = [];
     if (held) {
@@ -167,7 +168,7 @@ export function DeviceRail() {
               key={device.config.id}
               device={device}
               active={device.config.id === active}
-              held={isQuarantined(device, cellQuarantined)}
+              held={isQuarantined(device, cell)}
               collapsed={collapsed}
               menuOpen={menu?.id === device.config.id}
               onSelect={() => ui.setActiveDevice(device.config.id)}

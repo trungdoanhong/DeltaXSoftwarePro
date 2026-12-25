@@ -16,7 +16,3 @@ export function deviceTone(device: DeviceInfo, quarantined: boolean): DeviceTone
   };
   return map[device.connection];
 }
-
-export function isQuarantined(device: DeviceInfo, cellQuarantined: string[]): boolean {
-  return device.queue.quarantined || cellQuarantined.includes(device.config.id);
-}

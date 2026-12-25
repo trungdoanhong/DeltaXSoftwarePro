@@ -4,6 +4,7 @@
 // the parts come from the variables `detect` writes and ride on with the clock. It only
 // reads: no command goes to a device from here. OWNER: ui-cellmap.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { programsHoldCell } from "../../api/motionReadiness";
 import { api } from "../../api";
 import type { CellLayout, VarEntry, VisionState, Workspace } from "../../api/types";
 import type { Extent } from "../../panels/workspace/geometry";
@@ -75,7 +76,7 @@ const isVision = (name: string) => name.startsWith("VisionLists.") || name.start
 function useVisionState(on: boolean): VisionState | null {
   const project = useApp((s) => s.project?.path ?? null);
   const changes = useCellStore((s) => s.changes);
-  const running = useApp((s) => (s.cell?.running.length ?? 0) > 0);
+  const running = useApp((s) => programsHoldCell(s.cell));
   const [loaded, setLoaded] = useState<{ project: string | null; state: VisionState } | null>(null);
   useEffect(() => {
     if (!on) return;
@@ -177,7 +178,7 @@ export function useCellMap(robot: string, ws: Workspace | null, on: boolean): Ce
   const vision = useVisionState(active);
   const vars = useApp((s) => (active ? s.vars : NO_VARS)) as Record<string, VarEntry>;
   const devices = useApp((s) => s.devices);
-  const running = useApp((s) => (s.cell?.running.length ?? 0) > 0);
+  const running = useApp((s) => programsHoldCell(s.cell));
   const { text } = useOpenProgramText(active);
   const lead = useClockLead(vars);
   const [, setTick] = useState(0);

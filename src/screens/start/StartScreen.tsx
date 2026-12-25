@@ -4,6 +4,7 @@
 // Nothing here selects or connects by itself: a newly plugged device just appears.
 // OWNER: ui-core.
 import { practiceRobot } from "../../features/academy/elbot/course";
+import { programsHoldCell } from "../../api/motionReadiness";
 import { resumeElbot } from "../../features/academy/elbot/session";
 import {
   IconSchool,
@@ -96,7 +97,7 @@ export function StartScreen() {
   });
   const [launch, setLaunch] = useState<{ id: number; mode: "guided" | "solo" | "exam" }>();
   const [learning, setLearning] = useState(initial !== undefined);
-  const running = useApp(s => s.cell.running.length > 0 || s.cell.mode === "autoRunning");
+  const running = useApp(s => programsHoldCell(s.cell));
   const t = useT();
   const devices = useDevices();
   const profiles = useApp((s) => s.profiles);

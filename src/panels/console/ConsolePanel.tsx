@@ -11,6 +11,7 @@ import {
   IconTrash,
   IconX,
 } from "@tabler/icons-react";
+import { deviceInUse } from "../../store/inUse";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   useCallback,
@@ -89,7 +90,7 @@ export function ConsolePanel(_props: PanelProps) {
   const showSystem = settings?.console.showSystem ?? false;
   const devices = useDevices();
   const activeId = useUi((s) => s.activeDevice);
-  const active = devices.find((d) => d.config.id === activeId) ?? devices[0];
+  const active = deviceInUse(devices, activeId);
 
   const [scope, setScope] = useState<Scope>("active");
   const picked = scope !== "active" && scope !== "all" ? devices.find((d) => d.config.id === scope) : undefined;

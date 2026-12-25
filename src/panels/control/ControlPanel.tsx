@@ -2,6 +2,7 @@
 // state. Controls that cannot work right now are disabled and say why; Stop always works.
 // OWNER: ui-core.
 import { IconPlayerStopFilled, IconPlugConnected } from "@tabler/icons-react";
+import { deviceInUse } from "../../store/inUse";
 import { api } from "../../api";
 import { isInterlock } from "../../api/motionReadiness";
 import type { CellState, DeviceInfo, HomeState, ProfileInfo, Settings } from "../../api/types";
@@ -10,7 +11,7 @@ import { Spinner } from "../../components/Spinner";
 import { ConnectionChip, HomeChip } from "../../components/StateChip";
 import { errorText, missingPort } from "../../components/format";
 import { useT } from "../../i18n";
-import { selectedDevice, useApp, useDevices, useProfile } from "../../store/app";
+import { useApp, useDevices, useProfile } from "../../store/app";
 import { ui, useUi } from "../../store/ui";
 import type { PanelProps } from "../../workspace/panels";
 import "./ControlPanel.css";
@@ -28,7 +29,7 @@ export function ControlPanel(_props: PanelProps) {
   const t = useT();
   const activeId = useUi((s) => s.activeDevice);
   const devices = useDevices();
-  const device = useApp(s => selectedDevice(s, activeId));
+  const device = deviceInUse(devices, activeId);
 
   if (!device) {
     return (

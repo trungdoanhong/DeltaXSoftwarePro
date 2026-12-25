@@ -14,6 +14,7 @@ import {
   type FunctionComponent,
   type ReactNode,
 } from "react";
+import { deviceInUse } from "../../store/inUse";
 import {
   DockviewReact,
   type DockviewApi,
@@ -33,7 +34,7 @@ import { openPanel, resetDockLayout, setDockHost, useDock, type OpenPanelOptions
 import { defaultPlan, makePanelId, panelKindOf } from "./layout";
 import { flushLayoutSave, markDockReset, markLayoutShown, noteDockChange, setLiveDock, useLayout } from "./layoutStore";
 import { panelTitle } from "./panelTitle";
-import { selectedDevice, useApp, useProfile } from "../../store/app";
+import { deviceList, useApp, useProfile } from "../../store/app";
 import { useUi } from "../../store/ui";
 import { armPair, canSplit, followTask } from "./taskLayout";
 import { useNarrow } from "./useNarrow";
@@ -452,7 +453,7 @@ listPanels().forEach((def) => ensureComponent(def.id));
 
 export function Dock({ guided }: { guided: boolean }) {
   const active = useUi((s) => s.activeDevice);
-  const model = useApp(s => selectedDevice(s, active)?.config.profile);
+  const model = useApp(s => deviceInUse(deviceList(s), active)?.config.profile);
   const arm = useProfile(model)?.joints?.length === 6;
   const [dv, setDv] = useState<DockviewApi | null>(null);
   const [shown, setShown] = useState(false);

@@ -1,6 +1,7 @@
 // The robot the path tools write for: the one selected in the control panel, or the first
 // robot of the project. OWNER: ui-paths.
 import type { DeviceInfo, Position, ToolInfo, Workspace } from "../../api/types";
+import { robotInUse } from "../../store/inUse";
 import { effectiveWorkspace } from "../../panels/workspace/geometry";
 import { useApp, useDevices } from "../../store/app";
 import { useUi } from "../../store/ui";
@@ -18,8 +19,7 @@ export function usePathRobot(): PathRobot {
   const active = useUi((s) => s.activeDevice);
   const devices = useDevices();
   const profiles = useApp((s) => s.profiles);
-  const robots = devices.filter((d) => d.config.kind === "robot");
-  const device = robots.find((d) => d.config.id === active) ?? robots[0] ?? null;
+  const device = robotInUse(devices, active);
   if (!device) return { device: null, workspace: null, tools: [], position: null };
   const profile = profiles.find((p) => p.id === device.config.profile);
   return {

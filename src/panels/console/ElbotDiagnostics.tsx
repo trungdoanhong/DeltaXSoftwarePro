@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { IconActivity } from "@tabler/icons-react";
+import { isQuarantined, modeBlock } from "../../api/motionReadiness";
 import { api, toApiError, type DeviceInfo } from "../../api";
 import { elbotDiagnostics, type ElbotDiagnostic } from "../../api/elbotDiagnostics";
 import { errorText } from "../../components/format";
@@ -17,14 +18,16 @@ export function ElbotDiagnostics({ target }: { target: DeviceInfo }) {
   const [reply, setReply] = useState("");
   const { config, queue, state } = target;
   const robot = state.robot;
-  const held = queue.quarantined || cell.quarantined.includes(config.id);
+  const held = isQuarantined(target, cell);
   const offline = target.connection !== "connected";
+  // Reading is allowed while there is a fault: that is when it is wanted.
+  const mode = modeBlock(cell);
   const blocked = held || offline || busy || queue.pending > 0 || queue.inFlight != null ||
-    cell.mode === "stopping" || cell.mode === "recovering" || cell.mode === "autoRunning" || robot?.moving;
+    (mode !== null && mode !== "fault") || robot?.moving;
   const reason = held ? t("error.quarantined") : offline ? t("error.notConnected")
     : robot?.drives?.estopPressed || robot?.drives?.motionStop ? t("console.inspect.stop")
     : robot?.drives?.fault != null ? t("error.driveFault")
-    : cell.mode === "faulted" ? t("console.inspect.cell")
+    : mode === "fault" ? t("console.inspect.cell")
     : robot?.stopped ? t("console.inspect.stop") : null;
 
   const read = async () => {
