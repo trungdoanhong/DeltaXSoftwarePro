@@ -1,0 +1,270 @@
+{
+ "job": {
+  "id": "job-1",
+  "name": "Pouches",
+  "camera": "sim:belt",
+  "imageSize": [
+   800,
+   600
+  ],
+  "region": null,
+  "parts": [
+   {
+    "id": 1,
+    "name": "Pouch",
+    "color": "#4488cc",
+    "finder": {
+     "kind": "color",
+     "hue": 200,
+     "hueTolerance": 15,
+     "saturationMin": 0.3,
+     "valueMin": 0.2
+    },
+    "shape": "any",
+    "width": 40,
+    "length": 80,
+    "tolerance": 0.3,
+    "sizeMm": [
+     20,
+     40
+    ],
+    "taughtAt": null,
+    "enabled": true,
+    "checks": [
+     {
+      "id": 1,
+      "name": "Seal",
+      "kind": {
+       "type": "width"
+      },
+      "min": 18,
+      "max": 22,
+      "enabled": true
+     }
+    ],
+    "kinds": {
+     "names": [
+      "A",
+      "B"
+     ],
+     "samples": [],
+     "trained": null,
+     "minAgree": 0.66
+    }
+   },
+   {
+    "id": 2,
+    "name": "Other",
+    "color": "#cc4444",
+    "finder": {
+     "kind": "brightness",
+     "brighter": true,
+     "threshold": 0.5
+    },
+    "shape": "any",
+    "width": 10,
+    "length": 10,
+    "tolerance": 0.3,
+    "sizeMm": null,
+    "taughtAt": null,
+    "enabled": true
+   }
+  ],
+  "output": {
+   "list": "Parts",
+   "order": "nearestRobot",
+   "maxParts": null,
+   "keepFailed": false
+  },
+  "belt": {
+   "velocity": [
+    30,
+    0
+   ]
+  },
+  "moreCameras": [
+   "sim:left"
+  ],
+  "light": {
+   "glare": false,
+   "backlight": false
+  },
+  "revision": 4
+ },
+ "changes": [
+  {
+   "at": "/region",
+   "value": {
+    "x": 10,
+    "y": 10,
+    "width": 300,
+    "height": 200
+   },
+   "tuned": true
+  },
+  {
+   "at": "/light",
+   "value": {
+    "glare": true,
+    "backlight": false
+   },
+   "tuned": true
+  },
+  {
+   "at": "/output/order",
+   "value": "largest",
+   "tuned": true
+  },
+  {
+   "at": "/output/maxParts",
+   "value": 3,
+   "tuned": true
+  },
+  {
+   "at": "/output/keepFailed",
+   "value": true,
+   "tuned": true
+  },
+  {
+   "at": "/parts/0/finder/hue",
+   "value": 210,
+   "tuned": true
+  },
+  {
+   "at": "/parts/0/color",
+   "value": "#112233",
+   "tuned": true
+  },
+  {
+   "at": "/parts/0/tolerance",
+   "value": 0.5,
+   "tuned": true
+  },
+  {
+   "at": "/parts/0/width",
+   "value": 44,
+   "tuned": true
+  },
+  {
+   "at": "/parts/0/sizeMm",
+   "value": [
+    21,
+    42
+   ],
+   "tuned": true
+  },
+  {
+   "at": "/parts/0/enabled",
+   "value": false,
+   "tuned": true
+  },
+  {
+   "at": "/parts/0/checks/0/max",
+   "value": 23,
+   "tuned": true
+  },
+  {
+   "at": "/parts/0/kinds/minAgree",
+   "value": 0.8,
+   "tuned": true
+  },
+  {
+   "at": "/name",
+   "value": "Bags",
+   "tuned": false
+  },
+  {
+   "at": "/camera",
+   "value": "sim",
+   "tuned": false
+  },
+  {
+   "at": "/moreCameras",
+   "value": [],
+   "tuned": false
+  },
+  {
+   "at": "/output/list",
+   "value": "Bags",
+   "tuned": false
+  },
+  {
+   "at": "/belt/velocity",
+   "value": [
+    40,
+    0
+   ],
+   "tuned": false
+  },
+  {
+   "at": "/belt",
+   "value": null,
+   "tuned": false
+  },
+  {
+   "at": "/detector",
+   "value": {
+    "kind": "external",
+    "url": "http://127.0.0.1:8844"
+   },
+   "tuned": false
+  },
+  {
+   "at": "/parts/0/name",
+   "value": "Bag",
+   "tuned": false
+  },
+  {
+   "at": "/parts/0/id",
+   "value": 7,
+   "tuned": false
+  },
+  {
+   "at": "/parts/0/shape",
+   "value": "circle",
+   "tuned": false
+  },
+  {
+   "at": "/parts/0/finder",
+   "value": {
+    "kind": "brightness",
+    "brighter": true,
+    "threshold": 0.4
+   },
+   "tuned": false
+  },
+  {
+   "at": "/parts/0/checks/0/name",
+   "value": "Width",
+   "tuned": false
+  },
+  {
+   "at": "/parts/0/checks/0/enabled",
+   "value": false,
+   "tuned": false
+  },
+  {
+   "at": "/parts/0/checks",
+   "value": [],
+   "tuned": false
+  },
+  {
+   "at": "/parts/0/kinds/names",
+   "value": [
+    "A",
+    "C"
+   ],
+   "tuned": false
+  },
+  {
+   "at": "/parts/0/kinds",
+   "value": null,
+   "tuned": false
+  },
+  {
+   "at": "/parts",
+   "value": [],
+   "tuned": false
+  }
+ ]
+}

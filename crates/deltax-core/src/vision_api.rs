@@ -25,6 +25,7 @@ impl Engine {
     /// (the person at this computer asked for it: allowed at once).
     pub fn vision_create_detector(&self, job: &str, origin: CommandOrigin) -> Result<VisionJob> {
         Self::ensure_at_the_computer(&origin, "create a detector")?;
+        self.ensure_none_runs("changing how a vision job finds its parts")?;
         self.vision.create_detector(job)
     }
 
@@ -108,10 +109,67 @@ impl Engine {
         vision_ext::blocking(move || vision.camera_take_address(&camera)).await
     }
 
-    /// Create a vision job (empty `id`) or replace one.
+    /// The name of a program that runs now, if one does.
+    fn running_program(&self) -> Option<String> {
+        let id = self.devices.cell_state().running.into_iter().next()?;
+        let programs = self.project.programs();
+        let name = programs.into_iter().find(|p| p.id == id).map(|p| p.name);
+        Some(name.filter(|n| !n.is_empty()).unwrap_or(id))
+    }
+
+    /// Refuses `what` while a program runs: where a part is picked must not move under a
+    /// robot on its way there. Which job a program uses cannot be told from outside, so any
+    /// program counts.
+    fn ensure_none_runs(&self, what: &str) -> Result<()> {
+        match self.running_program() {
+            None => Ok(()),
+            Some(program) => Err(Error::new(
+                ErrorCode::CellAuto,
+                format!("Stop “{program}” before {what}."),
+            )),
+        }
+    }
+
+    /// The output of every running program says that a job was tuned.
+    fn tell_running(&self, job: &VisionJob) {
+        for program in self.devices.cell_state().running {
+            self.bus.emit(CoreEvent::WorkerOutput {
+                output: WorkerOutput {
+                    program,
+                    ts: now_ms(),
+                    level: OutputLevel::Info,
+                    line: None,
+                    text: format!(
+                        "Vision job “{}” was changed while this program runs: its next picture uses it.",
+                        job.name
+                    ),
+                },
+            });
+        }
+    }
+
+    /// Create a vision job (empty `id`) or replace one. While a program runs, a job that is
+    /// there can only be tuned ([`VisionJob::only_tuned`]).
     pub fn vision_save_job(&self, job: VisionJob, origin: CommandOrigin) -> Result<VisionJob> {
         self.ensure_control_allowed(&origin)?;
-        self.vision.save_job(job)
+        let now = self.vision.jobs().into_iter().find(|j| j.id == job.id);
+        if let (Some(now), Some(program)) = (&now, self.running_program()) {
+            // An old copy is told so by the service.
+            if now.revision == job.revision && !now.only_tuned(&job) {
+                return Err(Error::new(
+                    ErrorCode::CellAuto,
+                    format!(
+                        "Stop “{program}” first: while a program runs, only how the parts of “{}” are found and checked can be tuned; its camera, belt, names, outlines, kinds and pick points stay.",
+                        now.name
+                    ),
+                ));
+            }
+        }
+        let saved = self.vision.save_job(job)?;
+        if now.is_some_and(|now| now.revision != saved.revision) {
+            self.tell_running(&saved);
+        }
+        Ok(saved)
     }
 
     pub fn vision_delete_job(&self, id: &str, origin: CommandOrigin) -> Result<()> {
@@ -125,6 +183,7 @@ impl Engine {
                 ),
             ));
         }
+        self.ensure_none_runs("deleting a vision job")?;
         self.vision.delete_job(id)
     }
 
@@ -137,6 +196,7 @@ impl Engine {
         origin: CommandOrigin,
     ) -> Result<Calibration> {
         self.ensure_control_allowed(&origin)?;
+        self.ensure_none_runs("changing a camera's calibration")?;
         self.vision.set_calibration(camera, calibration)
     }
 
@@ -224,7 +284,10 @@ impl Engine {
     ) -> Result<VisionJob> {
         self.ensure_control_allowed(&origin)?;
         let (vision, job) = (self.vision.clone(), job.to_string());
-        vision_ext::blocking(move || vision.learn_check(&job, part, check, at)).await
+        let learned =
+            vision_ext::blocking(move || vision.learn_check(&job, part, check, at)).await?;
+        self.tell_running(&learned);
+        Ok(learned)
     }
 
     /// Name the part found nearest `at` (frame pixels of the picture last shown) as an
@@ -238,6 +301,7 @@ impl Engine {
         origin: CommandOrigin,
     ) -> Result<VisionJob> {
         self.ensure_control_allowed(&origin)?;
+        self.ensure_none_runs("changing the kinds of a part")?;
         let (vision, job, kind) = (self.vision.clone(), job.to_string(), kind.to_string());
         vision_ext::blocking(move || vision.add_kind_example(&job, part, &kind, at)).await
     }
@@ -250,6 +314,7 @@ impl Engine {
         origin: CommandOrigin,
     ) -> Result<VisionJob> {
         self.ensure_control_allowed(&origin)?;
+        self.ensure_none_runs("changing the kinds of a part")?;
         let (vision, job) = (self.vision.clone(), job.to_string());
         vision_ext::blocking(move || vision.train_kinds(&job, part)).await
     }
@@ -350,6 +415,7 @@ impl Engine {
     /// Make the ready-made job sorting look-alike brass discs into five kinds, trained.
     pub fn vision_practice_kinds(&self, origin: CommandOrigin) -> Result<VisionJob> {
         self.ensure_control_allowed(&origin)?;
+        self.ensure_none_runs("making a practice job")?;
         self.vision.practice_kinds()
     }
 
@@ -371,6 +437,7 @@ impl Engine {
     /// with `belt`, on the practice belt.
     pub fn vision_practice(&self, belt: bool, origin: CommandOrigin) -> Result<VisionJob> {
         self.ensure_control_allowed(&origin)?;
+        self.ensure_none_runs("making a practice job")?;
         self.vision.practice(belt)
     }
 
@@ -378,11 +445,13 @@ impl Engine {
     /// four checks, the camera calibrated.
     pub fn vision_practice_checks(&self, origin: CommandOrigin) -> Result<VisionJob> {
         self.ensure_control_allowed(&origin)?;
+        self.ensure_none_runs("making a practice job")?;
         self.vision.practice_checks()
     }
 
     pub fn vision_practice_codes(&self, origin: CommandOrigin) -> Result<VisionJob> {
         self.ensure_control_allowed(&origin)?;
+        self.ensure_none_runs("making a practice job")?;
         self.vision.practice_codes()
     }
 
@@ -390,6 +459,7 @@ impl Engine {
     /// each label read, the characters taught from three labels, the camera calibrated.
     pub fn vision_practice_text(&self, origin: CommandOrigin) -> Result<VisionJob> {
         self.ensure_control_allowed(&origin)?;
+        self.ensure_none_runs("making a practice job")?;
         self.vision.practice_text()
     }
 
@@ -397,6 +467,7 @@ impl Engine {
     /// calibrated): boxes found on top of the pile, highest first.
     pub fn vision_practice_bin(&self, origin: CommandOrigin) -> Result<VisionJob> {
         self.ensure_control_allowed(&origin)?;
+        self.ensure_none_runs("making a practice job")?;
         self.vision.practice_bin()
     }
 
@@ -420,6 +491,7 @@ impl Engine {
     /// backlight); gives back the glossy one.
     pub fn vision_practice_shiny(&self, origin: CommandOrigin) -> Result<VisionJob> {
         self.ensure_control_allowed(&origin)?;
+        self.ensure_none_runs("making a practice job")?;
         self.vision.practice_shiny()
     }
 
@@ -427,6 +499,7 @@ impl Engine {
     /// two cameras side by side; gives back the one on the arm.
     pub fn vision_practice_wide(&self, origin: CommandOrigin) -> Result<VisionJob> {
         self.ensure_control_allowed(&origin)?;
+        self.ensure_none_runs("making a practice job")?;
         self.vision.practice_wide()
     }
 }

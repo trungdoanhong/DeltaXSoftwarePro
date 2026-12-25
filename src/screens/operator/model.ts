@@ -8,6 +8,7 @@ import { parseNumber } from "../../components/format";
 import { faultShown, referenceBlock } from "../../api/motionReadiness";
 import { isActive, startList } from "../../api/programState";
 import type {
+  CameraInfo,
   Diagnostic,
   CellState,
   DeviceId,
@@ -40,10 +41,15 @@ export type Phase = "fault" | "locked" | "stopping" | "running" | "notConnected"
 /**
  * Something Run's programs need that is not set up, found before Run is pressed:
  * - `noCamera`: a Vision job they look with has no camera;
+ * - `cameraMissing`: its USB camera is not plugged in, or its picture file or folder is gone
+ *   (an industrial or 3D camera is only known to be missing once a picture is asked for);
  * - `notChecked`: a program asks to be checked on the machine (`assert(#Checked == 1, …)`), and
  *   nobody has said yet that it was, for a real device it moves.
  */
-export type SetupProblem = { kind: "noCamera"; job: string } | { kind: "notChecked"; program: string; robot: string };
+export type SetupProblem =
+  | { kind: "noCamera"; job: string }
+  | { kind: "cameraMissing"; job: string; camera: string }
+  | { kind: "notChecked"; program: string; robot: string };
 
 export interface OperatorView {
   phase: Phase;
@@ -167,7 +173,9 @@ export function detectNames(source: string): string[] {
 export function setupProblems(input: {
   /** Each program Run starts, in order. */
   programs: { meta: ProgramMeta; source: string }[];
-  jobs: Pick<VisionJob, "id" | "name" | "camera">[];
+  jobs: Pick<VisionJob, "id" | "name" | "camera" | "moreCameras">[];
+  /** The cameras as listed now. */
+  cameras: CameraInfo[];
   product: OperatorProduct | null;
   devices: DeviceInfo[];
 }): SetupProblem[] {
@@ -181,6 +189,11 @@ export function setupProblems(input: {
       const role = input.product?.jobs.find((j) => j.role === name);
       const job = role ? input.jobs.find((j) => j.id === role.job) : input.jobs.find((j) => j.name === name);
       if (job && !job.camera) add({ kind: "noCamera", job: job.name });
+      for (const id of job?.camera ? [job.camera, ...(job.moreCameras ?? [])] : []) {
+        const camera = input.cameras.find((c) => c.id === id);
+        const sure = camera?.kind === "usb" || camera?.kind === "file" || camera?.kind === "folder";
+        if (sure && camera.missing) add({ kind: "cameraMissing", job: job!.name, camera: camera.name });
+      }
     }
     for (const device of unchecked(source, meta.defaultDevice ?? programDevice(input.devices)?.config.id ?? null, meta.checkedOn, input.devices)) {
       add({ kind: "notChecked", program: meta.name || meta.id, robot: device.config.name });

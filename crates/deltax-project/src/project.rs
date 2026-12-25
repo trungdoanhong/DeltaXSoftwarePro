@@ -1655,12 +1655,10 @@ impl ProjectStore {
         };
         if let Some(expected) = expected_revision {
             if expected != current.revision {
-                return Err(Error::new(
-                    ErrorCode::Conflict,
-                    format!(
-                        "program {id} is at revision {}, not {expected}: it was saved by someone else",
-                        current.revision
-                    ),
+                return Err(Error::stale(
+                    format!("program {id}"),
+                    current.revision,
+                    expected,
                 ));
             }
         }

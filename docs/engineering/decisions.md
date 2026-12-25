@@ -132,3 +132,16 @@ Academy and the browser mock replay are compared on every run. `npm run check`
 is the one command, here and in CI, and it names its Clippy version so that a
 new Rust release does not stop a release. The cost: a new serde form, folder
 or toolchain must be taught to the check before it can be used.
+
+### 14 · A set-up is a shared document, and a camera is not a device
+
+The Vision set-up and the operator setup are edited from several windows,
+from plugins and by AI tools. Each job, calibration and setup carries a
+revision: a save names the one it started from and is refused when a newer
+one exists. The core announces every change and the window keeps one copy, in
+[vision.ts](../../src/store/vision.ts). While a program runs, a job accepts
+only tuning, because the rest is read by the program as it goes. Cameras stay
+out of the device list: they have no connection to keep, no STOP and no motion
+to guard, and one camera serves several jobs. What a camera's id means is read
+in one place in the core and one in the interface. The cost: a tool that saves
+twice must use the answer of its first save.

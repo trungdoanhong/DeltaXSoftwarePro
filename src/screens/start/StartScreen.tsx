@@ -398,19 +398,7 @@ function ProjectSection() {
   const deviceCount = useApp((s) => Object.keys(s.devices).length);
   const programCount = useApp((s) => Object.keys(s.programs).length);
   const operator = useApp((s) => s.operator);
-  const [jobs, setJobs] = useState<number | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    setJobs(null);
-    api.visionState().then(
-      (state) => alive && setJobs(state.jobs.length),
-      () => alive && setJobs(0),
-    );
-    return () => {
-      alive = false;
-    };
-  }, [project?.path]);
+  const jobs = useApp((s) => s.vision?.jobs.length ?? 0);
 
   const count = (n: number, one: string, many: string) => t(n === 1 ? one : many, { n });
   const facts = [

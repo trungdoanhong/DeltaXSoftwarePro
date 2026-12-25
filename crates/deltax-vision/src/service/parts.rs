@@ -110,7 +110,7 @@ impl VisionService {
                 textured: read.textured,
                 problem: None,
             });
-            save(&inner)?;
+            self.keep(&inner)?;
             self.part_models.lock().insert(id, number);
         }
         Ok(self.state())
@@ -141,7 +141,7 @@ impl VisionService {
                 }
             }
             inner.stored.camera_settings.retain(|s| !s.is_empty());
-            save(&inner)?;
+            self.keep(&inner)?;
             if let Some(dir) = &inner.dir {
                 let _ = std::fs::remove_file(dir.join(OBJECTS_DIR).join(format!("{id}.glb")));
             }

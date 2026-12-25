@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { controlBlock, motionBlock } from "../../panels/control/guard";
 import { readinessHint } from "../workbench/readiness";
-import type { CellState, DeviceInfo, OperatorSetup, ProgramMeta, WorkerInfo, WorkerState } from "../../api/types";
+import type { CameraInfo, CellState, DeviceInfo, OperatorSetup, ProgramMeta, WorkerInfo, WorkerState } from "../../api/types";
 import {
   detectNames,
   elapsed,
@@ -278,18 +278,28 @@ describe("what Run needs that is not set up", () => {
       { id: "j3", name: "Boxes", camera: null },
     ];
     const product = { id: "p", name: "P", programs: [], code: "", jobs: [{ role: "Top camera", job: "j3" }] };
-    expect(setupProblems({ programs: of('detect("Parts")\ndetect("Lids")'), jobs, product: null, devices: [] })).toEqual([
+    expect(setupProblems({ programs: of('detect("Parts")\ndetect("Lids")'), jobs, product: null, cameras: [], devices: [] })).toEqual([
       { kind: "noCamera", job: "Parts" },
     ]);
-    expect(setupProblems({ programs: of('detect("Top camera")', 'detect("Top camera")'), jobs, product, devices: [] })).toEqual([
+    expect(setupProblems({ programs: of('detect("Top camera")', 'detect("Top camera")'), jobs, product, cameras: [], devices: [] })).toEqual([
       { kind: "noCamera", job: "Boxes" },
     ]);
+  });
+
+  it("finds a camera that is listed as gone, of the job's own or one beside it", () => {
+    const camera = (id: string, kind: CameraInfo["kind"], missing?: boolean): CameraInfo => ({ id, name: id.toUpperCase(), kind, missing });
+    const jobs = [{ id: "j1", name: "Parts", camera: "usb:a", moreCameras: ["usb:b"] }];
+    const ask = (cameras: CameraInfo[]) => setupProblems({ programs: of('detect("Parts")'), jobs, product: null, cameras, devices: [] });
+    expect(ask([camera("usb:a", "usb"), camera("usb:b", "usb")])).toEqual([]);
+    expect(ask([camera("usb:a", "usb"), camera("usb:b", "usb", true)])).toEqual([{ kind: "cameraMissing", job: "Parts", camera: "USB:B" }]);
+    // The list of industrial cameras is of the last search: it does not say one is gone.
+    expect(ask([camera("usb:a", "industrial", true), camera("usb:b", "usb")])).toEqual([]);
   });
 
   it("asks for the check of each program on a real robot only", () => {
     const meta = (checkedOn?: string[]) => ({ id: "pick", name: "Pick", defaultDevice: null, checkedOn }) as unknown as ProgramMeta;
     const ask = (source: string, device: DeviceInfo, checkedOn?: string[]) =>
-      setupProblems({ programs: [{ meta: meta(checkedOn), source }], jobs: [], product: null, devices: [device] });
+      setupProblems({ programs: [{ meta: meta(checkedOn), source }], jobs: [], product: null, cameras: [], devices: [device] });
     expect(ask(guarded, sim("robot0"))).toEqual([]);
     expect(ask(guarded, real("robot0"))).toEqual([{ kind: "notChecked", program: "Pick", robot: "ROBOT0" }]);
     expect(ask(guarded, real("robot0"), ["robot0"])).toEqual([]);

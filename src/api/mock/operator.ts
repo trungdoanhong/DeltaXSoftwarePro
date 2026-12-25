@@ -12,7 +12,15 @@ export const operatorMock: OperatorApi = {
   async setOperatorSetup(next) {
     const stored = load();
     const programs = [...db.programs.values()].map((d) => d.meta);
-    return save({ ...stored, setup: checkedSetup(next, programs) });
+    const now = stored.setup.revision ?? 0;
+    if ((next.revision ?? 0) !== now) fail("conflict", `the operator setup is at revision ${now}, not ${next.revision ?? 0}: it was saved by someone else`);
+    const setup = checkedSetup(next, programs);
+    const busy = runList().list.filter((p) => running(p.id));
+    const chosen = setup.products.find((p) => p.id === stored.setup.product);
+    if (busy.length && !(stored.setup.products.length ? busy.every((p) => chosen?.programs.includes(p.id)) : setup.products.length === 0))
+      fail("busy", "Stop the cell before changing the programs Run starts.");
+    if (JSON.stringify(setup) === JSON.stringify({ ...stored.setup, hasPin: false })) return view(stored);
+    return save({ ...stored, setup: { ...setup, revision: now + 1 } });
   },
 
   async setOperatorPin(pin) {

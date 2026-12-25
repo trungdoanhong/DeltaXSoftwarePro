@@ -10,6 +10,7 @@ import { applyEvents, useApp } from "./app";
 import { flushBuffers, logBuffer, outputBuffer } from "./buffers";
 import { dispatchCoreEvents } from "./events";
 import { ui, useUi } from "./ui";
+import { refreshVision } from "./vision";
 
 function byId<T>(items: T[], key: (item: T) => string): Record<string, T> {
   return Object.fromEntries(items.map((item) => [key(item), item]));
@@ -59,6 +60,7 @@ function onBatch(batch: CoreEvent[]) {
   applyEvents(batch);
   let projectChanged = false;
   let operatorChanged = false;
+  let visionChanged = false;
   for (const e of batch) {
     if (e.kind === "log") {
       if (e.line.seq > lastLogSeq) {
@@ -69,9 +71,11 @@ function onBatch(batch: CoreEvent[]) {
     else if (e.kind === "settings") applyAppearance(e.settings);
     else if (e.kind === "project") projectChanged = true;
     else if (e.kind === "operator") operatorChanged = true;
+    else if (e.kind === "vision") visionChanged = true;
   }
   flushBuffers();
   dispatchCoreEvents(batch);
+  if (projectChanged || visionChanged) void refreshVision();
   if (projectChanged) void loadProjectData().catch(ui.toastError);
   // The product changed from elsewhere (a PLC, a program): the operator screen shows it.
   else if (operatorChanged) void api.operatorSetup().then((operator) => useApp.setState({ operator }), ui.toastError);
@@ -94,6 +98,8 @@ export async function bootstrap() {
   applyAppearance(settings);
   useApp.setState({ appInfo, settings, profiles, ports, mcp });
   await loadProjectData();
+  // Listing cameras may take a moment: the window does not wait for it.
+  void refreshVision();
   const openOperator = useApp.getState().operator?.openAtStart === true;
   // Events are already flowing: keep the lines that arrived after the snapshot was taken
   // and drop the ones the snapshot also holds.

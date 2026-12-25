@@ -46,6 +46,21 @@ Tested on simulators only.
 - **Confidence** means one thing: how sure the finder is of a part. A program that compared it
   with 1 for parts found by colour must be changed.
 
+### Vision and operator setup, shared
+
+Tested on simulators only.
+
+- Two windows no longer overwrite each other. A job, a calibration or the operator setup that
+  was changed elsewhere meanwhile is not replaced by an older copy; the window says so.
+- Every open window shows a changed job or calibration at once.
+- **While a program runs, a job can only be tuned**: how parts are found and checked. Its
+  camera, belt, names, outlines, kinds and pick points, the calibration, and deleting a job
+  wait until it stops. Before, they changed under the running program.
+- The operator screen names a USB camera, picture file or folder that is not there, and Run
+  waits for it.
+- The 3D practice bin and 3D cameras on the network are listed as what they are, not as a USB
+  camera that was pulled out.
+
 ### Access
 
 Tested on simulators only.

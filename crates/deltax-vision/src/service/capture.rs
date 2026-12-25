@@ -201,7 +201,7 @@ impl VisionService {
             let mut inner = self.inner.lock();
             if let Some(slot) = inner.stored.jobs.iter_mut().find(|j| j.id == job.id) {
                 slot.image_size = job.image_size;
-                save(&inner)?;
+                self.keep(&inner)?;
             }
         }
         Ok((job, camera, shot))

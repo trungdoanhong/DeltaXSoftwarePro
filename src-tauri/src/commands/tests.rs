@@ -828,7 +828,11 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     shell.ok("set_operator_pin", json!({ "pin": null }));
     let _ = shell.call("operator_run", json!({}));
     shell.ok("operator_stop", json!({}));
-    shell.ok("set_operator_setup", json!({ "setup": {} }));
+    let revision = shell.ok("operator_setup", json!({}))["revision"].clone();
+    shell.ok(
+        "set_operator_setup",
+        json!({ "setup": { "revision": revision } }),
+    );
 
     // ── production ──
     let production = shell.ok(
@@ -1161,7 +1165,15 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     assert!(proposal["part"]["id"].is_number());
     let detection = shell.ok("vision_detect", json!({ "job": "Practice" }));
     assert_eq!(detection["list"], "Parts");
-    let calibration = state["setups"][0]["calibration"].clone();
+    // The practice jobs made since have set it up again.
+    let state = shell.ok("vision_state", json!({}));
+    let mut calibration = state["setups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["camera"] == "sim")
+        .unwrap()["calibration"]
+        .clone();
     let stored = shell.ok(
         "vision_set_calibration",
         json!({ "camera": "sim", "calibration": calibration }),
@@ -1185,6 +1197,7 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     assert_eq!(stored["fit"]["kind"], "board");
     let scale = stored["fit"]["boardScale"].as_f64().unwrap();
     assert!((scale - 1.0).abs() < 0.01, "board scale {scale}");
+    calibration["revision"] = stored["revision"].clone();
     shell.ok(
         "vision_set_calibration",
         json!({ "camera": "sim", "calibration": calibration }),

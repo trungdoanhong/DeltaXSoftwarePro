@@ -11,7 +11,6 @@ import type { Extent } from "../../api/geometry";
 import { useApp } from "../../store/app";
 import { useOpenProgramText } from "../paths/PathLayer";
 import { projectLists, projectNumbers } from "../paths/programPath";
-import { useCellStore } from "./cellStore";
 import {
   extentOf,
   partsOf,
@@ -71,31 +70,6 @@ export interface CellView {
 
 const NO_VARS: Record<string, VarEntry> = {};
 const isVision = (name: string) => name.startsWith("VisionLists.") || name.startsWith("VisionItems.");
-
-/** The vision jobs and calibrations of the open project. */
-function useVisionState(on: boolean): VisionState | null {
-  const project = useApp((s) => s.project?.path ?? null);
-  const changes = useCellStore((s) => s.changes);
-  const running = useApp((s) => programsHoldCell(s.cell));
-  const [loaded, setLoaded] = useState<{ project: string | null; state: VisionState } | null>(null);
-  useEffect(() => {
-    if (!on) return;
-    let alive = true;
-    const timer = setTimeout(() => {
-      api.visionState().then(
-        (state) => alive && setLoaded({ project, state }),
-        () => {
-          // Without the jobs the drawing shows the robot only, as before.
-        },
-      );
-    }, SETTLE_MS);
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-    };
-  }, [on, project, changes, running]);
-  return loaded && loaded.project === project ? loaded.state : null;
-}
 
 /**
  * The core's layout of the cell in `robot`'s coordinates, read again with the vision state
@@ -175,7 +149,7 @@ function useTaken(vars: Record<string, VarEntry>): ReadonlySet<string> {
 
 export function useCellMap(robot: string, ws: Workspace | null, on: boolean): CellView | null {
   const active = on && ws != null;
-  const vision = useVisionState(active);
+  const vision = useApp((s) => (active ? s.vision : null));
   const vars = useApp((s) => (active ? s.vars : NO_VARS)) as Record<string, VarEntry>;
   const devices = useApp((s) => s.devices);
   const running = useApp((s) => programsHoldCell(s.cell));

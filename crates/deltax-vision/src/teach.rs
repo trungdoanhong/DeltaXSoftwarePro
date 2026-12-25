@@ -422,6 +422,7 @@ mod tests {
             light: Default::default(),
             bin: None,
             more_cameras: Vec::new(),
+            revision: 0,
         }
     }
 

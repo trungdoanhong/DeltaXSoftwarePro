@@ -160,21 +160,30 @@ impl VisionService {
         if job.id.is_empty() {
             let Stored { jobs, last_job, .. } = &mut inner.stored;
             job.id = next_id("job", last_job, |id| jobs.iter().any(|j| j.id == id));
-            jobs.push(job.clone());
+            job.revision = inner.stored.next_revision();
+            inner.stored.jobs.push(job.clone());
         } else {
-            let slot = inner
-                .stored
-                .jobs
-                .iter_mut()
-                .find(|j| j.id == job.id)
-                .ok_or_else(|| Error::not_found(format!("vision job {}", job.id)))?;
+            let at = inner.stored.jobs.iter().position(|j| j.id == job.id);
+            let at = at.ok_or_else(|| Error::not_found(format!("vision job {}", job.id)))?;
+            let slot = &inner.stored.jobs[at];
+            if slot.revision != job.revision {
+                return Err(Error::stale(
+                    format!("vision job \"{}\"", slot.name),
+                    slot.revision,
+                    job.revision,
+                ));
+            }
             // Another camera means another picture: sizes start again from its first one.
             if slot.camera != job.camera && slot.image_size == job.image_size {
                 job.image_size = None;
             }
-            *slot = job.clone();
+            if *slot == job {
+                return Ok(job);
+            }
+            job.revision = inner.stored.next_revision();
+            inner.stored.jobs[at] = job.clone();
         }
-        save(&inner)?;
+        self.keep(&inner)?;
         drop(inner);
         self.launch_detectors();
         Ok(job)
@@ -187,7 +196,7 @@ impl VisionService {
         if inner.stored.jobs.len() == before {
             return Err(Error::not_found(format!("vision job {id}")));
         }
-        save(&inner)?;
+        self.keep(&inner)?;
         drop(inner);
         self.launch_detectors();
         Ok(())

@@ -197,22 +197,13 @@ const CAMERA_WIDTH = 640;
 
 export function CameraCard({ job }: { job: string }) {
   const t = useT();
-  const [info, setInfo] = useState<VisionJob | null | undefined>(undefined);
+  const vision = useApp((s) => s.vision);
+  /** Undefined until the jobs are known; null: the job is gone. */
+  const info: VisionJob | null | undefined = vision ? (vision.jobs.find((j) => j.id === job) ?? null) : undefined;
   const [frame, setFrame] = useState<VisionFrame | null>(null);
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
-
-  useEffect(() => {
-    let stopped = false;
-    api
-      .visionState()
-      .then((state) => !stopped && setInfo(state.jobs.find((j) => j.id === job) ?? null))
-      .catch(() => !stopped && setInfo(null));
-    return () => {
-      stopped = true;
-    };
-  }, [job]);
 
   useEffect(() => {
     const el = box.current;

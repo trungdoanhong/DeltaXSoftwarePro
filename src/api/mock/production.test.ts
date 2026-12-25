@@ -143,7 +143,7 @@ describe("mock production slice", () => {
       expect(label("t.second")).toEqual({ type: "text", value: practice.parts[1].name });
       expect((await api.operatorSetup()).product).toBe("product-2");
     } finally {
-      await api.setOperatorSetup(base);
+      await api.setOperatorSetup({ ...base, revision: (await api.operatorSetup()).revision });
       await api.visionDeleteJob(first.id);
       await api.visionDeleteJob(second.id);
       db.vars.delete("t.first");

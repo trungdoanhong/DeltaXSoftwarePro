@@ -4,142 +4,38 @@ use super::*;
 
 impl VisionService {
     pub fn state(&self) -> VisionState {
-        let inner = self.inner.lock();
-        let mut cameras = vec![
-            CameraInfo {
-                id: SIM_CAMERA.to_string(),
-                name: "Practice camera".to_string(),
-                kind: CameraKind::Simulated,
-                ..CameraInfo::default()
-            },
-            CameraInfo {
-                id: SIM_BELT_CAMERA.to_string(),
-                name: "Practice belt".to_string(),
-                kind: CameraKind::Simulated,
-                ..CameraInfo::default()
-            },
-            CameraInfo {
-                id: SIM_SHAPES_CAMERA.to_string(),
-                name: "Practice shapes".to_string(),
-                kind: CameraKind::Simulated,
-                ..CameraInfo::default()
-            },
-            CameraInfo {
-                id: SIM_CHECKS_CAMERA.to_string(),
-                name: "Practice checks".to_string(),
-                kind: CameraKind::Simulated,
-                ..CameraInfo::default()
-            },
-            CameraInfo {
-                id: SIM_CODES_CAMERA.to_string(),
-                name: "Practice codes".to_string(),
-                kind: CameraKind::Simulated,
-                ..CameraInfo::default()
-            },
-            CameraInfo {
-                id: SIM_TEXT_CAMERA.to_string(),
-                name: "Practice text".to_string(),
-                kind: CameraKind::Simulated,
-                ..CameraInfo::default()
-            },
-            CameraInfo {
-                id: SIM_SHINY_CAMERA.to_string(),
-                name: "Practice glossy".to_string(),
-                kind: CameraKind::Simulated,
-                ..CameraInfo::default()
-            },
-            CameraInfo {
-                id: SIM_CLEAR_CAMERA.to_string(),
-                name: "Practice clear".to_string(),
-                kind: CameraKind::Simulated,
-                ..CameraInfo::default()
-            },
-            CameraInfo {
-                id: SIM_KINDS_CAMERA.to_string(),
-                name: "Practice look-alikes".to_string(),
-                kind: CameraKind::Simulated,
-                ..CameraInfo::default()
-            },
-            CameraInfo {
-                id: SIM_ARM_CAMERA.to_string(),
-                name: "Practice on the arm".to_string(),
-                kind: CameraKind::Simulated,
-                ..CameraInfo::default()
-            },
-            CameraInfo {
-                id: SIM_LEFT_CAMERA.to_string(),
-                name: "Practice wide, left".to_string(),
-                kind: CameraKind::Simulated,
-                ..CameraInfo::default()
-            },
-            CameraInfo {
-                id: SIM_RIGHT_CAMERA.to_string(),
-                name: "Practice wide, right".to_string(),
-                kind: CameraKind::Simulated,
-                ..CameraInfo::default()
-            },
-        ];
+        // The operating system may take long to list its cameras: nobody waits for that.
+        let simulated = |id: &str, name: &str| CameraInfo {
+            id: id.to_string(),
+            name: name.to_string(),
+            kind: CameraKind::Simulated,
+            ..CameraInfo::default()
+        };
+        let mut cameras: Vec<CameraInfo> = PRACTICE_CAMERAS
+            .iter()
+            .map(|(id, name)| simulated(id, name))
+            .collect();
         cameras.extend(
             self.virtual_cameras
                 .lock()
                 .iter()
-                .map(|(id, name, _)| CameraInfo {
-                    id: id.clone(),
-                    name: name.clone(),
-                    kind: CameraKind::Simulated,
-                    ..CameraInfo::default()
-                }),
+                .map(|(id, name, _)| simulated(id, name)),
         );
         #[cfg(feature = "camera")]
         cameras.extend(crate::camera::Cameras::list());
         #[cfg(feature = "industrial")]
         cameras.extend(self.industrial.list());
-        // Picture files and cameras that are unplugged stay listed while a job uses them.
-        for id in inner.stored.jobs.iter().filter_map(|j| j.camera.as_ref()) {
-            if cameras.iter().any(|c| &c.id == id) {
-                continue;
+        let inner = self.inner.lock();
+        // Files, and cameras that are not there now, stay listed while a job uses them.
+        for id in inner
+            .stored
+            .jobs
+            .iter()
+            .flat_map(|j| j.camera.iter().chain(&j.more_cameras))
+        {
+            if !cameras.iter().any(|c| &c.id == id) {
+                cameras.push(self.camera_of_job(id));
             }
-            if let Some(dir) = id.strip_prefix("folder:") {
-                let place = self.folder_place(dir);
-                cameras.push(CameraInfo {
-                    id: id.clone(),
-                    name: Path::new(dir)
-                        .file_name()
-                        .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or_else(|| dir.to_string()),
-                    kind: CameraKind::Folder,
-                    missing: place.is_err(),
-                    folder: place.ok().map(|(place, _)| place),
-                    ..CameraInfo::default()
-                });
-                continue;
-            }
-            let (name, kind) = match id.strip_prefix("file:") {
-                Some(path) => (
-                    Path::new(path)
-                        .file_name()
-                        .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or_else(|| path.to_string()),
-                    CameraKind::File,
-                ),
-                None if is_industrial(id) => (
-                    id.split_once(':')
-                        .map_or(id.as_str(), |(_, rest)| rest)
-                        .to_string(),
-                    CameraKind::Industrial,
-                ),
-                None => (
-                    id.strip_prefix("usb:").unwrap_or(id).to_string(),
-                    CameraKind::Usb,
-                ),
-            };
-            cameras.push(CameraInfo {
-                id: id.clone(),
-                name,
-                missing: kind != CameraKind::File,
-                kind,
-                ..CameraInfo::default()
-            });
         }
         VisionState {
             cameras,
@@ -150,6 +46,35 @@ impl VisionService {
             practice_parts: inner.stored.practice_parts.clone(),
             external: self.external_state(&inner.stored.jobs),
         }
+    }
+
+    /// A camera a job names that no list has.
+    pub(super) fn camera_of_job(&self, id: &str) -> CameraInfo {
+        let (kind, rest) = CameraKind::of(id);
+        let mut camera = CameraInfo {
+            id: id.to_string(),
+            name: rest.to_string(),
+            kind,
+            ..CameraInfo::default()
+        };
+        if matches!(kind, CameraKind::File | CameraKind::Folder) {
+            if let Some(name) = Path::new(rest).file_name() {
+                camera.name = name.to_string_lossy().to_string();
+            }
+        }
+        match kind {
+            CameraKind::File => camera.missing = !Path::new(rest).is_file(),
+            CameraKind::Folder => match self.folder_place(rest) {
+                Ok((place, _)) => camera.folder = Some(place),
+                Err(_) => camera.missing = true,
+            },
+            // Only a picture asked for says whether it answers.
+            CameraKind::Network => {}
+            CameraKind::Usb | CameraKind::Industrial | CameraKind::Simulated => {
+                camera.missing = true;
+            }
+        }
+        camera
     }
 
     /// The picture a folder camera shows now, and its path (`None` when the folder holds
@@ -302,7 +227,7 @@ impl VisionService {
                 (None, false) => list.push(settings),
                 (None, true) => {}
             }
-            save(&inner)?;
+            self.keep(&inner)?;
         }
         self.lay_out_practice();
         Ok(self.state())
@@ -314,6 +239,7 @@ impl VisionService {
         #[cfg(feature = "industrial")]
         {
             self.industrial.take_address(camera)?;
+            self.bus.emit(CoreEvent::Vision {});
             Ok(self.state())
         }
         #[cfg(not(feature = "industrial"))]

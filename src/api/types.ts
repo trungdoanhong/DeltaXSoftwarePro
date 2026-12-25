@@ -1096,6 +1096,8 @@ export interface OperatorSetup {
   openAtStart: boolean;
   /** Leaving the screen asks for a PIN (the PIN itself never reaches the UI). */
   hasPin: boolean;
+  /** Goes up with every change; a save sends the one it started from and is refused when someone else saved meanwhile. */
+  revision?: number;
 }
 
 export interface OperatorProduct {
@@ -1324,7 +1326,7 @@ export type ProductionTable = "runs" | "faults" | "parts";
 // All image coordinates are pixels of the raw camera image (origin top-left, u right,
 // v down). A job and a calibration record the image size they were made at.
 
-export type CameraKind = "usb" | "simulated" | "file" | "folder" | "industrial";
+export type CameraKind = "usb" | "simulated" | "file" | "folder" | "industrial" | "network";
 
 export interface CameraInfo {
   /** `usb:<name>`, `sim`, `file:<path>`, `folder:<path>`, `gige:<serial>`, `u3v:<serial>`. */
@@ -1585,6 +1587,8 @@ export interface Calibration {
    * fixed camera.
    */
   onArm?: [number, number, number] | null;
+  /** Goes up with every change; a save sends the one it started from and is refused when someone else saved meanwhile. */
+  revision?: number;
 }
 
 export interface CameraSetup {
@@ -1809,6 +1813,8 @@ export interface VisionJob {
   bin?: BinPick | null;
   /** Cameras besides `camera` over other parts of the same area, each calibrated: a part two see is listed once. */
   moreCameras?: string[];
+  /** Goes up with every change; a save sends the one it started from and is refused when someone else saved meanwhile. */
+  revision?: number;
 }
 
 /** Picking from a bin with a depth camera, robot mm. */

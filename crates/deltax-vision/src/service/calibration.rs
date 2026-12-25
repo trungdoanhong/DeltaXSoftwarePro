@@ -44,15 +44,38 @@ impl VisionService {
                 .map(|shot| [shot.frame.width, shot.frame.height]);
         }
         calibration.updated_ms = Some(now_ms());
-        let calibration = calib::solved(calibration);
+        let mut calibration = calib::solved(calibration);
         let mut inner = self.inner.lock();
         // One calibration per camera and robot: it replaces the one it is for, in its place
         // (the camera's first stays first: parts are listed in its robot's coordinates).
         let same = |s: &CameraSetup| s.camera == camera && same_robot(&s.calibration, &calibration);
         let at = inner.stored.setups.iter().position(same);
+        let now = at.map(|at| &inner.stored.setups[at].calibration);
+        // Nothing there yet: nobody's work is lost (one copied from another camera, or made
+        // for another robot, brings a revision of its own).
+        if let Some(now) = now {
+            if now.revision != calibration.revision {
+                return Err(Error::stale(
+                    format!("the calibration of camera {camera}"),
+                    now.revision,
+                    calibration.revision,
+                ));
+            }
+            let updated_ms = now.updated_ms;
+            if *now
+                == (Calibration {
+                    updated_ms,
+                    ..calibration.clone()
+                })
+            {
+                return Ok(now.clone());
+            }
+        }
         inner.stored.setups.retain(|s| !same(s));
         // A chessboard alone is kept too: the marks that place it come next.
+        calibration.revision = 0;
         if !calibration.points.is_empty() || calibration.board.is_some() {
+            calibration.revision = inner.stored.next_revision();
             let setup = CameraSetup {
                 camera: camera.to_string(),
                 calibration: calibration.clone(),
@@ -62,7 +85,7 @@ impl VisionService {
                 None => inner.stored.setups.push(setup),
             }
         }
-        save(&inner)?;
+        self.keep(&inner)?;
         Ok(calibration)
     }
 
@@ -182,7 +205,7 @@ pub(super) fn in_robot_mm(
 
 /// Whether two calibrations of one camera are for the same robot. One made before robots
 /// were told apart (no robot) stands for any.
-fn same_robot(a: &Calibration, b: &Calibration) -> bool {
+pub(super) fn same_robot(a: &Calibration, b: &Calibration) -> bool {
     match (a.robot.as_deref(), b.robot.as_deref()) {
         (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
         _ => true,

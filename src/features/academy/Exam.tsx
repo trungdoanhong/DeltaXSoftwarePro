@@ -7,6 +7,7 @@ import { useT } from "../../i18n";
 import { newProgramWith, setProgramDevice } from "../../panels/program/programActions";
 import { useApp, useProfile } from "../../store/app";
 import { ui } from "../../store/ui";
+import { refreshVision } from "../../store/vision";
 import { getPanel, openPanel } from "../../workspace/panels";
 import { observeTask, projectKey, runKey, setTaskScene, taskReporter, useTask } from "../../workspace/tasks";
 import { visionOf } from "../templates/apply";
@@ -72,7 +73,8 @@ export function Exam({ session, device, restart }: { session: string; device: st
     if (!profile || !current() || locked) return;
     setWriting(true);
     try {
-      const job = (await api.visionState()).jobs.find(j => j.camera === "sim" && j.name === "Practice");
+      await refreshVision();
+      const job = useApp.getState().vision?.jobs.find(j => j.camera === "sim" && j.name === "Practice");
       if (!job || !current()) throw new Error(t("guide.calHelp"));
       const sections = feederSections(t, { ...profile, id: device }, visionOf(job));
       setDraft(order.flatMap(key => sections[key as typeof cycleOrder[number]]).join("\n"));

@@ -76,7 +76,9 @@ impl Engine {
         origin: CommandOrigin,
     ) -> Result<OperatorSetup> {
         Self::ensure_in_app(&origin, "change the operator PIN")?;
-        self.operator.set_pin(pin.as_deref())
+        let setup = self.operator.set_pin(pin.as_deref())?;
+        self.bus.emit(CoreEvent::Operator {});
+        Ok(setup)
     }
 
     /// Whether `pin` lets someone leave the operator screen (always, without a PIN).

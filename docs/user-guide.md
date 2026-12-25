@@ -601,6 +601,12 @@ step shows a tick when it is done.
 riding across the picture on a conveyor at 30 mm/s. Change that under **Belt speed** in step
 Image; the job is not told, so you can practise measuring it in step Output.
 
+**While a program runs** you can still tune how parts are found and checked: colours,
+tolerances, the area searched, limits. The next picture uses it, and the Output tab of the
+program says so. The camera, the belt, names, outlines, kinds, pick points and the calibration
+stay as they are until the program has stopped. When someone else changed the same job from
+another window, your older copy is not saved over it: the panel says so and shows the newest.
+
 ### 1. Image
 
 Choose the camera (a USB or built-in camera, an industrial camera, the practice camera, or a
@@ -1693,6 +1699,13 @@ values the engineer chose. Everything else (panels, programs, settings) stays ou
 - **Camera**: the picture of a vision job, with the parts it finds.
 - **Open the operator screen when the app starts with this project**: for a cell that should
   come up ready to run after power-on.
+
+Run waits, and the line at the top says for what, while a job the programs look with has no
+camera, or its USB camera, picture file or folder is not there. An industrial or 3D camera is
+only found missing when a picture is asked for.
+
+If the setup was changed elsewhere while this window was open, **Save** refuses and keeps what
+you typed; **Load the saved setup** starts again from the newest.
 
 **Changing the product.** The operator chooses it on the screen while the cell is stopped; a
 PLC writes its number

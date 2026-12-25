@@ -16,9 +16,10 @@ impl VisionService {
     pub fn is_simulated_camera(&self, camera: &str) -> bool {
         is_practice_camera(camera)
             || camera == SIM_BIN_CAMERA
-            || camera.starts_with("file:")
-            || camera.starts_with("folder:")
-            || camera.starts_with("depth:")
+            || matches!(
+                CameraKind::of(camera).0,
+                CameraKind::File | CameraKind::Folder
+            )
             || self.virtual_camera(camera).is_some()
     }
 
@@ -142,6 +143,7 @@ impl VisionService {
     /// take it away.
     pub fn show_practice_board(&self, on: bool) {
         self.practice_board.store(on, Ordering::Relaxed);
+        self.bus.emit(CoreEvent::Vision {});
     }
 
     /// Put another lamp over the checking practice camera (to practise checking when the
@@ -354,6 +356,22 @@ impl VisionService {
         t * self.belt_recipe_now().speed
     }
 
+    /// Store a ready-made job over the one it replaces, whatever became of that.
+    fn put_job(&self, mut job: VisionJob) -> Result<VisionJob> {
+        job.revision = self.job(&job.id).map_or(0, |now| now.revision);
+        self.save_job(job)
+    }
+
+    /// Store a ready-made calibration over the one it replaces.
+    fn put_calibration(&self, camera: &str, mut calibration: Calibration) -> Result<Calibration> {
+        let now = self.calibrations(camera);
+        let now = now
+            .iter()
+            .find(|c| calibration::same_robot(c, &calibration));
+        calibration.revision = now.map_or(0, |c| c.revision);
+        self.set_calibration(camera, calibration)
+    }
+
     /// Make (or put back) the ready-made job on the practice camera: its parts taught from
     /// the scene and the camera calibrated, so the example program runs at once. With `belt`
     /// the job is on the practice belt: the same parts, riding past.
@@ -377,6 +395,7 @@ impl VisionService {
             light: Default::default(),
             bin: None,
             more_cameras: Vec::new(),
+            revision: 0,
         };
         if belt {
             job.belt = Some(Belt {
@@ -417,8 +436,8 @@ impl VisionService {
         }
         let mut calibration = self.scene.calibration();
         calibration.updated_ms = Some(now_ms());
-        self.set_calibration(camera, calibration)?;
-        self.save_job(job)
+        self.put_calibration(camera, calibration)?;
+        self.put_job(job)
     }
 
     /// A job on the checking practice camera, made the way a user would: a good plate taught
@@ -538,8 +557,8 @@ impl VisionService {
         job.parts.push(part);
         let mut calibration = scene.calibration();
         calibration.updated_ms = Some(now_ms());
-        self.set_calibration(SIM_CHECKS_CAMERA, calibration)?;
-        self.save_job(job)
+        self.put_calibration(SIM_CHECKS_CAMERA, calibration)?;
+        self.put_job(job)
     }
 
     /// The codes practice: the labels of the codes practice camera read by two parts, the
@@ -591,8 +610,8 @@ impl VisionService {
         };
         let mut calibration = self.codes.calibration();
         calibration.updated_ms = Some(now_ms());
-        self.set_calibration(SIM_CODES_CAMERA, calibration)?;
-        self.save_job(job)
+        self.put_calibration(SIM_CODES_CAMERA, calibration)?;
+        self.put_job(job)
     }
 
     /// The box round line `line` (0 the lot, 1 the date) of label `label` of the text
@@ -675,8 +694,8 @@ impl VisionService {
         };
         let mut calibration = self.texts.calibration();
         calibration.updated_ms = Some(now_ms());
-        self.set_calibration(SIM_TEXT_CAMERA, calibration)?;
-        self.save_job(job)
+        self.put_calibration(SIM_TEXT_CAMERA, calibration)?;
+        self.put_job(job)
     }
 
     /// The shiny and clear practice: glossy discs and bars taught from matte samples and
@@ -726,8 +745,8 @@ impl VisionService {
         }
         let mut calibration = scene.calibration();
         calibration.updated_ms = Some(now_ms());
-        self.set_calibration(SIM_SHINY_CAMERA, calibration)?;
-        let glossy = self.save_job(job)?;
+        self.put_calibration(SIM_SHINY_CAMERA, calibration)?;
+        let glossy = self.put_job(job)?;
 
         let scene = &self.clear;
         let frame = scene.render(None);
@@ -769,8 +788,8 @@ impl VisionService {
         };
         let mut calibration = scene.calibration();
         calibration.updated_ms = Some(now_ms());
-        self.set_calibration(SIM_CLEAR_CAMERA, calibration)?;
-        self.save_job(job)?;
+        self.put_calibration(SIM_CLEAR_CAMERA, calibration)?;
+        self.put_job(job)?;
         Ok(glossy)
     }
 
@@ -846,7 +865,7 @@ impl VisionService {
         job.parts[0].kinds = Some(kinds);
         let mut calibration = first.calibration();
         calibration.updated_ms = Some(now_ms());
-        self.set_calibration(SIM_KINDS_CAMERA, calibration)?;
+        self.put_calibration(SIM_KINDS_CAMERA, calibration)?;
         // New pictures: a layout the examples were not taken from.
         {
             let mut now = self.kinds_layout.lock();
@@ -854,7 +873,7 @@ impl VisionService {
                 *now = (2, Arc::new(Scene::kinds(2)));
             }
         }
-        self.save_job(job)
+        self.put_job(job)
     }
 
     /// The practice of a wide table: one job for the camera on the arm (calibrated with the
@@ -874,8 +893,8 @@ impl VisionService {
         )?;
         let mut calibration = self.wide_calibration(SIM_ARM_CAMERA)?;
         calibration.on_arm = Some(PRACTICE_ARM_AT);
-        self.set_calibration(SIM_ARM_CAMERA, calibration)?;
-        let arm = self.save_job(arm)?;
+        self.put_calibration(SIM_ARM_CAMERA, calibration)?;
+        let arm = self.put_job(arm)?;
         let (centre, turn) = LEFT_VIEW;
         let mut wide = self.wide_job(
             WIDE_PRACTICE_JOB,
@@ -887,9 +906,9 @@ impl VisionService {
         wide.more_cameras = vec![SIM_RIGHT_CAMERA.to_string()];
         for camera in [SIM_LEFT_CAMERA, SIM_RIGHT_CAMERA] {
             let calibration = self.wide_calibration(camera)?;
-            self.set_calibration(camera, calibration)?;
+            self.put_calibration(camera, calibration)?;
         }
-        self.save_job(wide)?;
+        self.put_job(wide)?;
         Ok(arm)
     }
 
@@ -990,7 +1009,7 @@ impl VisionService {
             ..VisionJob::default()
         };
         *self.pile.lock() = pile;
-        self.save_job(job)
+        self.put_job(job)
     }
 
     /// The practice bin as it is now (tests compare what is found with it).

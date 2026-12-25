@@ -3,6 +3,7 @@
 import { IconRefresh, IconTrash } from "@tabler/icons-react";
 import { useState } from "react";
 import { api } from "../../api";
+import { cameraOf } from "../../api/cameras";
 import type { CameraInfo, CameraSettings, Light, PracticePart, VisionFrame, VisionJob, VisionState } from "../../api/types";
 import { useT } from "../../i18n";
 import { ui } from "../../store/ui";
@@ -43,7 +44,7 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
   // A camera the job names but that is not plugged in still shows in the list.
   const known = cameras.some((c) => c.id === job.camera);
   const camera = cameras.find((c) => c.id === job.camera);
-  const industrial = camera?.kind === "industrial" || /^(gige|u3v):/.test(job.camera ?? "");
+  const industrial = cameraOf(job.camera ?? "").kind === "industrial";
   const label = (c: CameraInfo) => {
     const base = c.kind === "usb" ? c.name : `${c.name} · ${t(`vision.image.kind.${c.kind}`)}`;
     if (c.missing) return `${base} · ${t("vision.image.missing.short")}`;
@@ -82,7 +83,7 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
   const depth = isDepthCamera(job.camera);
   const choose = async (value: string) => {
     setAddress(null);
-    if (value === DEPTH_API) return setAddress(job.camera?.startsWith("3d:") ? job.camera.slice(3) : "http://");
+    if (value === DEPTH_API) return setAddress(job.camera && cameraOf(job.camera).kind === "network" ? cameraOf(job.camera).rest : "http://");
     if (value === FOLDER) {
       try {
         const dir = await api.pickFolder(t("vision.image.folder"));
@@ -113,7 +114,7 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
   const others = cameras.filter((c) => c.id !== job.camera && !isDepthCamera(c.id) && c.kind !== "file" && c.kind !== "folder");
   const nameOf = (id: string) => {
     const known = cameras.find((c) => c.id === id);
-    return known ? label(known) : `${id.replace(/^(usb|gige|u3v):/, "")} · ${t("vision.image.missing.short")}`;
+    return known ? label(known) : `${cameraOf(id).rest} · ${t("vision.image.missing.short")}`;
   };
   const toggleMore = (id: string, on: boolean) =>
     saveJob({ ...job, moreCameras: on ? [...more.filter((c) => c !== id), id] : more.filter((c) => c !== id) });
@@ -134,7 +135,7 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
                   {label(c)}
                 </option>
               ))}
-            {job.camera && !known ? <option value={job.camera}>{job.camera.replace(/^(usb|file|folder|gige|u3v|depth|3d):/, "")}</option> : null}
+            {job.camera && !known ? <option value={job.camera}>{cameraOf(job.camera).rest}</option> : null}
             <option value={FILE}>{t("vision.image.file")}</option>
             <option value={FOLDER}>{t("vision.image.folder")}</option>
             <option value={DEPTH_FILE}>{t("vision.image.depthFile")}</option>

@@ -25,7 +25,7 @@
 use async_trait::async_trait;
 use deltax_contract::*;
 use deltax_device::DeviceManager;
-use deltax_vision::{is_practice_camera, VisionService};
+use deltax_vision::VisionService;
 use parking_lot::Mutex;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -1175,15 +1175,20 @@ impl VisionExtension {
         tool: Option<[f64; 2]>,
     ) -> Result<(Detection, tokio::time::Instant, bool, VisionJob)> {
         let found = self.vision.job(job)?;
-        let practice = found.camera.as_deref().is_some_and(|c| {
-            is_practice_camera(c) || c.starts_with("file:") || c.starts_with("folder:")
-        });
+        let practice = found
+            .camera
+            .as_deref()
+            .is_some_and(|c| self.vision.is_simulated_camera(c));
         if !self.vision.waits_for_line(job)? {
             let (vision, asked) = (self.vision.clone(), job.to_string());
             let taken = blocking(move || vision.detect_stamped(&asked, tool)).await;
             // A folder of pictures gives its next one to the program's next look, also when
             // this one could not be read.
-            if let Some(camera) = found.camera.as_deref().filter(|c| c.starts_with("folder:")) {
+            if let Some(camera) = found
+                .camera
+                .as_deref()
+                .filter(|c| CameraKind::of(c).0 == CameraKind::Folder)
+            {
                 let _ = self.vision.turn_folder(camera, 1);
             }
             let (detection, at) = taken?;

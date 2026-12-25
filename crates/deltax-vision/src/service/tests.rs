@@ -138,7 +138,7 @@ fn a_camera_a_job_uses_stays_listed_and_says_it_is_missing() {
         .iter()
         .find(|c| c.id == "file:/nowhere/shot.png")
         .unwrap();
-    assert!(!file.missing);
+    assert!(file.missing);
     // Cameras that are there are not marked.
     assert!(cameras
         .iter()
@@ -215,7 +215,13 @@ fn a_picture_shows_parts_and_gets_robot_positions_once_calibrated() {
 
     // Forgetting the calibration takes the robot positions away again.
     vision
-        .set_calibration(SIM_CAMERA, Calibration::default())
+        .set_calibration(
+            SIM_CAMERA,
+            Calibration {
+                revision: calibration.revision,
+                ..Calibration::default()
+            },
+        )
         .unwrap();
     assert!(vision.state().setups.is_empty());
 }
@@ -311,7 +317,7 @@ fn a_folder_of_pictures_shows_them_one_after_the_other() {
     std::fs::create_dir(&empty).unwrap();
     let mut none = vision.job(&made.id).unwrap();
     none.camera = Some(format!("folder:{}", empty.display()));
-    vision.save_job(none.clone()).unwrap();
+    none.revision = vision.save_job(none.clone()).unwrap().revision;
     assert!(vision
         .frame(&made.id, FrameOptions::default(), None)
         .is_err());
@@ -511,4 +517,145 @@ async fn the_belt_practice_job_finds_the_parts_riding_past() {
     assert!(xs.len() >= 2, "{xs:?}");
     assert!(xs.windows(2).all(|w| w[0] >= w[1]), "{xs:?}");
     assert_eq!(vision.state().jobs.len(), 1);
+}
+
+#[test]
+fn an_old_copy_is_refused_and_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let vision = VisionService::new();
+    vision.open(dir.path());
+    let first = vision.practice(false).unwrap();
+    let kept = vision.calibration(SIM_CAMERA).unwrap();
+    let mut tuned = first.clone();
+    tuned.parts[0].tolerance = 0.11;
+    let second = vision.save_job(tuned).unwrap();
+    assert!(second.revision > first.revision);
+    // Saved again without a change: the same revision, so nobody else's copy gets old.
+    assert_eq!(vision.save_job(second.clone()).unwrap(), second);
+
+    let file = || std::fs::read(dir.path().join(FILE)).unwrap();
+    let (stored, written) = (vision.jobs(), file());
+    let mut old = first.clone();
+    old.name = "Mine".into();
+    assert_eq!(vision.save_job(old).unwrap_err().code, ErrorCode::Conflict);
+    let old = Calibration {
+        revision: 0,
+        ..Calibration::default()
+    };
+    let refused = vision.set_calibration(SIM_CAMERA, old).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Conflict);
+    assert_eq!((vision.jobs(), file()), (stored, written));
+    assert_eq!(vision.calibration(SIM_CAMERA).unwrap(), kept);
+    assert_eq!(
+        vision.set_calibration(SIM_CAMERA, kept.clone()).unwrap(),
+        kept
+    );
+
+    // A deleted job's number is not given again, also after a restart.
+    vision.delete_job(&second.id).unwrap();
+    let again = VisionService::new();
+    again.open(dir.path());
+    assert!(again.save_job(job("New")).unwrap().revision > second.revision);
+}
+
+#[test]
+fn every_change_of_the_set_up_is_announced() {
+    let dir = tempfile::tempdir().unwrap();
+    let bus = Bus::new();
+    let vision = VisionService::with_bus(bus.clone());
+    vision.open(dir.path());
+    let mut heard = bus.subscribe();
+    let mut told = |what: &str| {
+        assert!(
+            matches!(heard.try_recv(), Ok(CoreEvent::Vision {})),
+            "{what} says nothing"
+        );
+        while heard.try_recv().is_ok() {}
+    };
+    let made = vision.practice(false).unwrap();
+    told("a practice job");
+    let mut next = made.clone();
+    next.name = "Table".into();
+    let next = vision.save_job(next).unwrap();
+    told("a saved job");
+    let mut calibration = vision.calibration(SIM_CAMERA).unwrap();
+    calibration.points.pop();
+    vision.set_calibration(SIM_CAMERA, calibration).unwrap();
+    told("a calibration");
+    vision
+        .set_camera_settings(CameraSettings {
+            camera: SIM_CAMERA.into(),
+            hdr: true,
+            ..CameraSettings::default()
+        })
+        .unwrap();
+    told("a camera's settings");
+    vision.show_practice_board(true);
+    told("the practice chessboard");
+    vision.delete_job(&next.id).unwrap();
+    told("a deleted job");
+    // `keep` is the only writer, so a new command cannot forget to say so.
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/service");
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.ends_with("tests.rs") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            !text.contains("write(&inner)") && !text.contains("vision.json"),
+            "{} writes the set-up itself",
+            path.display()
+        );
+    }
+}
+
+/// A camera a job names is listed for what it is: only one the operating system or a disk no
+/// longer has is missing.
+#[test]
+fn a_camera_a_job_names_is_listed_for_what_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let picture = dir.path().join("tray.png");
+    std::fs::write(&picture, b"x").unwrap();
+    let service = VisionService::new();
+    let listed = |id: &str| {
+        let camera = service.camera_of_job(id);
+        (camera.kind, camera.name, camera.missing)
+    };
+    let here = picture.to_string_lossy();
+    assert_eq!(
+        listed(&format!("file:{here}")),
+        (CameraKind::File, "tray.png".into(), false)
+    );
+    assert_eq!(
+        listed(&format!("depth:{here}")),
+        (CameraKind::File, "tray.png".into(), false)
+    );
+    assert_eq!(
+        listed("file:/no/such/tray.png"),
+        (CameraKind::File, "tray.png".into(), true)
+    );
+    assert_eq!(
+        listed("3d:http://10.0.0.5"),
+        (CameraKind::Network, "http://10.0.0.5".into(), false)
+    );
+    assert_eq!(listed("usb:Cam"), (CameraKind::Usb, "Cam".into(), true));
+    assert_eq!(
+        listed("gige:77"),
+        (CameraKind::Industrial, "77".into(), true)
+    );
+    assert!(listed("folder:/no/such").2);
+    let state = service.state();
+    assert!(state
+        .cameras
+        .iter()
+        .any(|c| c.id == SIM_BIN_CAMERA && c.kind == CameraKind::Simulated));
+    assert_eq!(
+        state
+            .cameras
+            .iter()
+            .filter(|c| c.kind == CameraKind::Simulated)
+            .count(),
+        13
+    );
 }

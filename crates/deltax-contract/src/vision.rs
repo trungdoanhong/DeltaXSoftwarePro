@@ -24,6 +24,29 @@ pub enum CameraKind {
     Folder,
     /// An industrial camera: GigE Vision (`gige:<serial>`) or USB3 Vision (`u3v:<serial>`).
     Industrial,
+    /// A 3D camera asked over the network (`3d:<address>`).
+    Network,
+}
+
+impl CameraKind {
+    /// What a camera's id says it is, and the id without its prefix. The only reader of the
+    /// prefixes; an id without one is a camera the operating system names.
+    pub fn of(id: &str) -> (CameraKind, &str) {
+        let Some((prefix, rest)) = id.split_once(':') else {
+            let practice = id == "sim";
+            return (if practice { Self::Simulated } else { Self::Usb }, id);
+        };
+        match prefix {
+            "usb" => (Self::Usb, rest),
+            "sim" => (Self::Simulated, rest),
+            // A depth picture is a file too.
+            "file" | "depth" => (Self::File, rest),
+            "folder" => (Self::Folder, rest),
+            "gige" | "u3v" => (Self::Industrial, rest),
+            "3d" => (Self::Network, rest),
+            _ => (Self::Usb, id),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
@@ -399,6 +422,10 @@ pub struct Calibration {
     /// at the same Z gives parts moved by as much as the robot moved. `None`: a fixed camera.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_arm: Option<[f64; 3]>,
+    /// Goes up with every change; given by the core. A save sends the revision it started
+    /// from and is refused (`Conflict`) when someone else saved meanwhile. 0: never saved.
+    #[serde(default)]
+    pub revision: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
@@ -955,6 +982,64 @@ pub struct VisionJob {
     /// them see is listed once.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub more_cameras: Vec<String>,
+    /// Goes up with every change; given by the core. A save sends the revision it started
+    /// from and is refused (`Conflict`) when someone else saved meanwhile. 0: never saved.
+    #[serde(default)]
+    pub revision: u64,
+}
+
+impl VisionJob {
+    /// Whether `next` differs from this job only in how its parts are found and checked:
+    /// what may change while a program runs. Its camera, belt, names, outlines, kinds and
+    /// pick points stay, and so does any field added later.
+    pub fn only_tuned(&self, next: &VisionJob) -> bool {
+        let mut same = self.clone();
+        same.revision = next.revision;
+        same.image_size = next.image_size;
+        same.region = next.region;
+        same.light = next.light;
+        same.output.order = next.output.order;
+        same.output.max_parts = next.output.max_parts;
+        same.output.keep_failed = next.output.keep_failed;
+        if let (Some(Detector::External(a)), Some(Detector::External(b))) =
+            (&mut same.detector, &next.detector)
+        {
+            a.min_confidence = b.min_confidence;
+            a.timeout_ms = b.timeout_ms;
+            a.max_image_width = b.max_image_width;
+        }
+        for (a, b) in same.parts.iter_mut().zip(&next.parts) {
+            a.color = b.color.clone();
+            let same_way = match (&a.finder, &b.finder) {
+                (Finder::External { class: x }, Finder::External { class: y }) => x == y,
+                (x, y) => std::mem::discriminant(x) == std::mem::discriminant(y),
+            };
+            if same_way {
+                a.finder = b.finder.clone();
+            }
+            a.tolerance = b.tolerance;
+            a.width = b.width;
+            a.length = b.length;
+            a.size_mm = b.size_mm;
+            a.taught_at = b.taught_at;
+            a.enabled = b.enabled;
+            a.font = b.font.clone();
+            // Programs read `Checks.<name>`: the checks there are, and their names, stay.
+            let listed = |checks: &[PartCheck]| -> Vec<(u32, String, bool)> {
+                checks
+                    .iter()
+                    .map(|c| (c.id, c.name.clone(), c.enabled))
+                    .collect()
+            };
+            if listed(&a.checks) == listed(&b.checks) {
+                a.checks = b.checks.clone();
+            }
+            if let (Some(x), Some(y)) = (&mut a.kinds, &b.kinds) {
+                x.min_agree = y.min_agree;
+            }
+        }
+        same == *next
+    }
 }
 
 /// Picking from a bin with a depth camera, robot mm.

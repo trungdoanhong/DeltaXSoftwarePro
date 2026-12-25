@@ -2139,6 +2139,11 @@ pub struct OperatorSetup {
     /// Leaving the operator screen asks for a PIN. The PIN itself is never sent to the UI.
     #[serde(default)]
     pub has_pin: bool,
+    /// Goes up with every change; given by the core. A save sends the revision it started
+    /// from and is refused (`Conflict`) when the setup was changed meanwhile. Choosing a
+    /// product and setting the PIN do not raise it.
+    #[serde(default)]
+    pub revision: u64,
 }
 
 /// One thing the cell makes: the programs to start for it, in order, each on its own device,

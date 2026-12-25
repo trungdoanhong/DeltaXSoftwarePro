@@ -52,7 +52,8 @@ docs/                  engineering guides, product brief, device reference
 src/                   React UI
   api/               ★ types.ts, commands.ts (Api), index.ts, errors.ts, mock/ (browser backend)
   store/             ★ app.ts (reactive snapshot), buffers.ts (log/output rings), ui.ts,
-                       events.ts (fan-out), eventLoop.ts (bootstrap)
+                       events.ts (fan-out), eventLoop.ts (bootstrap), vision.ts (the only
+                       reader of the Vision set-up)
   i18n/              ★ index.ts, shared.ts + one dictionary per UI owner
   styles/            ★ tokens.css (design tokens, light/dark), base.css (utility classes)
   workspace/         ★ panels.ts (panel registry), actions.ts (palette actions)

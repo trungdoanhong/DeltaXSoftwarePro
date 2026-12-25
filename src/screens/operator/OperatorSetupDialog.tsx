@@ -39,13 +39,15 @@ interface InputDraft {
 interface Draft {
   title: string;
   products: OperatorProduct[];
-  product: string | null;
+  /** The setup it started from: a save over a newer one is refused. */
+  revision?: number;
   values: OperatorValue[];
   inputs: InputDraft[];
   camera: string | null;
   openAtStart: boolean;
 }
 
+const NO_JOBS: VisionJob[] = [];
 const EMPTY: OperatorSetup = {
   title: "",
   products: [],
@@ -75,7 +77,7 @@ function toDraft(setup: OperatorSetup): Draft {
       programs: [...p.programs],
       jobs: roles.map((role) => ({ role, job: (p.jobs ?? []).find((j) => j.role.toLowerCase() === role.toLowerCase())?.job ?? "" })),
     })),
-    product: setup.product,
+    revision: setup.revision,
     values: setup.values.map((v) => ({ ...v })),
     inputs: setup.inputs.map((i) => ({
       var: i.var,
@@ -108,7 +110,9 @@ function fromDraft(draft: Draft, hasPin: boolean): { setup: OperatorSetup } | { 
     setup: {
       title: draft.title.trim(),
       products: draft.products.map((p) => ({ ...p, name: p.name.trim(), code: p.code.trim(), jobs: p.jobs.map((j) => ({ ...j, role: j.role.trim() })) })),
-      product: draft.product,
+      // Chosen on the operator screen, by a PLC or a program: never by this dialog.
+      product: null,
+      revision: draft.revision,
       values: draft.values.map((v) => ({ var: v.var.trim(), label: v.label.trim(), unit: v.unit.trim() })),
       inputs,
       camera: draft.camera,
@@ -126,7 +130,7 @@ export function OperatorSetupDialog() {
   const programs = useApp((s) => s.programs);
   const vars = useApp((s) => s.vars);
   const [draft, setDraft] = useState<Draft>(() => toDraft(EMPTY));
-  const [jobs, setJobs] = useState<VisionJob[]>([]);
+  const jobs = useApp((s) => s.vision?.jobs) ?? NO_JOBS;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | ApiError | null>(null);
 
@@ -134,14 +138,6 @@ export function OperatorSetupDialog() {
     if (!open) return;
     setDraft(toDraft(stored ?? EMPTY));
     setError(null);
-    let alive = true;
-    api.visionState().then(
-      (state) => alive && setJobs(state.jobs),
-      () => alive && setJobs([]),
-    );
-    return () => {
-      alive = false;
-    };
     // Only when the dialog opens: later changes of the stored setup are this dialog's own.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -172,9 +168,23 @@ export function OperatorSetupDialog() {
       operatorSetupUi.close();
       if (andOpen) void access.enterOperator();
     } catch (e) {
-      setError(toApiError(e));
+      const refused = toApiError(e);
+      if (refused.code === "busy") setError(t("op.setup.running"));
+      else setError(refused);
     } finally {
       setBusy(false);
+    }
+  };
+
+  /** Someone else saved the setup: start again from theirs. */
+  const reload = async () => {
+    try {
+      const now = await api.operatorSetup();
+      useApp.setState({ operator: now });
+      setDraft(toDraft(now));
+      setError(null);
+    } catch (e) {
+      setError(toApiError(e));
     }
   };
 
@@ -191,6 +201,13 @@ export function OperatorSetupDialog() {
           {typeof error === "string" ? (
             <span className="ws-field-error ops-foot-error" role="alert">
               {error}
+            </span>
+          ) : error?.code === "conflict" ? (
+            <span className="ws-field-error ops-foot-error" role="alert">
+              {t("op.setup.conflict")}{" "}
+              <button type="button" className="btn sm" onClick={() => void reload()}>
+                {t("op.setup.reload")}
+              </button>
             </span>
           ) : error ? (
             <ErrorNote error={error} />

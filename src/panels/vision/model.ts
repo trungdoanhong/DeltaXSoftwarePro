@@ -1,5 +1,6 @@
 // What the Vision panel works out from a job, a camera's calibration and a picture. No React,
 // no API calls: everything here is tested on its own. OWNER: ui-vision.
+import { cameraOf } from "../../api/cameras";
 import type {
   Belt,
   BinPick,
@@ -459,7 +460,7 @@ export function usageLines(job: VisionJob): string[] {
 
 /** Whether `camera` is a depth camera: the practice bin, a depth picture file, a 3D camera's program. */
 export const isDepthCamera = (camera: string | null | undefined) =>
-  !!camera && (camera === "sim:bin" || camera.startsWith("depth:") || camera.startsWith("3d:"));
+  !!camera && cameraOf(camera).depth;
 
 /** A new bin, as the core fills one in: 300 × 200 mm around the robot's centre. */
 export const defaultBin = (): BinPick => ({
@@ -506,7 +507,7 @@ export function withCamera(job: VisionJob, camera: string | null): VisionJob {
 
 /** Whether `camera` has an input line to take pictures on a trigger (the practice belt has a simulated sensor). */
 export const hasTriggerLine = (camera: string | null | undefined) =>
-  !!camera && (camera.startsWith("gige:") || camera.startsWith("u3v:") || camera === "sim:belt");
+  !!camera && (cameraOf(camera).kind === "industrial" || camera === "sim:belt");
 
 /** Whether a part of `parts` reads printed codes or printed text: each part found has a text. */
 export const readsCodes = (parts: readonly VisionPart[]) => parts.some((p) => p.enabled && (p.finder.kind === "code" || p.finder.kind === "text"));

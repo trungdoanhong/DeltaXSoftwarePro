@@ -4,6 +4,7 @@
 
 import { create } from "zustand";
 import type {
+  ApiError,
   AppInfo,
   CellState,
   CoreEvent,
@@ -19,6 +20,7 @@ import type {
   ProjectInfo,
   Settings,
   VarEntry,
+  VisionState,
   WorkerInfo,
 } from "../api/types";
 
@@ -39,6 +41,10 @@ export interface AppState {
   vars: Record<string, VarEntry>;
   /** What the operator screen of the open project shows. */
   operator: OperatorSetup | null;
+  /** Vision's jobs, calibrations and cameras; null until first read (`store/vision.ts`). */
+  vision: VisionState | null;
+  /** Why they could not be read, when the last try failed. */
+  visionError: ApiError | null;
   mcp: McpStatus | null;
   /** Most recent AI tool calls, newest last (max 50). */
   mcpActivity: McpActivity[];
@@ -60,6 +66,8 @@ export const useApp = create<AppState>(() => ({
   workers: {},
   vars: {},
   operator: null,
+  vision: null,
+  visionError: null,
   mcp: null,
   mcpActivity: [],
 }));
@@ -108,6 +116,8 @@ function reduce(state: AppState, e: CoreEvent): AppState {
       return { ...state, vars };
     }
     case "project":
+      // Another project's jobs say nothing about this one.
+      if (state.project?.path !== e.project.path) state = { ...state, vision: null, visionError: null };
       return { ...state, project: e.project };
     case "settings":
       return { ...state, settings: e.settings };

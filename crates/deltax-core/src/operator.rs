@@ -108,6 +108,7 @@ impl OperatorStore {
             }
         }
         if changed {
+            stored.setup.revision += 1;
             save(&inner.dir, &stored)?;
             inner.stored = stored;
         }
@@ -137,7 +138,18 @@ impl OperatorStore {
     ) -> Result<OperatorSetup> {
         let mut inner = self.inner.lock();
         let mut stored = inner.stored.clone();
+        let now = &inner.stored.setup;
+        if next.revision != now.revision {
+            return Err(Error::stale(
+                "the operator setup",
+                now.revision,
+                next.revision,
+            ));
+        }
         stored.setup = checked(next, programs, &mut stored.next_product)?;
+        if stored.setup != *now || inner.problem.is_some() {
+            stored.setup.revision += 1;
+        }
         save(&inner.dir, &stored)?;
         inner.stored = stored;
         inner.problem = None;

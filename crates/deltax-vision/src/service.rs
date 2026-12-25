@@ -123,23 +123,30 @@ pub fn is_depth_camera(camera: &str) -> bool {
 
 /// True for the ids of industrial cameras (GigE Vision, USB3 Vision).
 pub fn is_industrial(camera: &str) -> bool {
-    camera.starts_with("gige:") || camera.starts_with("u3v:")
+    CameraKind::of(camera).0 == CameraKind::Industrial
 }
 
-/// True for the cameras the app draws itself.
+/// The cameras the app draws itself, as they are listed.
+const PRACTICE_CAMERAS: [(&str, &str); 13] = [
+    (SIM_CAMERA, "Practice camera"),
+    (SIM_BELT_CAMERA, "Practice belt"),
+    (SIM_SHAPES_CAMERA, "Practice shapes"),
+    (SIM_CHECKS_CAMERA, "Practice checks"),
+    (SIM_CODES_CAMERA, "Practice codes"),
+    (SIM_TEXT_CAMERA, "Practice text"),
+    (SIM_SHINY_CAMERA, "Practice glossy"),
+    (SIM_CLEAR_CAMERA, "Practice clear"),
+    (SIM_BIN_CAMERA, "Practice bin (3D)"),
+    (SIM_KINDS_CAMERA, "Practice look-alikes"),
+    (SIM_ARM_CAMERA, "Practice on the arm"),
+    (SIM_LEFT_CAMERA, "Practice wide, left"),
+    (SIM_RIGHT_CAMERA, "Practice wide, right"),
+];
+
+/// True for the cameras over a scene of the practice hall: every one the app draws but the bin,
+/// which has a place of its own.
 pub fn is_practice_camera(camera: &str) -> bool {
-    camera == SIM_CAMERA
-        || camera == SIM_BELT_CAMERA
-        || camera == SIM_SHAPES_CAMERA
-        || camera == SIM_CHECKS_CAMERA
-        || camera == SIM_CODES_CAMERA
-        || camera == SIM_TEXT_CAMERA
-        || camera == SIM_SHINY_CAMERA
-        || camera == SIM_CLEAR_CAMERA
-        || camera == SIM_ARM_CAMERA
-        || camera == SIM_LEFT_CAMERA
-        || camera == SIM_RIGHT_CAMERA
-        || camera == SIM_KINDS_CAMERA
+    camera != SIM_BIN_CAMERA && PRACTICE_CAMERAS.iter().any(|(id, _)| *id == camera)
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -155,6 +162,8 @@ struct Stored {
     /// The number of the last job made (see `next_id`).
     #[serde(skip_serializing_if = "is_zero")]
     last_job: u32,
+    /// The highest revision given to a job or a calibration: one counter, never reused.
+    revision: u64,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -220,6 +229,8 @@ pub struct SearchFound {
 }
 
 pub struct VisionService {
+    /// Told of every change of the set-up, whoever made it.
+    bus: Bus,
     inner: Mutex<Inner>,
     scene: Scene,
     /// The table of the shapes practice camera.
@@ -294,7 +305,13 @@ impl Default for VisionService {
 
 impl VisionService {
     pub fn new() -> Self {
+        Self::with_bus(Bus::new())
+    }
+
+    /// A service whose changes are announced on `bus`.
+    pub fn with_bus(bus: Bus) -> Self {
         Self {
+            bus,
             inner: Mutex::new(Inner::default()),
             scene: Scene::new(),
             shapes: Scene::shapes(),
@@ -348,6 +365,12 @@ impl VisionService {
             setup.calibration = calib::solved(setup.calibration.clone());
         }
         keep_practice_speed(&mut inner.stored);
+        let Stored { jobs, setups, .. } = &inner.stored;
+        let given = jobs.iter().map(|j| j.revision);
+        let highest = given
+            .chain(setups.iter().map(|s| s.calibration.revision))
+            .max();
+        inner.stored.revision = inner.stored.revision.max(highest.unwrap_or(0));
         drop(inner);
         self.last.lock().clear();
         self.load_practice_parts();
@@ -355,6 +378,21 @@ impl VisionService {
         // Another project's hall: its practice parts laid out afresh.
         self.world.lock().reset();
         self.launch_detectors();
+    }
+
+    /// Write the set-up and say that it changed: the only way it is saved. Said also when
+    /// writing failed, since what the app works with has changed.
+    fn keep(&self, inner: &Inner) -> Result<()> {
+        let kept = write(inner);
+        self.bus.emit(CoreEvent::Vision {});
+        kept
+    }
+}
+
+impl Stored {
+    fn next_revision(&mut self) -> u64 {
+        self.revision += 1;
+        self.revision
     }
 }
 
@@ -404,7 +442,7 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-fn save(inner: &Inner) -> Result<()> {
+fn write(inner: &Inner) -> Result<()> {
     let Some(dir) = &inner.dir else {
         return Ok(());
     };

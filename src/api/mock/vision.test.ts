@@ -53,6 +53,9 @@ const blank = (name: string): VisionJob => ({
   output: { list: "Parts", order: "nearestRobot", maxParts: null },
 });
 
+/** The revision the table camera's calibration is at: a new one replaces it. */
+const tableRevision = async () => (await api.visionState()).setups.find((s) => s.camera === SIM_CAMERA)?.calibration.revision;
+
 describe("mock vision slice", () => {
   it("the practice camera maps pixels and robot positions both ways", () => {
     for (const item of SCENE_ITEMS) {
@@ -255,16 +258,16 @@ describe("mock vision slice", () => {
       fit: null,
       updatedMs: null,
     };
-    const stored = await api.visionSetCalibration(SIM_CAMERA, calibration);
+    const stored = await api.visionSetCalibration(SIM_CAMERA, { ...calibration, revision: await tableRevision() });
     expect(stored.fit?.kind).toBe("board");
     expect(stored.fit?.boardScale).toBeCloseTo(1, 6);
     expect(stored.fit?.checkMaxMm).toBeLessThan(1e-6);
     // A square size typed wrong shows as a board scale far from 1.
     const wrong = await api.visionFindBoard(SIM_CAMERA, { ...spec, squareMm: 20 });
-    const off = await api.visionSetCalibration(SIM_CAMERA, { ...calibration, board: wrong });
+    const off = await api.visionSetCalibration(SIM_CAMERA, { ...calibration, revision: stored.revision, board: wrong });
     expect(off.fit?.boardScale).toBeCloseTo(0.75, 6);
     // A board alone is kept: the marks come next.
-    await api.visionSetCalibration(SIM_CAMERA, { ...calibration, points: [] });
+    await api.visionSetCalibration(SIM_CAMERA, { ...calibration, revision: off.revision, points: [] });
     expect((await api.visionState()).setups.find((s) => s.camera === SIM_CAMERA)?.calibration.board).not.toBeNull();
     await api.visionPracticeBoard(false);
   });
@@ -285,6 +288,7 @@ describe("mock vision slice", () => {
       };
     };
     const stored = await api.visionSetCalibration(SIM_CAMERA, {
+      revision: await tableRevision(),
       points: [],
       mirrored: false,
       robot: null,
@@ -493,9 +497,9 @@ describe("mock vision slice", () => {
     const belt = job.belt!;
     const travel = await api.visionSaveJob({ ...job, belt: { ...belt, pictures: { kind: "travel", mm: 40 } } });
     expect(travel.belt?.pictures).toEqual({ kind: "travel", mm: 40 });
-    expect((await rejection(api.visionSaveJob({ ...job, belt: { ...belt, pictures: { kind: "travel", mm: 0 } } }))).code).toBe("invalidArgument");
+    expect((await rejection(api.visionSaveJob({ ...travel, belt: { ...belt, pictures: { kind: "travel", mm: 0 } } }))).code).toBe("invalidArgument");
     const sensor = { kind: "line" as const, line: 0, falling: false, strobe: 1 };
-    expect((await api.visionSaveJob({ ...job, belt: { ...belt, pictures: sensor } })).belt?.pictures).toEqual(sensor);
+    expect((await api.visionSaveJob({ ...travel, belt: { ...belt, pictures: sensor } })).belt?.pictures).toEqual(sensor);
     expect((await rejection(api.visionSaveJob({ ...job, belt: { ...belt, pictures: { ...sensor, strobe: 0 } } }))).code).toBe("invalidArgument");
     // The table camera has no input line.
     const table = { ...job, camera: SIM_CAMERA, belt: { ...belt, pictures: sensor } };
@@ -599,12 +603,12 @@ describe("mock vision slice", () => {
     expect(clear.every((f) => f.tilt === 0)).toBe(true);
     const anyTilt = await api.visionSaveJob({ ...job, bin: { ...job.bin!, maxTilt: null } });
     expect((await api.visionFrame(anyTilt.id, { image: false })).found.some((f) => f.tilt === 34 && !f.unclear)).toBe(true);
-    await api.visionSaveJob(job);
+    const back = await api.visionSaveJob({ ...job, revision: anyTilt.revision });
     // A spot on the picture: where the depth camera sees it.
     const [, , depth] = await api.visionDepthPoint(job.id, [320, 240]);
     expect(depth).toBeGreaterThan(0);
     // Two points do not calibrate; a part drawn as a sample, or not found by its top, is refused.
-    const two = await api.visionSaveJob({ ...job, bin: { ...job.bin!, points: job.bin!.points.slice(0, 2) } });
+    const two = await api.visionSaveJob({ ...back, bin: { ...job.bin!, points: job.bin!.points.slice(0, 2) } });
     expect(two.bin?.fit).toBeNull();
     expect((await rejection(api.visionTeach(job.id, { x: 10, y: 10, width: 40, height: 40 }))).code).toBe("invalidArgument");
     const plain = { ...job.parts[0], finder: { kind: "brightness" as const, brighter: true, threshold: 128 } };

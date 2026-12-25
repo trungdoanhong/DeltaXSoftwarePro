@@ -6,11 +6,12 @@ import { IconAlertTriangle, IconCamera, IconCheck, IconPlus, IconTrash } from "@
 import { robotInUse } from "../../store/inUse";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api";
+import { cameraOf } from "../../api/cameras";
 import type { TeachBox, TeachBy, TeachProposal, TextReads, VisionJob, VisionRegion } from "../../api/types";
 import { ErrorNote } from "../../components/ErrorNote";
 import { Spinner } from "../../components/Spinner";
 import { useT } from "../../i18n";
-import { useDevices } from "../../store/app";
+import { useApp, useDevices } from "../../store/app";
 import { ui, useUi } from "../../store/ui";
 import type { PanelProps } from "../../workspace/panels";
 import { BinCalibration, BinSection } from "./BinStep";
@@ -42,7 +43,7 @@ import { PracticeStart, type PracticeKind } from "./PracticeStart";
 import { RunStep } from "./RunStep";
 import { isTypingTarget } from "../control/jog";
 import { taskReporter, useTask } from "../../workspace/tasks";
-import { useDetectors, usePicture, useVision } from "./useVision";
+import { pictureKey, useDetectors, usePicture, useVision } from "./useVision";
 import "./VisionPanel.css";
 
 /** From this width on the picture and the step stand side by side. */
@@ -103,7 +104,8 @@ export function VisionPanel(_props: PanelProps) {
     robots.find((d) => d.config.id === setup?.calibration.robot) ??
     robotInUse(robots, active);
   // A proposal talks about the picture it was taught on: hold that picture.
-  const picture = usePicture(job, live && !proposal, vision.revision, root);
+  const picture = usePicture(job, live && !proposal, pictureKey(job, vision.state, vision.turns), root);
+  const running = useApp((s) => s.cell.running.map((id) => s.programs[id]?.name || id).join(", "));
   const frame = picture.frame;
   const attempt = useTask(s => s.observer?.attempt);
   useEffect(() => {
@@ -137,7 +139,7 @@ export function VisionPanel(_props: PanelProps) {
 
   // A folder of pictures as the camera: ← and → show the picture before and after, while
   // focus is in the panel and not in a field.
-  const folderCamera = job?.camera?.startsWith("folder:") ? job.camera : null;
+  const folderCamera = job?.camera && cameraOf(job.camera).kind === "folder" ? job.camera : null;
   const keys = useRef({ folderCamera, step: vision.stepFolder });
   keys.current = { folderCamera, step: vision.stepFolder };
   const shown = vision.state !== null && job !== null;
@@ -465,6 +467,12 @@ export function VisionPanel(_props: PanelProps) {
         )}
       </header>
 
+      {running && (
+        <p className="vis-note warn vis-running" role="status">
+          {t("vision.running", { programs: running })}
+        </p>
+      )}
+
       <nav className="vis-steps" role="tablist" aria-label={t("panel.vision.title")}>
         {STEPS.map((id, index) => (
           <button
@@ -646,7 +654,7 @@ export function VisionPanel(_props: PanelProps) {
               <p className="vis-note">{t("vision.picture.none")}</p>
             )
           ) : step === "output" ? (
-            <OutputStep job={job} jobs={jobs} revision={vision.revision} saveJob={saveJob} beltWay={calibration?.fit?.belt ?? null} />
+            <OutputStep job={job} jobs={jobs} revision={pictureKey(job, vision.state, vision.turns)} saveJob={saveJob} beltWay={calibration?.fit?.belt ?? null} />
           ) : (
             <RunStep job={job} states={states} goTo={goTo} />
           )}

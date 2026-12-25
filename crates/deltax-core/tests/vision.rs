@@ -551,3 +551,73 @@ async fn a_program_empties_the_practice_bin_without_touching_its_walls() {
     assert!(engine.practice_pile().boxes.is_empty());
     engine.shutdown().await;
 }
+
+/// Where a part is picked must not move under a robot on its way there; a line still
+/// adjusts how its parts are found and checked while it runs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn while_a_program_runs_a_job_is_only_tuned() {
+    let manual = || CommandOrigin::Manual;
+    let dir = tempfile::tempdir().expect("temp dir");
+    let engine = open_engine(&dir).await;
+    let job = engine.vision_practice(false, manual()).unwrap();
+    let calibration = engine.vision_state().setups[0].calibration.clone();
+    let program = engine
+        .create_program(
+            "Line",
+            Some("waitUntil(#Release == 1, 60000)\n".into()),
+            manual(),
+        )
+        .unwrap();
+    let mut events = engine.subscribe();
+    engine
+        .run_program(&program.id, RunOptions::default(), manual())
+        .unwrap();
+
+    let mut moved = job.clone();
+    moved.camera = Some("sim:belt".into());
+    let refused = engine.vision_save_job(moved, manual()).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::CellAuto);
+    assert!(refused.message.contains("“Line”"), "{}", refused.message);
+    let mut shifted = calibration.clone();
+    shifted.points[0].robot[0] += 5.0;
+    let camera = job.camera.clone().unwrap();
+    let waits = [
+        engine
+            .vision_set_calibration(&camera, shifted, manual())
+            .unwrap_err(),
+        engine.vision_delete_job(&job.id, manual()).unwrap_err(),
+        engine.vision_practice(false, manual()).unwrap_err(),
+        engine
+            .vision_train_kinds(&job.id, job.parts[0].id, manual())
+            .await
+            .unwrap_err(),
+    ];
+    for refused in waits {
+        assert_eq!(refused.code, ErrorCode::CellAuto, "{}", refused.message);
+    }
+    assert_eq!(engine.vision_state().jobs, std::slice::from_ref(&job));
+    assert_eq!(engine.vision_state().setups[0].calibration, calibration);
+
+    let mut tuned = job.clone();
+    tuned.parts[0].tolerance = 0.12;
+    let tuned = engine.vision_save_job(tuned, manual()).unwrap();
+    // Every window hears of it, and the program's output says so.
+    let (mut announced, mut told) = (false, false);
+    while !(announced && told) {
+        let event = tokio::time::timeout(Duration::from_secs(5), events.recv())
+            .await
+            .expect("both are said");
+        match event.unwrap() {
+            CoreEvent::Vision {} => announced = true,
+            CoreEvent::WorkerOutput { output } => told |= output.text.contains(&tuned.name),
+            _ => {}
+        }
+    }
+
+    engine
+        .set_var("Release", VarValue::Number(1.0), false, manual())
+        .unwrap();
+    finished(&engine, &program.id).await;
+    engine.vision_delete_job(&job.id, manual()).unwrap();
+    engine.shutdown().await;
+}

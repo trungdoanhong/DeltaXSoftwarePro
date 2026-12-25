@@ -529,6 +529,8 @@ async fn a_part_is_read_in_the_coordinates_of_the_robot_that_takes_it() {
             points: first.points.clone(),
             robot: Some(robot.clone()),
             image_size: first.image_size,
+            // The first robot takes over the calibration that named none.
+            revision: if n == 0 { first.revision } else { 0 },
             ..Calibration::default()
         };
         if n == 1 {

@@ -926,7 +926,7 @@ async fn what_run_starts_is_never_guessed_and_stop_always_finds_it() {
     // The id of a deleted product is never given again.
     let mut one = engine.operator_setup();
     one.products.pop();
-    engine.set_operator_setup(one.clone(), manual()).unwrap();
+    let mut one = engine.set_operator_setup(one, manual()).unwrap();
     one.products.push(product("C", &[&short]));
     let saved = engine.set_operator_setup(one, manual()).unwrap();
     assert!(!setup.products.iter().any(|p| p.id == saved.products[1].id));

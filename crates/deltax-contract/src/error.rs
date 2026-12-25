@@ -98,6 +98,13 @@ impl Error {
     pub fn timeout(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::Timeout, message)
     }
+    /// `what` was saved by someone else since the caller read revision `sent` of it.
+    pub fn stale(what: impl std::fmt::Display, is: u64, sent: u64) -> Self {
+        Self::new(
+            ErrorCode::Conflict,
+            format!("{what} is at revision {is}, not {sent}: it was saved by someone else"),
+        )
+    }
     pub fn is(&self, code: ErrorCode) -> bool {
         self.code == code
     }

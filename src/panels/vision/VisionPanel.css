@@ -176,6 +176,12 @@
   padding: var(--gap-sm) var(--gap-md);
   border-bottom: 1px solid var(--border);
 }
+.vis-running {
+  flex: none;
+  margin: 0;
+  padding: var(--gap-sm) var(--gap-md);
+  border-bottom: 1px solid var(--border);
+}
 .vis-bar .select {
   max-width: 180px;
 }

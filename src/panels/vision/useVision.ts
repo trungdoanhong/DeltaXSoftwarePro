@@ -1,12 +1,13 @@
 // The Vision panel's link to the core: the jobs and calibrations of the open project, and
 // the picture of one job, taken again and again while "Live" is on. OWNER: ui-vision.
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { api } from "../../api";
 import { toApiError } from "../../api/errors";
 import type { ApiError, Calibration, CameraSettings, ExternalState, VisionFrame, VisionJob, VisionState } from "../../api/types";
-import { cellUi } from "../../features/cellmap/cellStore";
+import { t } from "../../i18n";
 import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
+import { patchVision, refreshVision, takeVision, withJob } from "../../store/vision";
 import { replaceSetup } from "./model";
 
 /** Width the core scales pictures down to before sending them to the panel. */
@@ -19,8 +20,8 @@ const DETECTOR_PAUSE = 1000;
 export interface Vision {
   state: VisionState | null;
   error: ApiError | null;
-  /** Bumped whenever something the picture depends on was saved. */
-  revision: number;
+  /** What was done here that shows in the pictures and is no job, calibration or setting: another picture of a folder, an address given. */
+  turns: number;
   reload: () => Promise<void>;
   /** Save a job (create it when its id is empty). Resolves with the saved job, or null. */
   saveJob: (job: VisionJob) => Promise<VisionJob | null>;
@@ -50,89 +51,113 @@ export interface Vision {
   takeState: (state: VisionState) => void;
 }
 
+/** The revision a save sends when it was made over `revision`: the newest that came of it by this panel's own saves. */
+export function follow(own: ReadonlyMap<string, number>, id: string, revision: number): number {
+  for (;;) {
+    const next = own.get(`${id}@${revision}`);
+    if (next === undefined) return revision;
+    revision = next;
+  }
+}
+
+/** Everything the picture of `job` depends on: it changes when a new picture has to be taken. */
+export function pictureKey(job: VisionJob | null, state: VisionState | null, turns: number): string {
+  if (!job || !state) return "";
+  const cameras = [job.camera, ...(job.moreCameras ?? [])];
+  return JSON.stringify([
+    job.revision ?? 0,
+    state.setups.filter((s) => cameras.includes(s.camera)).map((s) => s.calibration.revision ?? 0),
+    state.cameraSettings.filter((s) => cameras.includes(s.camera)),
+    state.practiceBoard ?? false,
+    turns,
+  ]);
+}
+
 export function useVision(): Vision {
   const project = useApp((s) => s.project?.path ?? null);
-  const [state, setState] = useState<VisionState | null>(null);
-  const [error, setError] = useState<ApiError | null>(null);
-  const [revision, setRevision] = useState(0);
-  // Saves go to the core one after the other; only the newest answer is taken over.
+  const stored = useApp((s) => s.vision);
+  const error = useApp((s) => s.visionError);
+  const [turns, setTurns] = useState(0);
+  // Edits the core has not answered yet, by job: shown over what is stored.
+  const [drafts, setDrafts] = useState<Record<string, VisionJob>>({});
+  // Saves go to the core one after the other; a job's newest answer is taken over.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const newest = useRef(0);
+  const newest = useRef(new Map<string, number>());
+  const own = useRef(new Map<string, number>());
 
-  const reload = useCallback(async () => {
-    try {
-      setState(await api.visionState());
-      setError(null);
-    } catch (e) {
-      setError(toApiError(e));
-    }
+  useEffect(() => {
+    setDrafts({});
+    newest.current.clear();
+    own.current.clear();
+  }, [project]);
+
+  const state = useMemo(
+    () => (stored ? { ...stored, jobs: stored.jobs.map((j) => drafts[j.id] ?? j) } : null),
+    [stored, drafts],
+  );
+  const drop = useCallback(
+    (id: string) =>
+      setDrafts((all) => {
+        if (!(id in all)) return all;
+        const { [id]: _, ...rest } = all;
+        return rest;
+      }),
+    [],
+  );
+  const inTurn = useCallback(<T,>(call: () => Promise<T>): Promise<T> => {
+    const done = queue.current.then(call);
+    queue.current = done.catch(() => {});
+    return done;
   }, []);
-
-  useEffect(() => {
-    setState(null);
-    void reload();
-  }, [project, reload]);
-
-  // The workspace view draws what the jobs and calibrations say: tell it when they change.
-  const [jobs, setups] = [state?.jobs, state?.setups];
-  useEffect(() => {
-    if (jobs) cellUi.visionChanged();
-  }, [jobs, setups]);
-
-  // The newest state, for a save that has to know which cameras are listed.
-  const latest = useRef(state);
-  latest.current = state;
 
   const saveJob = useCallback(
     (job: VisionJob) => {
-      const turn = ++newest.current;
+      const { id } = job;
+      const turn = (newest.current.get(id) ?? 0) + 1;
+      newest.current.set(id, turn);
       // Show the change at once; the core's answer follows.
-      if (job.id) setState((s) => (s ? { ...s, jobs: s.jobs.map((j) => (j.id === job.id ? job : j)) } : s));
-      const done = queue.current.then(async () => {
+      if (id) setDrafts((all) => ({ ...all, [id]: job }));
+      return inTurn(async () => {
+        const last = () => newest.current.get(id) === turn;
+        const from = job.revision ?? 0;
+        const sent = follow(own.current, id, from);
         try {
-          const saved = await api.visionSaveJob(job);
-          if (turn === newest.current || !job.id) {
-            setState((s) => {
-              if (!s) return s;
-              const known = s.jobs.some((j) => j.id === saved.id);
-              return { ...s, jobs: known ? s.jobs.map((j) => (j.id === saved.id ? saved : j)) : [...s.jobs, saved] };
-            });
-          }
-          setRevision((n) => n + 1);
+          const saved = await api.visionSaveJob({ ...job, revision: sent });
+          const now = saved.revision ?? 0;
+          if (id && now !== sent) own.current.set(`${id}@${sent}`, now);
+          patchVision((v) => ({ ...v, jobs: withJob(v.jobs, saved) }));
+          if (last()) drop(id);
           // A picture file or folder the list does not name yet: the core lists it now.
-          const camera = saved.camera;
-          if (camera && !(latest.current?.cameras ?? []).some((c) => c.id === camera)) await reload();
+          if (saved.camera && !(useApp.getState().vision?.cameras ?? []).some((c) => c.id === saved.camera)) await refreshVision();
           return saved;
         } catch (e) {
-          ui.toastError(e);
-          await reload();
+          await refreshVision();
+          drop(id);
+          const now = useApp.getState().vision?.jobs.find((j) => j.id === id)?.revision;
+          if (toApiError(e).code === "conflict" && now !== undefined && now !== sent) ui.toast("warning", t("vision.conflict", { name: job.name }));
+          else ui.toastError(e);
           return null;
         }
       });
-      queue.current = done;
-      return done;
     },
-    [reload],
+    [drop, inTurn],
   );
 
   // A call that saves the job in the core: in turn with the saves, the job shown replaced.
-  const jobCall = useCallback((call: () => Promise<VisionJob>) => {
-    // An older save answering later must not put back the job without what this call changed.
-    ++newest.current;
-    const done = queue.current.then(async () => {
-      try {
-        const saved = await call();
-        setState((s) => (s ? { ...s, jobs: s.jobs.map((j) => (j.id === saved.id ? saved : j)) } : s));
-        setRevision((n) => n + 1);
-        return saved;
-      } catch (e) {
-        ui.toastError(e);
-        return null;
-      }
-    });
-    queue.current = done;
-    return done;
-  }, []);
+  const jobCall = useCallback(
+    (call: () => Promise<VisionJob>) =>
+      inTurn(async () => {
+        try {
+          const saved = await call();
+          patchVision((v) => ({ ...v, jobs: withJob(v.jobs, saved) }));
+          return saved;
+        } catch (e) {
+          ui.toastError(e);
+          return null;
+        }
+      }),
+    [inTurn],
+  );
   const addKindExample = useCallback(
     (job: string, part: number, kind: string, at: [number, number]) => jobCall(() => api.visionAddKindExample(job, part, kind, at)),
     [jobCall],
@@ -145,110 +170,83 @@ export function useVision(): Vision {
     [jobCall],
   );
 
-  const deleteJob = useCallback(
-    async (id: string) => {
-      try {
-        await api.visionDeleteJob(id);
-      } catch (e) {
-        ui.toastError(e);
-      }
-      await reload();
-    },
-    [reload],
-  );
+  const deleteJob = useCallback(async (id: string) => {
+    try {
+      await api.visionDeleteJob(id);
+    } catch (e) {
+      ui.toastError(e);
+    }
+    await refreshVision();
+  }, []);
 
   const setCalibration = useCallback(
-    async (camera: string, calibration: Calibration) => {
-      try {
-        const saved = await api.visionSetCalibration(camera, calibration);
-        setState((s) => {
-          if (!s) return s;
-          return { ...s, setups: replaceSetup(s.setups, camera, saved) };
-        });
-        setRevision((n) => n + 1);
-      } catch (e) {
-        ui.toastError(e);
-        await reload();
-      }
-    },
-    [reload],
+    (camera: string, calibration: Calibration) =>
+      inTurn(async () => {
+        try {
+          const saved = await api.visionSetCalibration(camera, calibration);
+          patchVision((v) => ({ ...v, setups: replaceSetup(v.setups, camera, saved) }));
+        } catch (e) {
+          if (toApiError(e).code === "conflict") {
+            const name = useApp.getState().vision?.cameras.find((c) => c.id === camera)?.name ?? camera;
+            ui.toast("warning", t("vision.conflict", { name }));
+          } else ui.toastError(e);
+          await refreshVision();
+        }
+      }),
+    [inTurn],
   );
 
   const practice = useCallback(async (belt?: boolean, checks?: boolean, codes?: boolean, shiny?: boolean, bin?: boolean, text?: boolean, wide?: boolean, kinds?: boolean) => {
     try {
       const job = await api.visionPractice(belt, checks, codes, shiny, bin, text, wide, kinds);
-      await reload();
-      setRevision((n) => n + 1);
+      await refreshVision();
       return job;
     } catch (e) {
       ui.toastError(e);
       return null;
     }
-  }, [reload]);
+  }, []);
 
-  /** Show the chessboard on the practice cameras (or the parts again). */
-  const practiceBoard = useCallback(async (on: boolean) => {
+  /** Take over the state a call answers with. */
+  const stateCall = useCallback(async (call: () => Promise<VisionState>, turned = false) => {
     try {
-      const next = await api.visionPracticeBoard(on);
-      setState(next);
-      setRevision((n) => n + 1);
+      takeVision(await call());
+      if (turned) setTurns((n) => n + 1);
     } catch (e) {
       ui.toastError(e);
     }
   }, []);
+  const practiceBoard = useCallback((on: boolean) => stateCall(() => api.visionPracticeBoard(on)), [stateCall]);
 
   const [searching, setSearching] = useState(false);
   const findCameras = useCallback(async () => {
     setSearching(true);
-    try {
-      setState(await api.visionFindCameras());
-    } catch (e) {
-      ui.toastError(e);
-    } finally {
+    await stateCall(() => api.visionFindCameras());
+    setSearching(false);
+  }, [stateCall]);
+  const takeAddress = useCallback(
+    async (camera: string) => {
+      setSearching(true);
+      await stateCall(() => api.visionCameraTakeAddress(camera), true);
       setSearching(false);
-    }
-  }, []);
-
-  const setCameraSettings = useCallback(async (settings: CameraSettings) => {
-    try {
-      setState(await api.visionSetCameraSettings(settings));
-      setRevision((n) => n + 1);
-    } catch (e) {
-      ui.toastError(e);
-    }
-  }, []);
-
-  const takeAddress = useCallback(async (camera: string) => {
-    setSearching(true);
-    try {
-      setState(await api.visionCameraTakeAddress(camera));
-      setRevision((n) => n + 1);
-    } catch (e) {
-      ui.toastError(e);
-    } finally {
-      setSearching(false);
-    }
-  }, []);
-
-  const stepFolder = useCallback(async (camera: string, by: number) => {
-    try {
-      setState(await api.visionStepFolder(camera, by));
-      setRevision((n) => n + 1);
-    } catch (e) {
-      ui.toastError(e);
-    }
-  }, []);
-
+    },
+    [stateCall],
+  );
+  const setCameraSettings = useCallback(
+    (settings: CameraSettings) => stateCall(() => api.visionSetCameraSettings(settings)),
+    [stateCall],
+  );
+  const stepFolder = useCallback((camera: string, by: number) => stateCall(() => api.visionStepFolder(camera, by), true), [stateCall]);
   const takeState = useCallback((next: VisionState) => {
-    setState(next);
-    setRevision((n) => n + 1);
+    takeVision(next);
+    setTurns((n) => n + 1);
   }, []);
 
   return {
     state,
     error,
-    revision,
-    reload,
+    turns,
+    reload: refreshVision,
     takeState,
     saveJob,
     learnCheck,
@@ -277,12 +275,12 @@ export interface Picture {
 
 /**
  * The picture of a job. Live: one picture after the other, paused while the panel is not
- * on screen. Not live: one picture whenever `revision` changes or `shoot` is called.
+ * on screen. Not live: one picture whenever `key` changes (`pictureKey`) or `shoot` is called.
  */
 export function usePicture(
   job: VisionJob | null,
   live: boolean,
-  revision: number,
+  key: string,
   root: RefObject<HTMLElement | null>,
 ): Picture {
   const [frame, setFrame] = useState<VisionFrame | null>(null);
@@ -339,7 +337,7 @@ export function usePicture(
       stopped = true;
       clearTimeout(timer);
     };
-  }, [id, camera, live, revision, nonce]);
+  }, [id, camera, live, key, nonce]);
 
   const shoot = useCallback(() => setNonce((n) => n + 1), []);
   return { frame, error, waiting, shoot };

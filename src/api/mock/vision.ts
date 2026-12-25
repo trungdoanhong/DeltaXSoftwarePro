@@ -37,7 +37,8 @@ import type {
 } from "../types";
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { db, delay, fail, now, type VisionApi } from "./state";
+import { cameraOf as readCamera } from "../cameras";
+import { db, delay, emit, fail, now, type VisionApi } from "./state";
 import { defaultBin, formatFits, formatNeeds, isDepthCamera, knownChars, suggestFormat, topPart } from "../../panels/vision/model";
 import { applyPlane, cellLayoutOf, degreesOf, planeBetween, planeThroughCameras, turnPlane, USUAL_REACH, type Plane } from "./vision/cellLayout";
 import { applyMatrix, boardCalibration, solved } from "./vision/calib";
@@ -131,16 +132,29 @@ interface Store {
   cameraSettings: CameraSettings[];
   /** Practice parts from 3D files, with their GLB in base64. */
   parts: { part: PracticePart; glb: string }[];
+  /** The highest revision given to a job or a calibration: one counter, never reused. */
+  revision: number;
 }
 
 const stores = new Map<string, Store>();
 let frames = 0;
 /** The practice cameras show the chessboard instead of parts. */
 let practiceBoard = false;
-const practiceCamera = (camera: string) =>
-  [SIM_CAMERA, SIM_BELT_CAMERA, SIM_CODES_CAMERA, SIM_TEXT_CAMERA, SIM_SHINY_CAMERA, SIM_CLEAR_CAMERA, SIM_ARM_CAMERA, SIM_LEFT_CAMERA, SIM_RIGHT_CAMERA, SIM_KINDS_CAMERA].includes(
-    camera,
-  );
+/** The cameras the app draws, as the core lists them. */
+const PRACTICE_CAMERAS = [
+  [SIM_CAMERA, "Practice camera"],
+  [SIM_BELT_CAMERA, "Practice belt"],
+  [SIM_CODES_CAMERA, "Practice codes"],
+  [SIM_TEXT_CAMERA, "Practice text"],
+  [SIM_SHINY_CAMERA, "Practice glossy"],
+  [SIM_CLEAR_CAMERA, "Practice clear"],
+  [SIM_BIN_CAMERA, "Practice bin (3D)"],
+  [SIM_KINDS_CAMERA, "Practice look-alikes"],
+  [SIM_ARM_CAMERA, "Practice on the arm"],
+  [SIM_LEFT_CAMERA, "Practice wide, left"],
+  [SIM_RIGHT_CAMERA, "Practice wide, right"],
+] as const;
+const practiceCamera = (camera: string) => camera !== SIM_BIN_CAMERA && PRACTICE_CAMERAS.some(([id]) => id === camera);
 
 /** The mock's industrial cameras: one ready, one outside the computer's network. */
 export const MOCK_GIGE = "gige:MOCK01";
@@ -166,10 +180,59 @@ const industrial: CameraInfo[] = [
 function store(): Store {
   let found = stores.get(db.project.path);
   if (!found) {
-    found = { setups: [], jobs: [], cameraSettings: [], parts: [] };
+    found = { setups: [], jobs: [], cameraSettings: [], parts: [], revision: 0 };
     stores.set(db.project.path, found);
   }
   return found;
+}
+
+/** The set-up changed: every window asks for it again. */
+const changed = () => emit({ kind: "vision" });
+
+/** The name of a program that runs now, as the core's messages say it. */
+const runningProgram = () => {
+  const id = db.cell.running[0];
+  return id === undefined ? null : db.programs.get(id)?.meta.name || id;
+};
+function noneRuns(what: string) {
+  const program = runningProgram();
+  if (program) fail("cellAuto", `Stop “${program}” before ${what}.`);
+}
+const stale = (what: string, is: number, sent: number): never =>
+  fail("conflict", `${what} is at revision ${is}, not ${sent}: it was saved by someone else`);
+
+/** The core's `VisionJob::only_tuned`: how parts are found and checked, and nothing else. */
+export function onlyTuned(now: VisionJob, next: VisionJob): boolean {
+  const same = copy(now);
+  Object.assign(same, { revision: next.revision, imageSize: next.imageSize, region: next.region, light: next.light });
+  Object.assign(same.output, { order: next.output.order, maxParts: next.output.maxParts, keepFailed: next.output.keepFailed });
+  if (same.detector && next.detector) {
+    const { minConfidence, timeoutMs, maxImageWidth } = next.detector;
+    Object.assign(same.detector, { minConfidence, timeoutMs, maxImageWidth });
+  }
+  const listed = (p: VisionPart) => JSON.stringify((p.checks ?? []).map((c) => [c.id, c.name, c.enabled]));
+  same.parts.forEach((a, i) => {
+    const b = next.parts[i];
+    if (!b) return;
+    const { color, tolerance, width, length, sizeMm, taughtAt, enabled, font } = b;
+    Object.assign(a, { color, tolerance, width, length, sizeMm, taughtAt, enabled, font });
+    const [x, y] = [a.finder, b.finder];
+    if (x.kind === y.kind && !(x.kind === "external" && y.kind === "external" && x.type !== y.type)) a.finder = y;
+    if (listed(a) === listed(b)) a.checks = b.checks;
+    if (a.kinds && b.kinds) a.kinds.minAgree = b.kinds.minAgree;
+  });
+  return sameValue(same, next);
+}
+
+/** Equal whatever the order of the fields; a field that is absent, null or its plain value counts the same. */
+function sameValue(a: unknown, b: unknown): boolean {
+  const plain = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.length ? v.map(plain) : null;
+    if (v === null || typeof v !== "object") return v === false || v === undefined ? null : v;
+    const fields = Object.entries(v).map(([k, x]) => [k, plain(x)] as const).filter(([, x]) => x !== null);
+    return fields.length ? Object.fromEntries(fields.sort(([x], [y]) => (x < y ? -1 : 1))) : null;
+  };
+  return JSON.stringify(plain(a)) === JSON.stringify(plain(b));
 }
 
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -758,7 +821,7 @@ function practiceKinds(): VisionJob {
   const parts = base.parts.map((p, n) =>
     n === 0 ? trainKinds({ ...p, kinds: { names: [...PRACTICE_KINDS], samples, trained: null, minAgree: 0.66 } }) : { ...p, enabled: false },
   );
-  return saveJob({ ...base, id: existing?.id ?? "", name: KINDS_PRACTICE_JOB, camera: SIM_KINDS_CAMERA, parts, output: { ...base.output, list: "Kinds" } });
+  return putJob({ ...base, id: existing?.id ?? "", name: KINDS_PRACTICE_JOB, camera: SIM_KINDS_CAMERA, parts, output: { ...base.output, list: "Kinds" } });
 }
 
 /** Whether `part` reads `text`: its format fits and it knows every character. */
@@ -1089,7 +1152,7 @@ function saveJob(input: VisionJob): VisionJob {
     if (pictures.line > 15 || (pictures.strobe ?? 0) > 15) fail("invalidArgument", "A camera's lines are numbered from 0 to 15 (Line0, Line1 …).");
     if (pictures.strobe === pictures.line) fail("invalidArgument", "The strobe needs an output line of its own, not the trigger's input line.");
     const camera = job.camera ?? "";
-    if (camera && !camera.startsWith("gige:") && !camera.startsWith("u3v:") && camera !== SIM_BELT_CAMERA)
+    if (camera && readCamera(camera).kind !== "industrial" && camera !== SIM_BELT_CAMERA)
       fail(
         "invalidArgument",
         'Only an industrial camera has an input line to take pictures on a trigger (the practice belt has a simulated sensor). Choose "When a program asks" or "Every … mm of belt" for this camera.',
@@ -1173,16 +1236,37 @@ function saveJob(input: VisionJob): VisionJob {
     let n = 1;
     while (jobs.some((j) => j.id === `job-${n}`)) n++;
     job.id = `job-${n}`;
+    job.revision = ++store().revision;
     jobs.push(job);
   } else {
     const index = jobs.findIndex((j) => j.id === job.id);
     if (index < 0) fail("notFound", `vision job ${job.id} not found`);
     const before = jobs[index];
     if (before.camera !== job.camera && JSON.stringify(before.imageSize) === JSON.stringify(job.imageSize)) job.imageSize = null;
+    if ((before.revision ?? 0) !== (job.revision ?? 0)) stale(`vision job "${before.name}"`, before.revision ?? 0, job.revision ?? 0);
+    if (sameValue(before, job)) return copy(before);
+    const program = runningProgram();
+    if (program) {
+      if (!onlyTuned(before, job))
+        fail(
+          "cellAuto",
+          `Stop “${program}” first: while a program runs, only how the parts of “${before.name}” are found and checked can be tuned; its camera, belt, names, outlines, kinds and pick points stay.`,
+        );
+      const text = `Vision job “${job.name}” was changed while this program runs: its next picture uses it.`;
+      for (const id of db.cell.running) emit({ kind: "workerOutput", output: { program: id, ts: now(), level: "info", line: null, text } });
+    }
+    job.revision = ++store().revision;
     jobs[index] = job;
   }
+  changed();
   return copy(job);
 }
+
+/** A ready-made job over the one it replaces, whatever became of that. */
+const putJob = (job: VisionJob) => saveJob({ ...job, revision: store().jobs.find((j) => j.id === job.id)?.revision });
+/** A ready-made calibration over the camera's own. */
+const putCalibration = (camera: string, calibration: Calibration) =>
+  setCalibration(camera, { ...calibration, revision: store().setups.find((x) => x.camera === camera)?.calibration.revision });
 
 function setCalibration(camera: string, input: Calibration): Calibration {
   const calibration = solved({
@@ -1195,8 +1279,15 @@ function setCalibration(camera: string, input: Calibration): Calibration {
   const same = (x: CameraSetup) =>
     x.camera === camera && (!x.calibration.robot || !calibration.robot || x.calibration.robot === calibration.robot);
   const at = s.setups.findIndex(same);
+  const before = s.setups[at]?.calibration;
+  if (before) {
+    if ((before.revision ?? 0) !== (calibration.revision ?? 0)) stale(`the calibration of camera ${camera}`, before.revision ?? 0, calibration.revision ?? 0);
+    if (sameValue(before, { ...calibration, updatedMs: before.updatedMs })) return copy(before);
+  }
   s.setups = s.setups.filter((x) => !same(x));
+  calibration.revision = calibration.points.length || calibration.board ? ++s.revision : 0;
   if (calibration.points.length || calibration.board) s.setups.splice(at < 0 ? s.setups.length : at, 0, { camera, calibration });
+  changed();
   return copy(calibration);
 }
 
@@ -1318,7 +1409,7 @@ function teachShape(
 }
 
 function practice(belt: boolean): VisionJob {
-  return saveJob(practiceJob(belt));
+  return putJob(practiceJob(belt));
 }
 
 /** The practice job, not saved yet. */
@@ -1363,7 +1454,7 @@ function calibratePractice(camera: string) {
     [60, 40],
     [-60, 40],
   ];
-  setCalibration(camera, {
+  putCalibration(camera, {
     points: corners.map((robot) => ({ image: toPixel(robot[0], robot[1]), robot, check: false })),
     mirrored: false,
     robot: null,
@@ -1415,7 +1506,7 @@ function practiceChecks(): VisionJob {
       { id: 3, name: "Surface", kind: { type: "compare", area: null, threshold: 40 }, min: null, max: 1, enabled: true },
     ],
   });
-  return saveJob(job);
+  return putJob(job);
 }
 
 /** A line of text taught from a box round it, as the core does: a new part reading its format, or more characters for `box.part`. */
@@ -1483,7 +1574,7 @@ function practiceText(): VisionJob {
     enabled: true,
     font: { height, dark: true, glyphs },
   });
-  return saveJob({
+  return putJob({
     id: existing?.id ?? "",
     name: TEXT_PRACTICE_JOB,
     camera: SIM_TEXT_CAMERA,
@@ -1511,7 +1602,7 @@ function practiceCodes(): VisionJob {
     sizeMm: null,
     enabled: true,
   });
-  return saveJob({
+  return putJob({
     id: existing?.id ?? "",
     name: CODES_PRACTICE_JOB,
     camera: SIM_CODES_CAMERA,
@@ -1622,7 +1713,7 @@ function practiceBin(): VisionJob {
     camera: [x, -y, 460],
     robot: [x, y, -400],
   });
-  return saveJob({
+  return putJob({
     id: existing?.id ?? "",
     name: BIN_PRACTICE_JOB,
     camera: SIM_BIN_CAMERA,
@@ -1645,7 +1736,7 @@ function practiceShiny(): VisionJob {
   const make = (name: string, camera: string, list: string, light: { glare: boolean; backlight: boolean }) => {
     calibratePractice(camera);
     const existing = store().jobs.find((j) => j.name === name);
-    return saveJob({ ...base, id: existing?.id ?? "", name, camera, light, output: { ...base.output, list } });
+    return putJob({ ...base, id: existing?.id ?? "", name, camera, light, output: { ...base.output, list } });
   };
   const glossy = make(GLOSSY_PRACTICE_JOB, SIM_SHINY_CAMERA, "Glossy", { glare: true, backlight: false });
   make(CLEAR_PRACTICE_JOB, SIM_CLEAR_CAMERA, "Clear", { glare: false, backlight: true });
@@ -1662,7 +1753,7 @@ function practiceWide(): VisionJob {
   const base = practiceJob(false);
   const make = (name: string, camera: string, list: string, more: string[]) => {
     const existing = store().jobs.find((j) => j.name === name);
-    return saveJob({ ...base, id: existing?.id ?? "", name, camera, moreCameras: more, output: { ...base.output, list } });
+    return putJob({ ...base, id: existing?.id ?? "", name, camera, moreCameras: more, output: { ...base.output, list } });
   };
   for (const camera of [SIM_ARM_CAMERA, SIM_LEFT_CAMERA, SIM_RIGHT_CAMERA]) calibratePractice(camera);
   const setup = store().setups.find((s) => s.camera === SIM_ARM_CAMERA);
@@ -1678,31 +1769,14 @@ export const visionMock: VisionApi = {
   ...homeMock,
   visionState: async () => {
     const s = store();
-    const cameras: CameraInfo[] = [
-      { id: SIM_CAMERA, name: "Practice camera", kind: "simulated" },
-      { id: SIM_BELT_CAMERA, name: "Practice belt", kind: "simulated" },
-      { id: SIM_CODES_CAMERA, name: "Practice codes", kind: "simulated" },
-      { id: SIM_TEXT_CAMERA, name: "Practice text", kind: "simulated" },
-      { id: SIM_SHINY_CAMERA, name: "Practice glossy", kind: "simulated" },
-      { id: SIM_CLEAR_CAMERA, name: "Practice clear", kind: "simulated" },
-      { id: SIM_BIN_CAMERA, name: "Practice bin (3D)", kind: "simulated" },
-      { id: SIM_ARM_CAMERA, name: "Practice on the arm", kind: "simulated" },
-      { id: SIM_LEFT_CAMERA, name: "Practice wide, left", kind: "simulated" },
-      { id: SIM_RIGHT_CAMERA, name: "Practice wide, right", kind: "simulated" },
-      { id: SIM_KINDS_CAMERA, name: "Practice look-alikes", kind: "simulated" },
-    ];
-    cameras.push(...industrial);
-    for (const job of s.jobs) {
-      if (!job.camera || cameras.some((c) => c.id === job.camera)) continue;
-      if (job.camera.startsWith("folder:")) {
-        const dir = job.camera.slice("folder:".length);
-        cameras.push({ id: job.camera, name: dir.split(/[\\/]/).pop() || dir, kind: "folder", folder: folderPlace(dir) });
-        continue;
-      }
-      const file = job.camera.startsWith("file:");
-      const name = file ? (job.camera.split(/[\\/]/).pop() ?? job.camera) : job.camera.replace(/^(usb|gige|u3v):/, "");
-      const kind = file ? "file" : /^(gige|u3v):/.test(job.camera) ? "industrial" : "usb";
-      cameras.push(file ? { id: job.camera, name, kind } : { id: job.camera, name, kind, missing: true });
+    const cameras: CameraInfo[] = [...PRACTICE_CAMERAS.map(([id, name]) => ({ id, name, kind: "simulated" as const })), ...industrial];
+    for (const id of s.jobs.flatMap((j) => [...(j.camera ? [j.camera] : []), ...(j.moreCameras ?? [])])) {
+      if (cameras.some((c) => c.id === id)) continue;
+      const { kind, rest } = readCamera(id);
+      const name = kind === "file" || kind === "folder" ? rest.split(/[\\/]/).pop() || rest : rest;
+      if (kind === "folder") cameras.push({ id, name, kind, folder: folderPlace(rest) });
+      else if (kind === "file" || kind === "network") cameras.push({ id, name, kind });
+      else cameras.push({ id, name, kind, missing: true });
     }
     return copy({
       cameras,
@@ -1748,11 +1822,16 @@ export const visionMock: VisionApi = {
   },
   visionSaveJob: async (job) => saveJob(job),
   visionDeleteJob: async (id) => {
+    noneRuns("deleting a vision job");
     const s = store();
     if (!s.jobs.some((j) => j.id === id)) fail("notFound", `vision job ${id} not found`);
     s.jobs = s.jobs.filter((j) => j.id !== id);
+    changed();
   },
-  visionSetCalibration: async (camera, calibration) => setCalibration(camera, calibration),
+  visionSetCalibration: async (camera, calibration) => {
+    noneRuns("changing a camera's calibration");
+    return setCalibration(camera, calibration);
+  },
   visionFrame: async (name, options) => {
     await delay(15);
     const job = jobOf(name);
@@ -1852,6 +1931,7 @@ export const visionMock: VisionApi = {
     return copy(detection);
   },
   visionAddKindExample: async (name, partId, kindName, at) => {
+    noneRuns("changing the kinds of a part");
     await delay(30);
     const job = jobOf(name);
     const part = job.parts.find((p) => p.id === partId);
@@ -1873,6 +1953,7 @@ export const visionMock: VisionApi = {
     return saveJob({ ...job, parts: job.parts.map((p) => (p.id === partId ? { ...p, kinds: next } : p)) });
   },
   visionTrainKinds: async (name, partId) => {
+    noneRuns("changing the kinds of a part");
     await delay(30);
     const job = jobOf(name);
     const part = job.parts.find((p) => p.id === partId);
@@ -1882,6 +1963,7 @@ export const visionMock: VisionApi = {
   },
   visionPracticeLayout: async () => ++kindsLayout,
   visionPractice: async (belt, checks, codes, shiny, bin, text, wide, kinds) => {
+    noneRuns("making a practice job");
     if (kinds) return practiceKinds();
     if (wide) return practiceWide();
     if (text) return practiceText();
@@ -1940,6 +2022,7 @@ export const visionMock: VisionApi = {
   },
   visionPracticeBoard: async (on) => {
     practiceBoard = on;
+    changed();
     return visionMock.visionState();
   },
   visionFindCameras: async () => {
@@ -1969,6 +2052,7 @@ export const visionMock: VisionApi = {
     s.cameraSettings = s.cameraSettings.filter((c) => c.camera !== settings.camera);
     if (!emptySettings(settings))
       s.cameraSettings.push(copy(settings));
+    changed();
     return visionMock.visionState();
   },
   visionAddPracticePart: async (name, glbBase64) => {
@@ -1985,6 +2069,7 @@ export const visionMock: VisionApi = {
       s.parts.map((p) => p.part),
     );
     s.parts.push({ part: { id, name: trimmed, ...read }, glb: glbBase64.trim() });
+    changed();
     return visionMock.visionState();
   },
   visionRemovePracticePart: async (id) => {
@@ -1997,6 +2082,7 @@ export const visionMock: VisionApi = {
         if (!c.simParts.parts.length) c.simParts = null;
       }
     s.cameraSettings = s.cameraSettings.filter((c) => !emptySettings(c));
+    changed();
     return visionMock.visionState();
   },
   visionPracticePartFile: async (id) => {

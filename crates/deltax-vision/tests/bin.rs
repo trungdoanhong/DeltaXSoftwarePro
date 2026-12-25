@@ -127,6 +127,7 @@ fn the_depth_camera_is_calibrated_from_the_points_touched() {
     }
     job.bin.as_mut().unwrap().points = points.clone();
     let saved = vision.save_job(job.clone()).unwrap();
+    job.revision = saved.revision;
     let fit = saved.bin.unwrap().fit.unwrap();
     assert!(fit.rms_mm < 0.5, "{}", fit.rms_mm);
     for p in &points {
@@ -147,13 +148,9 @@ fn the_depth_camera_is_calibrated_from_the_points_touched() {
     assert!(off < 1.0, "seen {seen:?}, is {:?}", p.camera);
     // Two points: no fit; three in a line: refused.
     job.bin.as_mut().unwrap().points = points[..2].to_vec();
-    assert!(vision
-        .save_job(job.clone())
-        .unwrap()
-        .bin
-        .unwrap()
-        .fit
-        .is_none());
+    let two = vision.save_job(job.clone()).unwrap();
+    job.revision = two.revision;
+    assert!(two.bin.unwrap().fit.is_none());
     let line: Vec<DepthPoint> = (0..3)
         .map(|i| DepthPoint {
             pixel: [0.0, 0.0],

@@ -44,6 +44,7 @@ export function load(): Stored {
 
 export function save(stored: Stored): OperatorSetup {
   writeJson(key(), stored);
+  emit({ kind: "operator" });
   return view(stored);
 }
 
@@ -108,6 +109,8 @@ export function checkedSetup(next: OperatorSetup, programs: ProgramMeta[]): Oper
     product.id = `product-${n}`;
     ids.add(product.id);
   }
+  // Chosen with `operatorSelectProduct`, never by saving the setup.
+  setup.product = load().setup.product;
   if (!setup.product || !ids.has(setup.product)) setup.product = setup.products[0]?.id ?? null;
   if (setup.values.length > 24) fail("invalidArgument", "At most 24 values to show.");
   setup.values = setup.values.map((v) => ({ var: v.var.trim(), label: v.label.trim(), unit: v.unit.trim() }));
@@ -179,7 +182,6 @@ export async function select(id: string): Promise<OperatorSetup> {
   }
   const saved = save({ ...stored, setup: { ...stored.setup, product: id } });
   if (busy) noteChangeover([...list.map((p) => p.id)], { id: next.id, name: next.name });
-  emit({ kind: "operator" });
   return saved;
 }
 

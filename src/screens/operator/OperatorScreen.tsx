@@ -25,6 +25,7 @@ import { clockTime } from "../../components/platform";
 import { useT } from "../../i18n";
 import { useApp, useDevices } from "../../store/app";
 import { ui } from "../../store/ui";
+import { refreshVision } from "../../store/vision";
 import { ResetFaultDialog } from "../workbench/FaultBanner";
 import type { ProgramDoc } from "../../api/types";
 import { elapsed, operatorView, runList, setupProblems, type OperatorView, type Phase, type SetupProblem } from "./model";
@@ -61,8 +62,8 @@ const PHASE_TONE: Record<Phase, string> = {
 const SETUP_EVERY = 4000;
 
 /**
- * What Run's programs need that is not set up yet: their sources and the Vision jobs are read
- * when the list changes and every few seconds. Null until first known.
+ * What Run's programs need that is not set up yet: their sources are read when the list
+ * changes, the cameras every few seconds. Null until first known.
  */
 function useSetupProblems(setup: ReturnType<typeof useApp.getState>["operator"]): SetupProblem[] | null {
   const programs = useApp((s) => s.programs);
@@ -71,7 +72,7 @@ function useSetupProblems(setup: ReturnType<typeof useApp.getState>["operator"])
   // Read again when a program of the list is saved.
   const key = list.map((p) => `${p.id}@${p.revision}`).join(",");
   const [docs, setDocs] = useState<ProgramDoc[] | null>(null);
-  const [jobs, setJobs] = useState<{ id: string; name: string; camera: string | null }[] | null>(null);
+  const vision = useApp((s) => s.vision);
 
   useEffect(() => {
     let stopped = false;
@@ -84,26 +85,18 @@ function useSetupProblems(setup: ReturnType<typeof useApp.getState>["operator"])
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` stands for the list
   }, [key]);
 
+  // Changes are announced; a cable pulled out of a camera is not.
   useEffect(() => {
-    let stopped = false;
-    const look = () =>
-      api
-        .visionState()
-        .then((state) => !stopped && setJobs(state.jobs.map(({ id, name, camera }) => ({ id, name, camera }))))
-        .catch(() => !stopped && setJobs([]));
-    void look();
-    const timer = setInterval(() => !document.hidden && void look(), SETUP_EVERY);
-    return () => {
-      stopped = true;
-      clearInterval(timer);
-    };
+    void refreshVision();
+    const timer = setInterval(() => !document.hidden && void refreshVision(), SETUP_EVERY);
+    return () => clearInterval(timer);
   }, []);
 
   return useMemo(
-    () => (docs && jobs
-        ? setupProblems({ programs: docs.map((d) => ({ ...d, meta: programs[d.meta.id] ?? d.meta })), jobs, product, devices })
+    () => (docs && vision
+        ? setupProblems({ programs: docs.map((d) => ({ ...d, meta: programs[d.meta.id] ?? d.meta })), jobs: vision.jobs, cameras: vision.cameras, product, devices })
         : null),
-    [docs, programs, jobs, product, devices],
+    [docs, programs, vision, product, devices],
   );
 }
 
@@ -244,9 +237,11 @@ function Band({ view, now, failed }: { view: OperatorView; now: number; failed: 
     case "notSetUp":
       text = t("op.band.notSetUp", {
         what: view.problems
-          .map((p) =>
-            p.kind === "noCamera" ? t("op.band.notSetUp.noCamera", { job: p.job }) : t("op.band.notSetUp.notChecked", { program: p.program, robot: p.robot }),
-          )
+          .map((p) => {
+            if (p.kind === "noCamera") return t("op.band.notSetUp.noCamera", { job: p.job });
+            if (p.kind === "cameraMissing") return t("op.band.notSetUp.cameraMissing", { job: p.job, camera: p.camera });
+            return t("op.band.notSetUp.notChecked", { program: p.program, robot: p.robot });
+          })
           .join("; "),
       });
       break;

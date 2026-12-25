@@ -4,6 +4,7 @@
 // touched with the tool. OWNER: ui-vision.
 import { IconTrash } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
+import { cameraOf } from "../../api/cameras";
 import { api } from "../../api";
 import { toApiError } from "../../api/errors";
 import type { ApiError, BinPick, DepthLens, DepthPoint, DeviceInfo, VisionFrame, VisionJob, VisionPart } from "../../api/types";
@@ -43,7 +44,7 @@ export function BinSection({ job, bin, saveJob, counts }: SectionProps) {
       />
     </label>
   );
-  const file = job.camera?.startsWith("depth:") ?? false;
+  const file = cameraOf(job.camera ?? "").kind === "file";
   const lens: DepthLens = bin.lens ?? { fx: 580, fy: 580, cx: 320, cy: 240, mmPerUnit: 1 };
   const setLens = (patch: Partial<DepthLens>) => setBin({ lens: { ...lens, ...patch } });
   const nextId = Math.max(0, ...job.parts.map((p) => p.id)) + 1;

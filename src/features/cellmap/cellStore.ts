@@ -1,5 +1,4 @@
-// Whether the workspace view draws the cell around the robot, and a sign that the vision
-// jobs or calibrations changed (the Vision panel raises it; the view then reads them again).
+// Whether the workspace view draws the cell around the robot.
 // OWNER: ui-cellmap.
 import { create } from "zustand";
 
@@ -15,11 +14,9 @@ function storedShow(): boolean {
 
 interface CellStore {
   show: boolean;
-  /** Goes up whenever the vision jobs or calibrations may have changed. */
-  changes: number;
 }
 
-export const useCellStore = create<CellStore>(() => ({ show: storedShow(), changes: 0 }));
+export const useCellStore = create<CellStore>(() => ({ show: storedShow() }));
 
 export const cellUi = {
   setShow(show: boolean) {
@@ -30,6 +27,4 @@ export const cellUi = {
       // Nowhere to keep it: the choice lasts until the window closes.
     }
   },
-  /** The vision jobs or calibrations changed. */
-  visionChanged: () => useCellStore.setState((s) => ({ changes: s.changes + 1 })),
 };

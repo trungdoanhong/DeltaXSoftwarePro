@@ -25,7 +25,7 @@ interface Props {
   /** Every job of the project: another one may watch the same belt. */
   jobs?: VisionJob[];
   /** Changes when the job or its calibration was saved: an old test says nothing then. */
-  revision: number;
+  revision: string;
   /** The belt's way the calibration measured (robot coordinates), when it did. */
   beltWay?: [number, number] | null;
   saveJob: (job: VisionJob) => void;

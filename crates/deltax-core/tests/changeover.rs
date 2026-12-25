@@ -316,3 +316,49 @@ async fn a_code_on_the_tray_changes_the_product_while_the_cell_runs() {
     assert!(error.message.contains("LOT 4471-B"), "{error:?}");
     engine.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_old_copy_of_the_setup_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open_engine(&dir).await;
+    let look = engine
+        .create_program("Look", Some("PRINT 1\n".into()), manual())
+        .unwrap();
+    let setup = OperatorSetup {
+        products: vec![
+            product("Round", "", &look.id, &[]),
+            product("Square", "", &look.id, &[]),
+        ],
+        ..OperatorSetup::default()
+    };
+    let first = engine.set_operator_setup(setup, manual()).unwrap();
+    // Choosing a product is not a change of the setup: an open dialog can still be saved,
+    // and does not bring the old product back.
+    engine
+        .operator_select_product("product-2", manual())
+        .unwrap();
+    let mut titled = first.clone();
+    titled.title = "Line 1".into();
+    let second = engine.set_operator_setup(titled, manual()).unwrap();
+    assert_eq!(second.product.as_deref(), Some("product-2"));
+    assert!(second.revision > first.revision);
+
+    let mut old = first;
+    old.title = "Line 2".into();
+    let refused = engine.set_operator_setup(old, manual()).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Conflict);
+    assert_eq!(engine.operator_setup(), second);
+    // Saved again without a change: nobody else's copy gets old.
+    assert_eq!(
+        engine.set_operator_setup(second.clone(), manual()).unwrap(),
+        second
+    );
+    // A renamed program changes the setup too.
+    engine.rename_program(&look.id, "Search", manual()).unwrap();
+    let renamed = engine.operator_setup();
+    assert_eq!(
+        renamed.revision > second.revision,
+        renamed.products != second.products
+    );
+    engine.shutdown().await;
+}

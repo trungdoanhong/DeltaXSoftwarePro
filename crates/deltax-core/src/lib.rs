@@ -157,7 +157,7 @@ impl Engine {
         let devices = DeviceManager::new(bus.clone(), links.clone(), profiles.clone());
         devices.set_safety(settings.get().safety);
         devices.replace_all(project.devices()).await;
-        let vision = Arc::new(VisionService::new());
+        let vision = Arc::new(VisionService::with_bus(bus.clone()));
         // Detector commands a project wants to run are allowed per computer, never by the
         // project itself.
         vision.use_detector_approvals(data_dir.join(DETECTOR_APPROVALS));

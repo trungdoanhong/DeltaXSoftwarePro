@@ -43,6 +43,7 @@ export const operator: Dicts = {
     "op.band.details": "Details",
     "op.band.notSetUp": "Not ready to run: {what}. Tell the engineer.",
     "op.band.notSetUp.noCamera": "the camera job “{job}” has no camera yet",
+    "op.band.notSetUp.cameraMissing": "camera “{camera}” of “{job}” is not found (is it plugged in?)",
     "op.band.notSetUp.notChecked": "“{program}” has not been checked on {robot} yet",
 
     // ── actions ──
@@ -150,6 +151,9 @@ export const operator: Dicts = {
     "op.setup.saveOpen": "Save and open",
     "op.setup.saved": "Operator screen saved",
     "op.setup.badNumber": "{name}: min, max and step must be numbers.",
+    "op.setup.conflict": "The setup was changed elsewhere since you opened this window. Yours is not saved.",
+    "op.setup.reload": "Load the saved setup",
+    "op.setup.running": "The cell is running: stop it before changing the programs Run starts.",
   },
   vi: {
     "op.subtitle": "Màn hình vận hành",
@@ -190,6 +194,7 @@ export const operator: Dicts = {
     "op.band.details": "Chi tiết",
     "op.band.notSetUp": "Chưa chạy được: {what}. Báo kỹ sư.",
     "op.band.notSetUp.noCamera": "job camera “{job}” chưa có camera",
+    "op.band.notSetUp.cameraMissing": "không tìm thấy camera “{camera}” của “{job}” (đã cắm chưa?)",
     "op.band.notSetUp.notChecked": "“{program}” chưa được kiểm trên {robot}",
 
     "op.product": "Sản phẩm",
@@ -291,5 +296,8 @@ export const operator: Dicts = {
     "op.setup.saveOpen": "Lưu và mở",
     "op.setup.saved": "Đã lưu màn hình vận hành",
     "op.setup.badNumber": "{name}: nhỏ nhất, lớn nhất và bước phải là số.",
+    "op.setup.conflict": "Thiết lập đã được thay đổi ở nơi khác sau khi bạn mở cửa sổ này. Bản của bạn chưa được lưu.",
+    "op.setup.reload": "Tải bản đã lưu",
+    "op.setup.running": "Cell đang chạy: hãy dừng trước khi đổi các chương trình mà nút Chạy khởi động.",
   },
 };
