@@ -59,6 +59,18 @@ pub struct DeviceManager {
     shared: Arc<Shared>,
 }
 
+/// A kind of device as a sentence calls it.
+fn kind_word(kind: DeviceKind) -> &'static str {
+    match kind {
+        DeviceKind::Robot => "robot",
+        DeviceKind::Conveyor => "conveyor",
+        DeviceKind::Encoder => "encoder",
+        DeviceKind::Slider => "slider",
+        DeviceKind::Io => "PLC or I/O module",
+        DeviceKind::Generic => "plain device",
+    }
+}
+
 impl DeviceManager {
     /// Must be called inside a tokio runtime.
     pub fn new(
@@ -324,6 +336,17 @@ impl DeviceManager {
             }
         }
         let retyped = core.config.profile != config.profile;
+        // Programs know a device by its id, and the id says what it is: `robot0` stays a robot.
+        if let Some(kind) = protocol.as_ref().map(|p| p.info().kind) {
+            let old = core.config.kind;
+            if retyped && kind != old && ![kind, old].contains(&DeviceKind::Generic) {
+                return Err(Error::invalid(format!(
+                    "{} is a {}: remove it and add the other device",
+                    config.id,
+                    kind_word(old)
+                )));
+            }
+        }
         let mut config = config;
         if retyped {
             // What was set for the old model (a tighter workspace, a safe Z, the tool) does

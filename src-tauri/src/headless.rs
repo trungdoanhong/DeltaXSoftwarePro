@@ -7,7 +7,7 @@
 //! engineer password, which the interface only lets an engineer change) and `deltax-pro remote
 //! detectors` (allow the commands that start external detectors: any program, so only here).
 
-use crate::{logging, MCP_SHUTDOWN_TIMEOUT, SHUTDOWN_TIMEOUT};
+use crate::{logging, start_services, MCP_SHUTDOWN_TIMEOUT, SHUTDOWN_TIMEOUT};
 use deltax_core::access::AccessStore;
 use deltax_core::vision::launch;
 use deltax_core::{CommandOrigin, Engine};
@@ -149,6 +149,7 @@ async fn run(options: Options) -> Result<(), String> {
         None => Engine::new(data_dir.clone()).await,
     }
     .map_err(|e| e.to_string())?;
+    start_services(&engine);
     let info = engine.app_info();
     tracing::info!(data_dir = %data_dir.display(), version = %info.version, "engine ready (no window)");
     println!(
@@ -440,6 +441,20 @@ fn password(data_dir: &std::path::Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Both ways to start the app start the same services beside the engine.
+    #[test]
+    fn a_window_or_none_the_same_services_run() {
+        let shell = include_str!("lib.rs");
+        let serve = include_str!("headless.rs");
+        let serve = &serve[..serve.rfind("#[cfg(test)]").unwrap()];
+        assert_eq!(shell.matches("start_services(&engine);").count(), 1);
+        assert_eq!(serve.matches("start_services(&engine);").count(), 1);
+        for service in ["awake::watch(", "plugin_store_check("] {
+            assert_eq!(shell.matches(service).count(), 1, "{service}");
+            assert_eq!(serve.matches(service).count(), 0, "{service}");
+        }
+    }
 
     fn args(text: &str) -> impl Iterator<Item = String> + '_ {
         text.split_whitespace().map(str::to_string)

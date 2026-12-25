@@ -105,6 +105,8 @@ pub struct Engine {
     /// What plugins do now: which may control the cell, their helper programs.
     plugin_now: plugin_rights::PluginRuntime,
     started: std::time::Instant,
+    /// Whether Run would start, and when that was looked at (see `run_would_start`).
+    run_answer: Mutex<Option<(std::time::Instant, bool)>>,
     mcp_status: Mutex<McpStatus>,
     /// "Allow AI control" for this run only, never saved (`deltax-pro mcp --headless
     /// --allow-control`).
@@ -211,6 +213,7 @@ impl Engine {
             production,
             line,
             started: std::time::Instant::now(),
+            run_answer: Mutex::new(None),
             mcp_status: Mutex::new(McpStatus {
                 enabled: mcp.enabled,
                 allow_control: mcp.allow_control,
@@ -1414,16 +1417,9 @@ impl Engine {
         Ok(started)
     }
 
-    /// Start `list` in order, each program with its own device; `what` names the action in
-    /// the errors. Refused, with every reason at once, while one of them runs or a device
-    /// one of them is set to is not connected. When one fails to start, those started before
-    /// it are stopped again.
-    async fn run_list(
-        &self,
-        list: &[ProgramMeta],
-        what: &str,
-        origin: CommandOrigin,
-    ) -> Result<Vec<WorkerInfo>> {
+    /// Why Run would refuse `list` now, and how many of these are programs nobody checked on
+    /// the machine yet. The PLC door's Ready is the same answer.
+    fn run_problems(&self, list: &[ProgramMeta]) -> (Vec<String>, usize) {
         let devices = self.devices.devices();
         let mut problems = Vec::new();
         let mut unchecked = 0;
@@ -1463,6 +1459,20 @@ impl Engine {
                 }
             }
         }
+        (problems, unchecked)
+    }
+
+    /// Start `list` in order, each program with its own device; `what` names the action in
+    /// the errors. Refused, with every reason at once, while one of them runs or a device
+    /// one of them is set to is not connected. When one fails to start, those started before
+    /// it are stopped again.
+    async fn run_list(
+        &self,
+        list: &[ProgramMeta],
+        what: &str,
+        origin: CommandOrigin,
+    ) -> Result<Vec<WorkerInfo>> {
+        let (problems, unchecked) = self.run_problems(list);
         if !problems.is_empty() {
             let code = if problems.iter().any(|p| p.ends_with("is running")) {
                 ErrorCode::Busy
@@ -2300,6 +2310,27 @@ impl Engine {
     }
 }
 
+/// How long the answer of [`Engine::run_would_start`] holds: a PLC may ask a hundred times a
+/// second, and the answer reads the programs.
+const RUN_ANSWER_HOLDS: std::time::Duration = std::time::Duration::from_millis(200);
+
+impl Engine {
+    /// Whether Run would start what the operator screen runs.
+    fn run_would_start(&self) -> bool {
+        let mut held = self.run_answer.lock();
+        if let Some((at, answer)) = *held {
+            if at.elapsed() < RUN_ANSWER_HOLDS {
+                return answer;
+            }
+        }
+        let answer = self
+            .operator_programs()
+            .is_ok_and(|(list, _)| !list.is_empty() && self.run_problems(&list).0.is_empty());
+        *held = Some((std::time::Instant::now(), answer));
+        answer
+    }
+}
+
 impl line::LineHost for Engine {
     fn cell_view(&self) -> line::CellView {
         let cell = self.devices.cell_state();
@@ -2310,9 +2341,6 @@ impl line::LineHost for Engine {
             .as_ref()
             .and_then(|id| setup.products.iter().position(|p| p.id == *id))
             .map_or(0, |index| index as u16 + 1);
-        let something_to_run = self
-            .operator_programs()
-            .is_ok_and(|(list, _)| !list.is_empty());
         let needs_home = self.devices.devices().iter().any(|d| {
             d.connection == ConnectionState::Connected
                 && d.state
@@ -2321,7 +2349,7 @@ impl line::LineHost for Engine {
                     .is_some_and(|r| r.homed != HomeState::Homed || r.stopped)
         });
         line::CellView {
-            ready: cell.mode == CellMode::Ready && !estop && something_to_run,
+            ready: cell.mode == CellMode::Ready && !estop && self.run_would_start(),
             running: cell.mode == CellMode::AutoRunning,
             fault: cell.mode == CellMode::Faulted,
             needs_home,

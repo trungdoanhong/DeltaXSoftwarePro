@@ -358,6 +358,8 @@ fn elbot_home_is_a_single_engineer_write_for_the_reviewed_pose() {
     };
     let args = confirm(review());
     assert_eq!(command("G28")["state"], "done");
+    // Wait behind the app's own pose and angle queries: they answer "busy" first.
+    assert_eq!(command("G93")["state"], "done");
     assert_eq!(shell.rejected(save, args), "confirmRequired");
     let args = confirm(review());
     assert_eq!(command("G07 X5")["state"], "done");
@@ -929,7 +931,7 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
     // ── variables ──
     shell.ok(
         "set_var",
-        json!({ "name": "count", "value": { "type": "number", "value": 3 }, "persistent": true }),
+        json!({ "name": "count", "value": { "type": "number", "value": 3 }, "persistent": true, "robot": null }),
     );
     let vars = shell.ok("list_vars", json!({ "prefix": null }));
     assert!(vars

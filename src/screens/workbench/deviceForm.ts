@@ -42,13 +42,14 @@ export function deviceNameProblem(text: string, taken: string[]): string | null 
 }
 
 /**
- * The models a device can be changed to: those that speak over the same kind of link (a
- * PLC or I/O module talks Modbus, every other device a text protocol), in the order of the
- * profile list.
+ * The models a device can be changed to: those of its own kind (its id says what it is, and
+ * programs know it by the id) and the plain device, in the order of the profile list. A plain
+ * device can become anything but a PLC or I/O module, which talks Modbus.
  */
 export function modelChoices(profiles: readonly ProfileInfo[], device: DeviceConfig): ProfileInfo[] {
-  const modbus = device.kind === "io";
-  return profiles.filter((p) => (p.kind === "io") === modbus && (p.id === "welder-sim") === (device.profile === "welder-sim"));
+  const plain = (kind: ProfileInfo["kind"]) => kind === "generic";
+  const fits = (p: ProfileInfo) => p.kind === device.kind || (p.kind !== "io" && device.kind !== "io" && (plain(p.kind) || plain(device.kind)));
+  return profiles.filter((p) => fits(p) && (p.id === "welder-sim") === (device.profile === "welder-sim"));
 }
 
 /**

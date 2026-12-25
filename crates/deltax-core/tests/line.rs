@@ -543,6 +543,24 @@ async fn the_plc_chooses_the_product_and_homes_the_robots() {
     let report = engine.production_report(0, u64::MAX);
     assert_eq!(report.runs[0].name, "Box B");
     assert_eq!(report.runs[0].door, deltax_core::Door::Plc);
+
+    // Ready says what Run would answer: not with the robot of the program gone.
+    for _ in 0..200 {
+        if door.bits(plc::BIT_READY, 1).await[0] {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(door.bits(plc::BIT_READY, 1).await[0]);
+    engine.disconnect_device(&robot0, manual()).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    assert!(!door.bits(plc::BIT_READY, 1).await[0]);
+    assert_eq!(door.words(plc::WORD_STATE, 1).await, [0]);
+    let refused = engine.operator_run(manual()).await.unwrap_err();
+    assert!(refused.message.contains("is not connected"), "{refused}");
+    engine.connect_device(&robot0, manual()).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    assert!(door.bits(plc::BIT_READY, 1).await[0]);
     engine.shutdown().await;
 }
 

@@ -1081,11 +1081,20 @@ async fn play(
                 )),
             }
         }
-        // Where the real robot stands, when it is sure of it.
+        // Where the real robot stands, when it is sure of it. Above the area moves may go to
+        // it can only stand at home, and each robot's home is a little different: the twin
+        // stays at its own.
+        let z_top = engine
+            .list_profiles()
+            .into_iter()
+            .find(|p| p.id == config.profile)
+            .and_then(|p| p.workspace)
+            .map(|w| w.z_max);
         let stands = real_state
             .and_then(|s| s.robot.as_ref())
             .filter(|r| r.position_trusted)
-            .and_then(|r| r.position);
+            .and_then(|r| r.position)
+            .filter(|p| !z_top.is_some_and(|top| p.z > top + 0.05));
         // Asked to start at home: it stays there. A real robot standing at home is where the
         // twin already is: home can be above the area moves may go to, so it is not sent there.
         let at_real = homed && real_homed && plan.request.homed != Some(true);

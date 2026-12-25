@@ -182,12 +182,10 @@ fn start(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
             engine.set_plugin_store(deltax_core::plugin_market::StoreAddress { url, public_key });
         }
         handle.manage(engine.clone());
-        awake::watch(engine.clone());
+        start_services(&engine);
         handle.manage(start_mcp(&engine));
         handle.manage(start_remote(&engine, &handle));
         let _ = ready.send(Some(Ok(())));
-        // Read the plugin store's list once a day, so a plugin it withdraws is turned off.
-        engine.plugin_store_check().await;
         // Devices marked auto-connect: the window asks for them (`connect_project_devices`)
         // once it is up, and again after each project switch, to show what was not found.
     });
@@ -205,6 +203,15 @@ fn check_data_dir(data_dir: &Path) {
              `deltax-pro mcp` will not find this app's settings"
         );
     }
+}
+
+/// What runs beside the engine for the life of the app, with a window or without one
+/// (`deltax-pro serve`): keeping the computer from slowing the app down, and reading the
+/// plugin store's list once a day, so a plugin it withdraws is turned off.
+fn start_services(engine: &Arc<Engine>) {
+    awake::watch(engine.clone());
+    let engine = engine.clone();
+    tokio::spawn(async move { engine.plugin_store_check().await });
 }
 
 /// Create the MCP controller and bring the server in line with the saved settings, in the

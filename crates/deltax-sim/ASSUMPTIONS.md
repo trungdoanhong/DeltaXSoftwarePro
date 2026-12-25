@@ -18,12 +18,13 @@ option appended to the model id, for example `delta-x-2?position=comma&m501=fact
 
 | Option | Default | Other value | What it changes |
 |---|---|---|---|
-| `position` (Delta X 2) | `lettered` — `X0 Y0 Z-238 W0` (site's form) | `comma` — `0.00,0.00,-238.00` (firmware review; a real robot, 2026-12-03) | Reply form of `Position`, `PositionOffset`, `Angle` |
+| `position` (Delta X 2) | `comma` — `0.00,0.00,-238.00` (firmware review; a real robot, 2026-12-03) | `lettered` — `X0 Y0 Z-238 W0` (site's form) | Reply form of `Position`, `PositionOffset`, `Angle` |
 | `m501` | Delta X 2: `load` (site); Delta X 3: `factory` (site) | the other one | Whether `M501` loads the saved settings or restores factory settings; `M502` does the opposite |
 | `ok` (Delta X 2) | `early` — `Ok` 50 ms before the move ends (timing review) | `end` | Same effect as sending `M504 E0` |
 | `g2` (Delta X 2) | `cw` — `G2` clockwise (site) | `ccw` (firmware review) | Arc direction; `G3` is the opposite |
-| `infor` (Delta X 2) | `reply` (site tags it as supported) | `silent` (firmware review has no such command) | Whether `Infor` is answered |
+| `infor` (Delta X 2) | `silent` (firmware review has no such command; a real robot, 2026-12-03) | `reply` (site tags it as supported) | Whether `Infor` is answered |
 | `position` (Delta X S) | `comma` — `0.00,0.00,-718.00`, like `G93` (Termite screenshot) | `lettered` — `X0 Y0 Z-718` (useful-commands page) | Reply form of `Position` and `PositionOffset` |
+| `home` (Delta X 2 and 3) | the home pose of the drawing (−238.00, −303.66) | a Z in mm, `delta-x-3?home=-291.28` (a real Delta X 3 on V1.02, 2026-12-08) | Where the robot stands after `G28` |
 
 Also worth knowing: the site's Delta X 3 page describes a stricter firmware than the reviewed
 build although both call themselves 1.08 (`Error:` lines, the `Replace …` notice, replies only

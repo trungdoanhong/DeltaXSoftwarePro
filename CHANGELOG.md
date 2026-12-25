@@ -68,6 +68,27 @@ Tested on simulators only.
 - **Tray / pallet** saves its corners with the list; typing the name of a saved tray brings
   it back.
 
+### On a line and without a window
+
+- The PLC's **Ready** bit is on only when Run would be accepted: not with a device of the
+  program disconnected or a program that still has to be checked on the machine.
+- `deltax-pro serve` keeps the computer from slowing it down or falling asleep while devices
+  are connected, as the app with a window does.
+- Esc stops the cell in every plugin page, also one whose author forgot it.
+- A device keeps its kind when its model is changed: `robot0` cannot become a conveyor.
+- A dry run no longer reports a problem when the real robot stands at a home a little higher
+  than the simulator's.
+
+### Setting up
+
+- The safety checklist is also asked before the devices of an opened project connect by
+  themselves, on a computer where nobody has answered it yet.
+- Two settings changed quickly from two panels are both kept; a refused change shows what is
+  really saved.
+- A robot's reach is drawn as moves are checked: the narrower of the model's and its own.
+- A vision job with a second camera that is not calibrated shows **Calibration** as to do.
+- The cell guide remembers its step for each project.
+
 ### Vision and operator setup, shared
 
 Tested on simulators only.

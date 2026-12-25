@@ -12,8 +12,11 @@ struct FastSims(Mutex<Vec<Simulator>>);
 #[async_trait]
 impl LinkOpener for FastSims {
     async fn open(&self, config: &LinkConfig) -> Result<OpenLink> {
-        let LinkConfig::Simulated { model } = config else {
-            return Err(Error::unsupported("only simulators here"));
+        let model = match config {
+            LinkConfig::Simulated { model } => model.as_str(),
+            // A "real" robot: its home is where the owner's Delta X 3 has it.
+            LinkConfig::Tcp { .. } => "delta-x-3?home=-291.28",
+            _ => return Err(Error::unsupported("only simulators here")),
         };
         let sim = Simulator::spawn(
             model,
@@ -617,6 +620,33 @@ async fn a_robot_standing_at_home_starts_there_in_the_twin() {
         travel.start
     );
     assert!(near(travel.end.z, -350.0), "{:?}", travel.end);
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_robot_whose_home_is_higher_than_the_twins_is_no_problem() {
+    let (_dir, engine, _) = app().await;
+    let link = LinkConfig::Tcp {
+        host: "192.0.2.1".into(),
+        port: 23,
+    };
+    let info = engine
+        .quick_connect(link, Some("delta-x-3".into()), manual())
+        .await
+        .unwrap();
+    let id = info.config.id;
+    engine
+        .device_action(&id, DeviceAction::Home, manual())
+        .await
+        .unwrap();
+    assert!(near(robot_position(&engine, &id).z, -291.28));
+    let request = DryRunRequest {
+        device: Some(id),
+        ..text("G01 Z-350 F100\n")
+    };
+    let report = engine.dry_run(request).await.unwrap();
+    assert_eq!(report.verdict, DryRunVerdict::Completed, "{report:?}");
+    assert!(report.notes.is_empty(), "{:?}", report.notes);
     engine.shutdown().await;
 }
 

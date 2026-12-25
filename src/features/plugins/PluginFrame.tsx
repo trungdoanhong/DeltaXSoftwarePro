@@ -16,6 +16,7 @@ import { api } from "../../api";
 import type { ApiError, CellState, DeviceId, DryRunReport, JogLease, PluginFrameSource, PluginInfo, ProgramId } from "../../api/types";
 import { PLUGIN_SDK } from "../../api/pluginTypes";
 import { t, useT } from "../../i18n";
+import { withEscStop } from "./escStop";
 import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
 import { openPanel } from "../../workspace/panels";
@@ -305,7 +306,7 @@ export function PluginFrame({ plugin, preview }: { plugin: PluginInfo; preview?:
         loaded.current = event.currentTarget;
         sendContext();
       }}
-      {...("src" in source ? { src: source.src } : { srcDoc: source.srcdoc })}
+      {...("src" in source ? { src: source.src } : { srcDoc: withEscStop(source.srcdoc) })}
     />
   );
   const device = plot?.report.devices[0];

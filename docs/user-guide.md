@@ -1944,7 +1944,7 @@ A command is given when its coil goes from 0 to 1. All addresses start at 0.
 | | 1 | **Stop**: stop the cell |
 | | 2 | **Home**: home every connected robot (only while the cell is ready) |
 | | 16–31 | Free bits for programs: `#PLC.In0` … `#PLC.In15` |
-| Input bit (PLC reads) | 0 | Ready: the cell can be started |
+| Input bit (PLC reads) | 0 | Ready: Run would be accepted now; bit 3 tells whether a robot must be homed first |
 | | 1 | Running |
 | | 2 | Fault |
 | | 3 | A robot must be homed first |

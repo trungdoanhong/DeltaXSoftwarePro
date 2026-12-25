@@ -110,7 +110,7 @@ describe("panel titles", () => {
 
 describe("changing a device's model", () => {
   const profile = (id: string, kind: ProfileInfo["kind"], baud = 115200) => ({ id, kind, baud, name: id }) as ProfileInfo;
-  const profiles = [profile("delta-x-3", "robot"), profile("delta-x-2", "robot"), profile("x-conveyor", "conveyor"), profile("modbus-io", "io", 9600)];
+  const profiles = [profile("delta-x-3", "robot"), profile("delta-x-2", "robot"), profile("x-conveyor", "conveyor"), profile("modbus-io", "io", 9600), profile("generic", "generic")];
   const robot: DeviceConfig = {
     id: "robot0",
     name: "Delta X 3",
@@ -121,8 +121,9 @@ describe("changing a device's model", () => {
     options: { workspace: { radius: 120, zMin: -400, zMax: -300, u: null, v: null, w: null }, safeZ: -320, endEffector: "vacuum" },
   };
 
-  it("offers the models that speak over the same kind of link", () => {
-    expect(modelChoices(profiles, robot).map((p) => p.id)).toEqual(["delta-x-3", "delta-x-2", "x-conveyor"]);
+  it("offers the models of the same kind, and the plain device", () => {
+    expect(modelChoices(profiles, robot).map((p) => p.id)).toEqual(["delta-x-3", "delta-x-2", "generic"]);
+    expect(modelChoices(profiles, { ...robot, kind: "generic" }).map((p) => p.id)).toEqual(["delta-x-3", "delta-x-2", "x-conveyor", "generic"]);
     expect(modelChoices(profiles, { ...robot, kind: "io" }).map((p) => p.id)).toEqual(["modbus-io"]);
   });
 

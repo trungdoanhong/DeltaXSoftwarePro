@@ -61,6 +61,8 @@ pub(crate) struct Quirks {
     /// `Emergency:Stop/Pause/Resume/Reset` are understood. Delta X 2 firmware before
     /// February 2024 ignores them without a word, and so has no software stop.
     pub emergency: bool,
+    /// The Z of the home pose (mm): each robot's own differs a little from the drawing's.
+    pub home_z: Option<f64>,
 }
 
 impl Quirks {
@@ -73,6 +75,7 @@ impl Quirks {
                 g2_clockwise: false,
                 infor: true,
                 emergency: true,
+                home_z: None,
             },
             // `position` and `infor` follow a real Delta X 2 on USB (2026-12-03): `Position`
             // answered `0.00,0.00,-238.00`, `Infor` got no answer.
@@ -85,6 +88,7 @@ impl Quirks {
                 // The current firmware; `?emergency=ignore` is the one before February 2024
                 // (observed on a real robot, 2026-12-03).
                 emergency: true,
+                home_z: None,
             },
         }
     }
@@ -109,6 +113,16 @@ impl Quirks {
             "g2" => self.g2_clockwise = flag("cw", "ccw")?,
             "infor" => self.infor = flag("reply", "silent")?,
             "emergency" => self.emergency = flag("reply", "ignore")?,
+            "home" => {
+                self.home_z = match value.parse::<f64>() {
+                    Ok(z) if (-1000.0..0.0).contains(&z) => Some(z),
+                    _ => {
+                        return Err(Error::invalid(format!(
+                            "simulator option home must be a Z below 0 (mm), not {value}"
+                        )))
+                    }
+                }
+            }
             _ => return Err(Error::invalid(format!("unknown simulator option {key}"))),
         }
         Ok(())
@@ -448,6 +462,10 @@ impl Robot {
                 ),
             };
         let to_user = |k: [f64; 3]| [k[0], k[1], k[2] - z_shift];
+        let home_angles = quirks
+            .home_z
+            .and_then(|z| geometry.inverse([0.0, 0.0, z + z_shift]))
+            .unwrap_or(home_angles);
         let home_pos = to_user(geometry.forward(home_angles).unwrap_or([0.0, 0.0, -230.0]));
         let parked = to_user(
             geometry

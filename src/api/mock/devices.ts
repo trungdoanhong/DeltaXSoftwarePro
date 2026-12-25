@@ -913,6 +913,9 @@ export const devicesMock: DevicesApi = {
       return fail("busy", "disconnect the device before changing its model or port");
     }
     const retyped = config.profile !== info.config.profile;
+    if (retyped && profile.kind !== info.config.kind && profile.kind !== "generic" && info.config.kind !== "generic") {
+      return fail("invalidArgument", `${config.id} is a ${info.config.kind}: remove it and add the other device`);
+    }
     if (retyped && config.link.type === "simulated" && config.link.model !== config.profile) {
       return fail("invalidArgument", `${config.id} is a simulated ${config.link.model}: remove it and start a simulator of the other model`);
     }

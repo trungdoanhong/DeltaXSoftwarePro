@@ -783,6 +783,22 @@ impl PluginStore {
     }
 }
 
+/// Esc is STOP in every page: while a plugin's page has the keyboard the app does not see the
+/// key, so the page itself asks for the stop, whether its author thought of it or not. The
+/// same text as `ESC_STOP` in `src/features/plugins/escStop.ts` (a test compares them).
+const ESC_STOP: &str = r#"<script>addEventListener("keydown",(e)=>{if(e.key==="Escape")parent.postMessage({dx:"plugin/1",id:0,method:"app.stop"},"*")},true)</script>"#;
+
+/// `page` with [`ESC_STOP`] before anything of its own, after the doctype.
+fn with_esc_stop(page: &str) -> String {
+    let start = page.len() - page.trim_start_matches('\u{feff}').trim_start().len();
+    let doctype = page[start..]
+        .get(..9)
+        .filter(|head| head.eq_ignore_ascii_case("<!doctype"))
+        .and_then(|_| page[start..].find('>'));
+    let at = doctype.map_or(start, |end| start + end + 1);
+    format!("{}{ESC_STOP}{}", &page[..at], &page[at..])
+}
+
 // ───────────────────────────── the calls ─────────────────────────────
 
 #[derive(Deserialize)]
@@ -868,7 +884,7 @@ impl Engine {
 
     /// The page of a plugin that is on, for the frame that shows it.
     pub fn plugin_page(&self, id: &str) -> Result<String> {
-        self.plugins.page(id)
+        Ok(with_esc_stop(&self.plugins.page(id)?))
     }
 
     /// A call from the page of plugin `id`. See the module documentation for the policy.
@@ -1091,6 +1107,27 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_page_stops_the_cell_on_esc() {
+        for (page, before) in [
+            ("<!doctype html>\n<p>é</p>", "<!doctype html>"),
+            (
+                "\u{feff}\n<!DOCTYPE HTML><p>a</p>",
+                "\u{feff}\n<!DOCTYPE HTML>",
+            ),
+            ("<html><p>no doctype</p></html>", ""),
+            ("é", ""),
+            ("", ""),
+        ] {
+            let served = with_esc_stop(page);
+            assert!(
+                served.starts_with(&format!("{before}{ESC_STOP}")),
+                "{served}"
+            );
+            assert_eq!(served.replace(ESC_STOP, ""), page);
+        }
+    }
 
     pub(crate) fn file(manifest: Value) -> Vec<u8> {
         serde_json::to_vec(&json!({

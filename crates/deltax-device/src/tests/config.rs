@@ -139,6 +139,20 @@ async fn update_changes_the_link_and_profile_only_while_disconnected() {
     ghost.id = "robot9".into();
     assert_eq!(code(rig.mgr.update(ghost)), ErrorCode::NotFound);
 
+    // `robot0` cannot become a belt: programs know it by its id.
+    let mut other = rewired.clone();
+    other.profile = BELT.into();
+    let refused = rig.mgr.update(other).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::InvalidArgument);
+    assert!(refused.message.contains("is a robot"), "{refused}");
+    // A plain device can become anything.
+    let mut raw = rewired.clone();
+    raw.profile = RAW.into();
+    assert_eq!(
+        rig.mgr.update(raw).unwrap().config.kind,
+        DeviceKind::Generic
+    );
+
     // Another profile: the kind and the state follow it; a blank name keeps the old one;
     // the options set for the old model are dropped.
     let mut belt = rewired.clone();
