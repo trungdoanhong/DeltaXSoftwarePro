@@ -3,6 +3,8 @@
 // adapter is in gscriptLanguage.ts.
 // OWNER: ui-program.
 
+import { DEVICE_WORD } from "../../api/gscriptRoute";
+
 export type TokenType =
   | "comment"
   | "string"
@@ -46,7 +48,6 @@ export const BLOCK_OPENERS = new Set(["IF", "FOR", "WHILE", "SWITCH", "FUNCTION"
 const BLOCK_CLOSERS = new Set(["ENDIF", "ENDFOR", "ENDWHILE", "ENDSWITCH", "ENDFUNCTION"]);
 const BLOCK_MIDDLES = new Set(["ELIF", "ELSE", "CASE", "DEFAULT"]);
 
-const DEVICE_WORD = /^(?:robot|conveyor|encoder|slider|device)\d+$/i;
 const WORD = /^[A-Za-z_][A-Za-z0-9_]*/;
 const NUMBER = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/;
 /** A name; after a dot a part may be a variable of its own (`#Tray.#N.X`). */

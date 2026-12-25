@@ -19,8 +19,11 @@ import type {
   MotionParams,
   Position,
   ProfileInfo,
+  Workspace,
 } from "../../types";
 import { isElbotDiagnostic } from "../../elbotDiagnostics";
+import { effectiveWorkspace } from "../../geometry";
+import { mayGo } from "./reach";
 import { elbotPose } from "./elbotArm";
 import { IoSim } from "./ioSim";
 import { END_EFFECTOR_CODES, SLIDER_TRAVEL_MM, endEffectorFromCode } from "./profiles";
@@ -179,6 +182,11 @@ const halfTurn = (a: number) => {
   return w <= -180 ? 180 : w;
 };
 
+/** Where the simulators of `deltax-sim` stand after Home (reach.json has their answer). */
+const HOME_Z: Record<string, number> = {
+  "delta-x-3": -303.66, "delta-x-2": -238, "delta-x-s-d400": -558, "delta-x-s-d600": -608, "delta-x-s-d800": -718,
+};
+
 export class RobotSim implements Sim {
   readonly kind = "robot" as const;
   private readonly x2: boolean;
@@ -218,6 +226,8 @@ export class RobotSim implements Sim {
     private readonly profile: ProfileInfo,
     private readonly now: () => number = Date.now,
     extraAxes?: number | null,
+    /** The device's own, tighter reach. */
+    public workspace: Workspace | null = null,
   ) {
     this.x2 = profile.family === "delta-x2";
     const ws = profile.workspace;
@@ -226,14 +236,13 @@ export class RobotSim implements Sim {
     this.home = {
       x: 0,
       y: 0,
-      z: ws?.zMax ?? 0,
+      z: HOME_Z[profile.id] ?? ws?.zMax ?? 0,
       w: profile.axes.includes("w") ? (this.x2 ? 0 : mid(ws?.w)) : null,
       u: profile.axes.includes("u") ? mid(ws?.u) : null,
       v: profile.axes.includes("v") ? mid(ws?.v) : null,
     };
-    // RobotXs homes 10 mm above the working volume with fitted auxiliary axes at zero.
+    // RobotXs homes with its fitted auxiliary axes at zero.
     if (profile.family === "delta-xs" && extraAxes != null) {
-      this.home.z += 10;
       this.home.w = extraAxes >= 1 ? 0 : null;
       this.home.u = extraAxes >= 2 ? 0 : null;
       this.home.v = extraAxes >= 3 ? 0 : null;
@@ -302,36 +311,27 @@ export class RobotSim implements Sim {
     return this.x2 ? "0004-0000-0000-0012" : "IMEI:0002-0000-0001";
   }
 
-  /** True when `target` is inside the profile's workspace. */
-  reachable(target: Position): boolean {
-    const ws = this.profile.workspace;
-    if (!ws) return true;
-    const eps = 1e-6;
-    if (Math.hypot(target.x, target.y) > ws.radius + eps) return false;
-    if (target.z < ws.zMin - eps || target.z > Math.max(ws.zMax, this.home.z) + eps) return false;
-    for (const axis of ["w", "u", "v"] as const) {
-      const range = ws[axis];
-      const value = target[axis];
-      if (range && value != null && (value < range.min - eps || value > range.max + eps)) return false;
-    }
-    return true;
+  /** Whether the app sends the robot to `target`, a move of the axes `moved`. */
+  reachable(target: Position, moved: readonly Axis[]): boolean {
+    const workspace = effectiveWorkspace(this.profile.workspace, this.workspace);
+    return mayGo(this.profile, workspace, this.homed && this.trusted ? this.pos : null, target, moved);
   }
 
   /** Target of a G0/G1 line, or null when the line only sets parameters. */
-  private target(parsed: ParsedLine): { target: Position; xyz: boolean } | null {
-    let any = false;
+  private target(parsed: ParsedLine): { target: Position; xyz: boolean; moved: Axis[] } | null {
+    const moved: Axis[] = [];
     let xyz = false;
     const target: Position = { ...this.pos };
     for (const axis of MOVE_AXES) {
       if (!this.profile.axes.includes(axis)) continue;
       const value = word(parsed, axis.toUpperCase());
       if (value === undefined) continue;
-      any = true;
+      moved.push(axis);
       if (axis === "x" || axis === "y" || axis === "z") xyz = true;
       const current = this.pos[axis] ?? 0;
       target[axis] = this.absolute ? value : current + value;
     }
-    return any ? { target, xyz } : null;
+    return moved.length ? { target, xyz, moved } : null;
   }
 
   precheck(line: string, requireHome: boolean, resumed = false): SimError | null {
@@ -349,7 +349,7 @@ export class RobotSim implements Sim {
     if (move.xyz && requireHome && !this.homed) {
       return { code: "notHomed", message: `"${parsed.text}" was not sent: the robot is not homed` };
     }
-    if (!this.reachable(move.target)) {
+    if (!this.reachable(move.target, move.moved)) {
       const t = move.target;
       return {
         code: "outOfWorkspace",
@@ -405,7 +405,7 @@ export class RobotSim implements Sim {
       return ok();
     }
     if (move.xyz && !this.homed) return reject(NOT_HOMED_REPLY);
-    if (!this.reachable(move.target)) return reject("Error:Position is out of range");
+    if (!this.reachable(move.target, move.moved)) return reject("Error:Position is out of range");
     this.applyMotionWords(parsed);
     const from = { ...this.pos };
     const to = move.target;
@@ -994,7 +994,7 @@ export class RobotSim implements Sim {
     let value = (this.pos[axis] ?? 0) + delta;
     if (this.isArm() && (axis === "w" || axis === "v")) value = halfTurn(value);
     const target: Position = { ...this.pos, [axis]: value };
-    if (!this.reachable(target)) return null;
+    if (!this.reachable(target, [axis])) return null;
     this.pos = target;
     this.known = { ...target };
     this.trusted = true;
@@ -1005,7 +1005,7 @@ export class RobotSim implements Sim {
   /** A held jog in an arm's tool frame: the flange put at `target` (all six axes). The wire
    *  line, or null when it is out of reach. */
   placeAt(target: Position): string | null {
-    if (!this.isArm() || !this.reachable(target)) return null;
+    if (!this.isArm() || !this.reachable(target, MOVE_AXES)) return null;
     this.pos = { ...target };
     this.known = { ...target };
     this.trusted = true;
@@ -1027,7 +1027,7 @@ export class RobotSim implements Sim {
       y: round3(from.y + (target.y - from.y) * k),
       z: round3(from.z + (target.z - from.z) * k),
     };
-    if (!this.reachable(next)) return null;
+    if (!this.reachable(next, ["x", "y", "z"])) return null;
     this.pos = next;
     this.known = { ...next };
     this.trusted = true;
@@ -1598,7 +1598,7 @@ export function createSim(profile: ProfileInfo, now: () => number = Date.now, op
     case "io":
       return new IoSim(options?.signals ?? { pollMs: 100, lowWordFirst: false, signals: [] }, now, profile.id === "welder-sim");
     case "robot":
-      return new RobotSim(profile, now, options?.extraAxes);
+      return new RobotSim(profile, now, options?.extraAxes, options?.workspace);
     case "conveyor":
       return new ConveyorBoardSim("conveyor", now);
     case "encoder":

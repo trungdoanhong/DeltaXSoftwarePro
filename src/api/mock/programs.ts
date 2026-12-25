@@ -338,7 +338,7 @@ function start(doc: ProgramDoc, defaultDevice: DeviceId | null, fromLine: number
       },
       aborted: () => db.cell.mode === "faulted",
     },
-    { fromLine, stepDelayMs: STEP_DELAY_MS },
+    { fromLine, stepDelayMs: STEP_DELAY_MS, device: defaultDevice },
   );
   const run: Run = { runner, done: Promise.resolve(), stopReason: null, commanded };
   runs.set(id, run);

@@ -340,9 +340,10 @@ export function validateGScript(source: string): ValidateResult {
         } else if (!spec.available) {
           add("warning", "GS2920", line, effectiveColumn, eEnd, `${spec.name} works with a camera or a belt, which this browser preview does not have: it runs in the desktop app. Here the program will stop at this line.`);
         }
-      } else if (!functions.has(call.name.toUpperCase())) {
+      } else if (!functions.has(call.name.toUpperCase()) && !subprograms.has(call.name.replace(/^O/i, ""))) {
         const guess = suggestCall(call.key);
-        add("warning", "GS2922", line, effectiveColumn, eEnd, `Unknown command '${call.name}'.${guess ? ` Did you mean ${guess}?` : ""} The program will stop here.`);
+        // An error, as in the core: such a program does not start.
+        eError("GS1922", `Unknown function or subprogram '${call.name}'.${guess ? ` Did you mean ${guess}?` : ""}`);
       }
     } else if (eWord === "M98") {
       eError("GS1703", "M98 requires a command or subprogram. Use M98 PlogMessage(\"…\") or M98 P2000.");

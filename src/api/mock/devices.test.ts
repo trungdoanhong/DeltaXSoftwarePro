@@ -43,6 +43,13 @@ async function homedRobot(): Promise<DeviceInfo> {
   return db.devices.get(robot.config.id)!;
 }
 
+/** Homed, then down where it can move sideways: at Home the arms stand at their limit. */
+async function loweredRobot(): Promise<DeviceInfo> {
+  const robot = await homedRobot();
+  await settle(api.sendCommandWait(robot.config.id, "G01 Z-400"));
+  return db.devices.get(robot.config.id)!;
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   db.settings = defaultSettings();
@@ -206,7 +213,8 @@ describe("manual control", () => {
     const robot = await homedRobot();
     const id = robot.config.id;
     expect(robot.state.robot).toMatchObject({ homed: "homed", positionTrusted: true });
-    expect(robot.state.robot?.position).toMatchObject({ x: 0, y: 0, z: -300 });
+    expect(robot.state.robot?.position).toMatchObject({ x: 0, y: 0, z: -303.66 });
+    await settle(api.sendCommandWait(id, "G01 Z-400"));
 
     const outcome = await settle(api.deviceAction(id, { type: "jog", axis: "x", distance: 10, feed: 50 }));
     // The working speed (100 after Home) goes back after a jog at its own speed.
@@ -225,7 +233,7 @@ describe("manual control", () => {
   it("shows the robot moving while a move is in flight and keeps one command in flight", async () => {
     const { config } = await homedRobot();
     const first = api.sendCommandWait(config.id, "G01 Z-391");
-    const second = api.sendCommandWait(config.id, "G01 Z-300");
+    const second = api.sendCommandWait(config.id, "G01 Z-310");
     await vi.advanceTimersByTimeAsync(100);
     const busy = db.devices.get(config.id)!;
     expect(busy.state.robot?.moving).toBe(true);
@@ -235,11 +243,11 @@ describe("manual control", () => {
     const idle = db.devices.get(config.id)!;
     expect(idle.queue).toMatchObject({ pending: 0, inFlight: null });
     expect(idle.state.robot).toMatchObject({ moving: false });
-    expect(idle.state.robot?.position?.z).toBe(-300);
+    expect(idle.state.robot?.position?.z).toBe(-310);
   });
 
   it("stops a move half way and distrusts the position", async () => {
-    const { config } = await homedRobot();
+    const { config } = await loweredRobot();
     const move = rejection(api.sendCommandWait(config.id, "G01 X100"), 0);
     await vi.advanceTimersByTimeAsync(500);
     await api.stopDevice(config.id);
@@ -257,7 +265,7 @@ describe("manual control", () => {
   });
 
   it("refuses manual control while a program runs, but still stops", async () => {
-    const { config } = await homedRobot();
+    const { config } = await loweredRobot();
     mockDevTools.auto(true);
     expect((await rejection(api.deviceAction(config.id, { type: "home" }))).code).toBe("cellAuto");
     expect((await rejection(api.jogStart({ device: config.id, axis: "x", direction: 1, feed: null }))).code).toBe(
@@ -270,11 +278,11 @@ describe("manual control", () => {
     await api.stopDevice(config.id);
     mockDevTools.auto(false);
     await settle(api.deviceAction(config.id, { type: "home" }));
-    await settle(api.deviceAction(config.id, { type: "jog", axis: "x", distance: 1, feed: null }));
+    await settle(api.deviceAction(config.id, { type: "jog", axis: "z", distance: -1, feed: null }));
   });
 
   it("takes nothing but questions and Home after a stop", async () => {
-    const { config } = await homedRobot();
+    const { config } = await loweredRobot();
     await api.stopDevice(config.id);
     expect(db.devices.get(config.id)!.state.robot).toMatchObject({ stopped: true });
     // Nothing that the robot would queue is sent: it fails at once, without a fault.
@@ -292,11 +300,11 @@ describe("manual control", () => {
     const home = await settle(api.deviceAction(config.id, { type: "home" }));
     expect(home.commands.map((c) => c.text).slice(0, 2)).toEqual(["Emergency:Resume", "G28"]);
     expect(home.device.state.robot).toMatchObject({ stopped: false, homed: "homed" });
-    await settle(api.deviceAction(config.id, { type: "jog", axis: "x", distance: 1, feed: null }));
+    await settle(api.deviceAction(config.id, { type: "jog", axis: "z", distance: -1, feed: null }));
   });
 
   it("holds a jog only while the heartbeat keeps coming", async () => {
-    const { config } = await homedRobot();
+    const { config } = await loweredRobot();
     const lease = await api.jogStart({ device: config.id, axis: "x", direction: 1, feed: 100 });
     expect(lease).toMatchObject({ device: config.id, heartbeatMs: 450, maxMs: 30000 });
     for (let i = 0; i < 6; i += 1) {
@@ -331,7 +339,7 @@ describe("manual control", () => {
   });
 
   it("follows a target while targets keep coming, and stops on release", async () => {
-    const { config } = await homedRobot();
+    const { config } = await loweredRobot();
     const at = () => db.devices.get(config.id)!.state.robot!.position!;
     const z = at().z;
     const lease = await api.followStart({ device: config.id, feed: 100 });

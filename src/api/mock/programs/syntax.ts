@@ -186,7 +186,8 @@ export function parseCall(statement: string, isKnown: (key: string) => boolean =
   };
 }
 
-export const DEVICE_PREFIX = /^(robot|conveyor|encoder|slider|device|io)(\d+)$/i;
+import { DEVICE_WORD } from "../../gscriptRoute";
+export const DEVICE_PREFIX = DEVICE_WORD;
 
 /** Split `robot0 G01 X10` into the device word and the rest. */
 export function splitDevicePrefix(statement: string): { device: string | null; rest: string } {

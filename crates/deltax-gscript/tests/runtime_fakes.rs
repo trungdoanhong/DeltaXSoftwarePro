@@ -185,6 +185,37 @@ async fn device_prefixes_and_m_codes_route_commands() {
     );
 }
 
+/// The same rule in the browser (`src/api/gscriptRoute.ts`), held to it by this file.
+#[tokio::test(start_paused = true)]
+async fn the_shared_routes_are_the_ones_the_core_takes() {
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../fixtures/gscript/routes.json"
+    );
+    let cases: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    for (n, case) in cases.as_array().unwrap().iter().enumerate() {
+        let lines = case["lines"].as_array().unwrap();
+        let source: Vec<&str> = lines.iter().map(|l| l[0].as_str().unwrap()).collect();
+        let id = format!("routes{n}");
+        let rig = Rig::new();
+        let request = RunRequest {
+            default_device: case["device"].as_str().map(str::to_string),
+            ..Rig::request(&id, &source.join("\n"))
+        };
+        rig.pool.start(request).expect("start");
+        let info = rig.wait_done(&id).await;
+        assert_eq!(info.state, WorkerState::Completed, "{:?}", info.error);
+        let sent: Vec<String> = rig
+            .sent()
+            .iter()
+            .map(|s| s.split(':').next().unwrap().to_string())
+            .collect();
+        let wanted: Vec<&str> = lines.iter().filter_map(|l| l[1].as_str()).collect();
+        assert_eq!(sent, wanted, "{}", case["about"]);
+    }
+}
+
 /// A prefixed line works like `SELECT` followed by the line, as it did in the earlier
 /// Delta X Software: the plain lines after it go to the same device until another prefix or
 /// `SELECT` changes it. M-codes of a family still go to that family's device.

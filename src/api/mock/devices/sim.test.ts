@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
+import type { Axis } from "../../types";
 import { findProfile } from "./profiles";
+import { mayGo } from "./reach";
+import reach from "./reach.json";
 import { ConveyorBoardSim, RobotSim, SliderSim, createSim, fmt, moveDurationMs, parseLine, unknownState } from "./sim";
 
 const x3 = findProfile("delta-x-3")!;
@@ -82,21 +85,22 @@ describe("RobotSim (Delta X 3)", () => {
     expect(homing.motion).toBe(true);
     expect(homing.finish().replies).toEqual(["Ok"]);
     expect(sim.state().robot).toMatchObject({ homed: "homed", positionTrusted: true, motorsEnabled: true });
-    expect(run(sim, "Position").replies).toEqual(["0.00,0.00,-300.00"]);
+    expect(run(sim, "Position").replies).toEqual(["0.00,0.00,-303.66"]);
 
-    const move = sim.exec("G01 X30 Y40 Z-320 F200");
+    const move = sim.exec("G01 X30 Y40 Z-380 F200");
     expect(sim.state().robot?.moving).toBe(true);
     expect(move.delayMs).toBeGreaterThan(100);
     move.finish();
     const robot = sim.state().robot!;
     expect(robot.moving).toBe(false);
-    expect(robot.position).toMatchObject({ x: 30, y: 40, z: -320, w: 180, u: 180 });
+    expect(robot.position).toMatchObject({ x: 30, y: 40, z: -380, w: 180, u: 180 });
     expect(robot.motion.feed).toBe(200);
   });
 
   it("supports relative moves and a stop half way", () => {
     const sim = new RobotSim(x3);
     run(sim, "G28");
+    run(sim, "G01 Z-400");
     run(sim, "G91");
     run(sim, "G01 X10");
     run(sim, "G01 X10");
@@ -117,7 +121,15 @@ describe("RobotSim (Delta X 3)", () => {
     expect(sim.precheck("G01 X10", false)).toBeNull();
     expect(sim.precheck("G01 W45", true)).toBeNull();
     run(sim, "G28");
+    // At Home the arms stand at their limit: down first, as with the core's simulator.
+    expect(sim.precheck("G01 X10", true)?.code).toBe("outOfWorkspace");
+    run(sim, "G01 Z-400");
     expect(sim.precheck("G01 X10", true)).toBeNull();
+    // Inside the cylinder, but further than the arms stretch.
+    expect(sim.precheck("G01 X160 Z-515", true)?.code).toBe("outOfWorkspace");
+    sim.workspace = { ...x3.workspace!, radius: 50 };
+    expect(sim.precheck("G01 X60", true)?.code).toBe("outOfWorkspace");
+    sim.workspace = null;
     expect(sim.precheck("G01 X171", true)?.code).toBe("outOfWorkspace");
     expect(sim.precheck("G01 X121 Y121", true)?.code).toBe("outOfWorkspace");
     expect(sim.precheck("G01 Z-519", true)?.code).toBe("outOfWorkspace");
@@ -165,7 +177,7 @@ describe("RobotSim (Delta X 3)", () => {
     expect(sim.precheck("G28", true, true)).toBeNull();
     run(sim, "Emergency:Resume");
     expect(sim.state().robot).toMatchObject({ stopped: false });
-    expect(sim.precheck("G01 X5", true)).toBeNull();
+    expect(sim.precheck("G01 X5 Y0 Z-400", true)).toBeNull();
   });
 
   it("loses its reference when the motors are switched off", () => {
@@ -193,7 +205,7 @@ describe("RobotSim (Delta X 3)", () => {
       "Position",
     ]);
     expect(sim.lines({ type: "jog", axis: "x", distance: 5, feed: null }, ctx)).toEqual(["G01 X5 F100"]);
-    expect(sim.lines({ type: "jog", axis: "z", distance: -10, feed: 50 }, ctx)).toEqual(["G01 Z-310 F50"]);
+    expect(sim.lines({ type: "jog", axis: "z", distance: -10, feed: 50 }, ctx)).toEqual(["G01 Z-313.66 F50"]);
     expect(
       sim.lines({ type: "moveTo", target: { x: 10, z: -300 }, relative: false, motion: { feed: 300 } }, ctx),
     ).toEqual(["G01 X10 Z-300 F300"]);
@@ -240,8 +252,9 @@ describe("RobotSim (Delta X 3)", () => {
   it("jogs in small steps until the edge of the workspace", () => {
     const sim = new RobotSim(x3);
     run(sim, "G28");
-    expect(sim.nudge("x", 10)).toBe("G01 X10");
     expect(sim.nudge("z", 5)).toBeNull(); // already at the top
+    expect(sim.nudge("z", -20)).toBe("G01 Z-323.66");
+    expect(sim.nudge("x", 10)).toBe("G01 X10");
     expect(sim.state().robot?.position?.x).toBe(10);
   });
 });
@@ -250,7 +263,7 @@ describe("RobotSim (Delta X 2)", () => {
   it("speaks the X2 dialect", () => {
     const sim = new RobotSim(x2);
     run(sim, "G28");
-    expect(run(sim, "Position").replies).toEqual(["X0 Y0 Z-235 W0"]);
+    expect(run(sim, "Position").replies).toEqual(["X0 Y0 Z-238 W0"]);
     expect(sim.handshake()).toEqual(["IsDelta", "Infor", "DeltaState"]);
     expect(sim.lines({ type: "home" }, { jogFeed: 50, cautious: true })).toEqual([
       "Emergency:Resume",
@@ -369,5 +382,23 @@ describe("createSim / unknownState", () => {
       text: { line: null, count: 0, at: null },
     });
     expect(unknownState(findProfile("modbus-io")!, "none").signals).toEqual({ values: {} });
+  });
+});
+
+describe("where the mock's robots go", () => {
+  // Written by the core and the simulators: UPDATE_UI_PROFILES=1 cargo test -p deltax-protocol --test ui_mock_profiles
+  it.each(reach)("stands and is refused like the core's $profile", ({ profile: id, home, from, points }) => {
+    const profile = findProfile(id)!;
+    const sim = new RobotSim(profile);
+    run(sim, "G28");
+    expect(run(sim, "Position").replies.join()).toContain(home.toFixed(2).replace(/\.?0+$/, ""));
+    const moved: Axis[] = ["x", "y", "z"];
+    for (const z of from) {
+      const start = { x: 0, y: 0, z, w: null, u: null, v: null };
+      const wrong = points.filter(([x, y, to, ...ok]) => mayGo(profile, profile.workspace, start, { ...start, x, y, z: to }, moved) !== (ok[from.indexOf(z)] === 1));
+      expect(wrong, `from Z${z}`).toEqual([]);
+    }
+    // Both answers are in the list, or it proves nothing.
+    expect(new Set(points.map((p) => p[3])).size).toBe(2);
   });
 });

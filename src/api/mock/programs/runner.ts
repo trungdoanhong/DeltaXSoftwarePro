@@ -19,6 +19,7 @@ import {
   toVarValue,
   truthy,
 } from "./expr";
+import { Routing } from "../../gscriptRoute";
 import { findPrimitive } from "./reference";
 import {
   conditionOf,
@@ -62,6 +63,8 @@ export interface RunnerOptions {
   stepDelayMs?: number;
   /** Bound a motion preview and pass G04 through to its virtual clock. */
   traceMotion?: boolean;
+  /** The device the program runs on; its lines without a device word reach the host as null. */
+  device?: string | null;
 }
 
 export type RunOutcome =
@@ -116,7 +119,7 @@ export class ToyRunner {
   /** Statement index → innermost FOR / WHILE around it (-1: none). */
   private loopOf: number[] = [];
 
-  private selected: string | null = null;
+  private readonly routing: Routing;
   private callStack: number[] = [];
   private depth = 0;
   private steps = 0;
@@ -136,6 +139,7 @@ export class ToyRunner {
     private host: RunnerHost,
     private options: RunnerOptions = {},
   ) {
+    this.routing = new Routing(options.device);
     this.stmts = source
       .replace(/\r\n?/g, "\n")
       .split("\n")
@@ -568,7 +572,7 @@ export class ToyRunner {
         return next(end + 1);
       }
       case "SELECT":
-        this.selected = text.slice(6).trim().toLowerCase() || null;
+        this.routing.select(text.slice(6));
         return next(pc + 1);
       case "SYNC": {
         await this.sync(text, frame);
@@ -634,7 +638,7 @@ export class ToyRunner {
       return;
     }
     // Without a robot named: the robot the program's moves go to.
-    const device = named ? named[1].toLowerCase() : this.selected;
+    const device = named ? named[1].toLowerCase() : this.routing.route("G01");
     const full = (named ? named[2] : plain![1]).trim();
     const split = /^(.*?)\s+AT\s+(.+)$/i.exec(full);
     const arg = split ? split[1].trim() : full;
@@ -679,6 +683,8 @@ export class ToyRunner {
   private async deviceLine(text: string, frame: Frame) {
     const { device, rest } = splitDevicePrefix(text);
     const line = await this.substitute(rest, frame);
+    if (device) this.routing.select(device);
+    const to = device ?? this.routing.route(line);
     // A path: the core plays its moves as one; the mock moves through them one by one.
     const path = /^PATH\s+(BEGIN|END)\b/i.exec(line.trim());
     if (this.path) {
@@ -688,7 +694,7 @@ export class ToyRunner {
         this.path = null;
         if (!moves.length) throw new ScriptError("GSR1502", `The path from line ${open} has no moves.`);
         this.setState("waitingForDevice");
-        for (const move of moves) await this.untilDone(this.host.send(target ?? this.selected, move));
+        for (const move of moves) await this.untilDone(this.host.send(target, move));
         return;
       }
       if (path || !/^G0*[0-3](?:\s|$)/i.test(line.trim())) {
@@ -701,7 +707,7 @@ export class ToyRunner {
       return;
     }
     if (path?.[1].toUpperCase() === "BEGIN") {
-      this.path = { device: device ?? this.selected, moves: [], line: this.line ?? 1 };
+      this.path = { device: to, moves: [], line: this.line ?? 1 };
       return;
     }
     if (path) throw new ScriptError("GSR1502", "PATH END without PATH BEGIN.");
@@ -712,7 +718,7 @@ export class ToyRunner {
       return;
     }
     this.setState("waitingForDevice");
-    await this.untilDone(this.host.send(device ?? this.selected, line));
+    await this.untilDone(this.host.send(to, line));
   }
 
   /** Replace `[expression]` and `#variables` in a device line with their values. */

@@ -88,6 +88,9 @@ Tested on simulators only.
 - A robot's reach is drawn as moves are checked: the narrower of the model's and its own.
 - A vision job with a second camera that is not calibrated shows **Calibration** as to do.
 - The cell guide remembers its step for each project.
+- **Run** says which device is missing by the same rule the program follows: a belt line alone
+  needs the belt, not the robot, and a line that starts with `robot1` sends the lines after it
+  there too.
 
 ### Vision and operator setup, shared
 

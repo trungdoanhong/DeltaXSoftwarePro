@@ -34,6 +34,11 @@ describe("deviceUse", () => {
   it("knows a line that names its device", () => {
     expect(deviceUse("robot0 G28\nconveyor0 M311 50")).toEqual({ needsDefault: false, named: ["robot0", "conveyor0"], hasStatements: true });
     expect(deviceUse("SELECT robot1\nG28")).toEqual({ needsDefault: false, named: ["robot1"], hasStatements: true });
+    // A prefix stays the target of the lines after it, and an M-code goes to its own family.
+    expect(deviceUse("robot0 G28\nG01 X1")).toMatchObject({ needsDefault: false, named: ["robot0"] });
+    expect(deviceUse("M311 50", "robot0")).toMatchObject({ needsDefault: false, named: ["conveyor0"] });
+    expect(deviceUse("M311 50", "conveyor0")).toMatchObject({ needsDefault: true, named: [] });
+    expect(deviceUse("io0 Done=1\nG28")).toMatchObject({ needsDefault: true, named: ["io0"] });
     expect(deviceUse('send(robot0, "G28")')).toEqual({ needsDefault: false, named: ["robot0"], hasStatements: true });
   });
 });

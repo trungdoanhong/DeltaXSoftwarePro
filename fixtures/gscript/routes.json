@@ -1,0 +1,46 @@
+[
+  {
+    "about": "without a device word: the robot, or the device family the M-code belongs to",
+    "device": null,
+    "lines": [
+      ["G01 X1", "robot0"],
+      ["M310 1", "conveyor0"],
+      ["M320", "slider0"],
+      ["M317", "encoder0"],
+      ["M422", "encoder0"],
+      ["robot1 G01 X2", "robot1"],
+      ["G01 X3", "robot1"],
+      ["conveyor2 M311 100", "conveyor2"],
+      ["M311 0", "conveyor2"],
+      ["G01 X4", "conveyor2"],
+      ["SELECT robot0", null],
+      ["G01 X5", "robot0"],
+      ["slider1 M321 X50", "slider1"],
+      ["m322", "slider1"],
+      ["encoder3 M317", "encoder3"],
+      ["M316 1", "encoder3"],
+      ["M315", "conveyor2"],
+      ["device5 M42 P1", "device5"],
+      ["M43", "device5"]
+    ]
+  },
+  {
+    "about": "the device the program runs on is the default of its family too",
+    "device": "conveyor1",
+    "lines": [
+      ["M311 50", "conveyor1"],
+      ["M317", "encoder0"],
+      ["SELECT robot0", null],
+      ["M311 0", "conveyor1"],
+      ["G28", "robot0"]
+    ]
+  },
+  {
+    "about": "a belt line alone does not need the robot the program runs on",
+    "device": "robot2",
+    "lines": [
+      ["M311 50", "conveyor0"],
+      ["G01 X1", "robot2"]
+    ]
+  }
+]

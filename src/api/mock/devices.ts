@@ -932,6 +932,8 @@ export const devicesMock: DevicesApi = {
     }
     const same = (key: "tools" | "frames") => JSON.stringify(options[key] ?? []) === JSON.stringify(info.config.options[key] ?? []);
     if (retyped || !same("tools") || !same("frames")) forgetChecks((_, on) => on.includes(config.id));
+    const { sim } = runtime(config.id);
+    if (sim instanceof RobotSim) sim.workspace = options.workspace ?? null;
     return publish(config.id, { config: { ...config, name, kind: profile.kind, options } });
   },
 

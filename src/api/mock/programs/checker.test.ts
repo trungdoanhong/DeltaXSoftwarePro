@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { readRust } from "../../../testing/rust";
 import { validateGScript } from "./checker";
+import { PRIMITIVES } from "./reference";
 import { SEED_PROGRAMS } from "./seed";
 import { legacyExamples } from "./testFixtures";
 
@@ -107,14 +109,30 @@ describe("mock GScript checker", () => {
     expect(codes("delay(100")).toContain("GS1001");
   });
 
-  it("warns about unknown and not-yet-available commands", () => {
+  it("refuses unknown commands and warns about those this preview cannot run", () => {
     const unknown = validateGScript("asert(#a == 1)");
-    expect(unknown.ok).toBe(true);
-    expect(unknown.diagnostics[0]).toMatchObject({ code: "GS2922", severity: "warning" });
+    expect(unknown.ok).toBe(false);
+    expect(unknown.diagnostics[0]).toMatchObject({ code: "GS1922", severity: "error" });
     expect(unknown.diagnostics[0].message).toContain("assert");
     expect(codes("captureAndDetect(0)")).toEqual(["GS2920"]);
     // A user function may be called before it is defined.
     expect(codes("Twice(2)\nFUNCTION Twice(x)\nRETURN #x * 2\nENDFUNCTION")).toEqual([]);
+  });
+
+  it("knows the commands the core knows, no more and no fewer", () => {
+    const list = (file: string, from: RegExp, word: RegExp) => {
+      const text = readRust(file).text;
+      const start = from.exec(text)!;
+      const at = start.index + start[0].length;
+      return [...text.slice(at, text.indexOf("];", at)).matchAll(word)].map((m) => m[1]);
+    };
+    const core = [
+      ...list("crates/deltax-gscript/src/syntax.rs", /static PRIMITIVES: [^=]*=\s*\[/, /primitive!\(\s*"(\w+)"/g),
+      ...list("crates/deltax-core/src/vision_ext.rs", /const VISION_NAMES: [^=]*=\s*&?\[/, /"(\w+)"/g),
+      ...list("crates/deltax-core/src/tracking_ext.rs", /const NAMES: [^=]*=\s*&?\[/, /"(\w+)"/g),
+      ...list("crates/deltax-core/src/arm_ext.rs", /const NAMES: [^=]*=\s*&?\[/, /"(\w+)"/g),
+    ];
+    expect(PRIMITIVES.map((p) => p.key).sort()).toEqual([...new Set(core)].sort());
   });
 
   it("reports assignments without a value and device words without a number", () => {

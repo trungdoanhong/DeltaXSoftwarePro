@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { OutputLevel, VarValue, WorkerState } from "../../types";
 import { evaluate, parseExpression, ScriptError, type Value } from "./expr";
 import { ToyRunner, type RunnerHost, type RunnerOptions } from "./runner";
+import routes from "../../../../fixtures/gscript/routes.json";
 import { SEED_PROGRAMS } from "./seed";
 import { legacyExamples } from "./testFixtures";
 
@@ -290,5 +291,14 @@ describe("toy runner", () => {
       const result = await pending;
       expect(["completed", "stopped", "failed", "faulted"], name).toContain(result.outcome);
     }
+  });
+});
+
+describe("which device gets a line", () => {
+  // crates/deltax-gscript/tests/runtime_fakes.rs plays the same file on the core.
+  it.each(routes)("$about", async ({ device, lines }) => {
+    const { sent, result } = await run(lines.map(([line]) => line).join("\n"), harness(), { device });
+    expect(result).toEqual({ outcome: "completed" });
+    expect(sent.map((s) => s.device ?? device ?? "robot0")).toEqual(lines.flatMap(([, to]) => (to ? [to] : [])));
   });
 });

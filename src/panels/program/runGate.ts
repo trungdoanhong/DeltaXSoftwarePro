@@ -5,6 +5,7 @@ import { isActive } from "../../api/programState";
 import { modeBlock } from "../../api/motionReadiness";
 import { unchecked } from "../../api/programCheck";
 import type { CellMode, DeviceConfig, Diagnostic, WorkerState } from "../../api/types";
+import { Routing } from "../../api/gscriptRoute";
 import type { SaveStatus } from "./docSession";
 import { tokenizeLine } from "./gscriptTokens";
 export { isActive };
@@ -20,37 +21,40 @@ export interface DeviceUse {
 
 const SENDERS = new Set(["send", "sendgcode", "psend", "psendgcode"]);
 
-/** Which devices a program talks to, read from its text. */
-export function deviceUse(source: string): DeviceUse {
+/** Which devices a program run on `target` talks to, read from its text from top to bottom. */
+export function deviceUse(source: string, target: string | null = null): DeviceUse {
   const named = new Set<string>();
+  const routing = new Routing(target);
   let needsDefault = false;
   let hasStatements = false;
-  let selected = false;
   for (const line of source.split("\n")) {
     if (!line.trim()) continue;
     const tokens = tokenizeLine(line).filter((token) => token.type !== "comment" && token.type !== "lineNumber");
     if (tokens.length === 0) continue;
     hasStatements = true;
+    const sent = (from: number) => {
+      const to = routing.route(line.slice(from));
+      if (to === null || to === target?.toLowerCase()) needsDefault = true;
+      else named.add(to);
+    };
     tokens.forEach((token, index) => {
       const word = line.slice(token.from, token.to);
       const previous = index > 0 ? tokens[index - 1] : undefined;
       if (token.type === "device") {
         named.add(word);
-        if (previous && previous.type === "keyword" && line.slice(previous.from, previous.to).toUpperCase() === "SELECT") {
-          selected = true;
-        }
+        // `SELECT robot1`, or a device word in front of its line; `send(robot1, …)` changes nothing.
+        const selects = previous?.type === "keyword" && line.slice(previous.from, previous.to).toUpperCase() !== "SYNC";
+        if (!previous || selects) routing.select(word);
         return;
       }
       if (token.type === "gcode") {
-        if (!(previous && previous.type === "device") && !selected) needsDefault = true;
+        if (previous?.type !== "device") sent(token.from);
         return;
       }
       // send(robot0, …) names its device itself; a missing one is the checker's business.
       if (token.type === "call" && SENDERS.has(word.toLowerCase())) return;
       // A bare word the language does not know goes to the device as it is ("Position").
-      if (token.type === "text" && index === 0 && tokens.length === 1 && /^[A-Za-z]\w*$/.test(word) && !selected) {
-        needsDefault = true;
-      }
+      if (token.type === "text" && index === 0 && tokens.length === 1 && /^[A-Za-z]\w*$/.test(word)) sent(token.from);
     });
   }
   return { needsDefault, named: [...named], hasStatements };
@@ -118,7 +122,7 @@ export function runBlock(input: GateInput): RunBlock | null {
     return { reason: "errors", count: errors.length, line: first.line };
   }
 
-  const use = deviceUse(input.source);
+  const use = deviceUse(input.source, targetDevice(input));
   if (!use.hasStatements) return { reason: "empty" };
 
   if (use.needsDefault) {

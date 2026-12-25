@@ -104,6 +104,8 @@ export const PRIMITIVES: PrimitiveSpec[] = [
     "Mark a claimed object as picked.", 'completeObject(0, #Target.UID, "robot0")', false),
   primitive("removeObject", "removeObject(trackingId, uid, owner)", 3, 3, "GS1911",
     "Remove an object from tracking.", 'removeObject(0, #Target.UID, "robot0")', false),
+  primitive("getObjectInArea", "#GetObjectInArea(trackingId, X_MIN=…, X_MAX=…)", 1, 5, "GS1917",
+    "Older form of objectsInArea.", "#Found = #GetObjectInArea(0, X_MIN=-100, X_MAX=100)", false),
   primitive("objectsInArea", "objectsInArea(trackingId, result, minX, maxX, minY, maxY[, type[, which]])", 6, 8, "GS1917",
     "List the tracked objects inside an area.", "objectsInArea(0, #Found, -100, 100, -100, 100)", false),
   primitive("setObjectOffset", "setObjectOffset(trackingId, uid, owner, dx, dy, dz[, angle])", 6, 7, "GS1917",
