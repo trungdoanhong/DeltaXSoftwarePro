@@ -45,6 +45,8 @@ pub struct Recipe {
     pub parts: Vec<RecipePart>,
     /// Belt run between two parts, mm.
     pub spacing: f64,
+    /// How fast the belt runs without an encoder, mm/s.
+    pub speed: f64,
 }
 
 /// One part of a [`Recipe`].
@@ -73,6 +75,7 @@ impl Default for Recipe {
                 })
                 .collect(),
             spacing: SPACING_MM,
+            speed: BELT_VELOCITY[0],
         }
     }
 }
@@ -280,6 +283,7 @@ mod tests {
         let recipe = Recipe {
             parts: vec![part],
             spacing: 120.0,
+            ..Recipe::default()
         };
         let parts = parts_along(&recipe, 2400.0, 4000.0);
         assert_eq!(parts.len(), 21);

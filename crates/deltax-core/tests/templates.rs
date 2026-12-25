@@ -1295,6 +1295,32 @@ async fn d800_indexing_stacks_two_layers_of_straight_pouches_over_the_rim() {
     cell.engine.shutdown().await;
 }
 
+/// The practice belt runs as fast as the wizard was told, not at the one speed built in.
+async fn plain_pouches_are_packed_at(speed: f64) {
+    let pacer = common::pace_plc();
+    let mut saved = saved("layersD800");
+    saved["infeed"] = speed.into();
+    saved["camera"]["simSpeed"] = speed.into();
+    let mut cell = Cell::from_plan(saved, "plan").await;
+    cell.home_and_run().await;
+    cell.wait("one carton", 150, |c| c.number("Full") >= 1.)
+        .await;
+    cell.stop().await;
+    pacer.abort();
+    assert_eq!(cell.number("Practice.Missed"), 0., "at {speed} mm/s");
+    cell.engine.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn plain_pouches_are_packed_from_a_slow_belt() {
+    plain_pouches_are_packed_at(20.).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn plain_pouches_are_packed_from_a_fast_belt() {
+    plain_pouches_are_packed_at(40.).await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn d800_indexing_missing_carton_times_out_and_stops_before_pickup() {
     let pacer = common::pace_plc();

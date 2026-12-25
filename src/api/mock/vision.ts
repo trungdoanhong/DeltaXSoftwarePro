@@ -111,10 +111,14 @@ export function beltPartsAt(at: number): SceneItem[] {
   const s = store();
   const layout = s.cameraSettings.find(c => c.camera === SIM_BELT_CAMERA)?.simParts;
   const id = layout?.parts[0]?.part;
-  if (!layout || !id?.startsWith("pouch:")) return beltItems(beltTime(at));
-  const speed = s.jobs.find(j => j.name === BELT_PRACTICE_JOB)?.belt?.velocity[0] ?? 30;
-  return pouchItems(beltTime(at) * speed, Number(id.slice(6)), layout.spacingMm);
+  const run = beltTime(at) * practiceBeltSpeed();
+  if (!layout || !id?.startsWith("pouch:")) return beltItems(run / BELT_VELOCITY[0]);
+  return pouchItems(run, Number(id.slice(6)), layout.spacingMm);
 }
+/** How fast the practice belt runs, mm/s: its own setting, whatever its job says. */
+const practiceBeltSpeed = () => store().cameraSettings.find((c) => c.camera === SIM_BELT_CAMERA)?.simSpeed ?? BELT_VELOCITY[0];
+const emptySettings = (c: CameraSettings) =>
+  c.exposureUs == null && c.gain == null && !c.hdr && !c.simPlace && !c.simParts && c.simSpeed == null;
 
 /** A detection as the mock program runner gets it: on a belt, when and how fast. */
 export type MockDetection = Detection & { time: number; belt: [number, number] | null };
@@ -1345,7 +1349,7 @@ function practiceJob(belt: boolean): VisionJob {
   calibratePractice(camera);
   if (belt) {
     job.camera = camera;
-    job.belt = { velocity: [...BELT_VELOCITY], encoder: null, encoderScale: 1 };
+    job.belt = { velocity: [practiceBeltSpeed(), 0], encoder: null, encoderScale: 1 };
     job.output = { list: "BeltParts", order: "firstToLeave", maxParts: null };
   }
   return job;
@@ -1922,7 +1926,7 @@ export const visionMock: VisionApi = {
     await delay(s * 1000);
     // The mock knows its belt; a real measurement differs a little from part to part.
     const moving = camera === SIM_BELT_CAMERA;
-    const velocity: [number, number] = moving ? [BELT_VELOCITY[0] - 0.03, BELT_VELOCITY[1] + 0.01] : [0, 0];
+    const velocity: [number, number] = moving ? [practiceBeltSpeed() - 0.03, 0.01] : [0, 0];
     return {
       velocity,
       speed: Math.hypot(...velocity),
@@ -1954,10 +1958,14 @@ export const visionMock: VisionApi = {
         settings.simParts,
         s.parts.map((p) => p.part),
       );
+    if (settings.simSpeed != null) {
+      if (settings.camera !== SIM_BELT_CAMERA) fail("invalidArgument", "Only the practice belt has a speed of its own.");
+      if (!(settings.simSpeed >= 5 && settings.simSpeed <= 300)) fail("invalidArgument", "The practice belt runs at 5 to 300 mm/s.");
+    }
     if (settings.simPlace && !practiceCamera(settings.camera))
       fail("invalidArgument", "Only a practice camera hangs in the practice hall: a real camera is where it is.");
     s.cameraSettings = s.cameraSettings.filter((c) => c.camera !== settings.camera);
-    if (settings.exposureUs != null || settings.gain != null || settings.hdr || settings.simPlace || settings.simParts)
+    if (!emptySettings(settings))
       s.cameraSettings.push(copy(settings));
     return visionMock.visionState();
   },
@@ -1986,7 +1994,7 @@ export const visionMock: VisionApi = {
         c.simParts.parts = c.simParts.parts.filter((p) => p.part !== id);
         if (!c.simParts.parts.length) c.simParts = null;
       }
-    s.cameraSettings = s.cameraSettings.filter((c) => c.exposureUs != null || c.gain != null || c.hdr || c.simPlace || c.simParts);
+    s.cameraSettings = s.cameraSettings.filter((c) => !emptySettings(c));
     return visionMock.visionState();
   },
   visionPracticePartFile: async (id) => {

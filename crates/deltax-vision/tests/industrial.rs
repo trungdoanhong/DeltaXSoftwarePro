@@ -52,6 +52,7 @@ fn a_gige_camera_is_found_set_up_and_gives_pictures() {
             hdr: false,
             sim_place: None,
             sim_parts: None,
+            sim_speed: None,
         })
         .unwrap();
     assert_eq!(state.camera_settings.len(), 1);
@@ -84,6 +85,7 @@ fn a_gige_camera_is_found_set_up_and_gives_pictures() {
             hdr: false,
             sim_place: None,
             sim_parts: None,
+            sim_speed: None,
         })
         .unwrap_err();
     assert_eq!(refused.code, deltax_contract::ErrorCode::InvalidArgument);

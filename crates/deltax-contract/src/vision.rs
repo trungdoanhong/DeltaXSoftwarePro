@@ -96,6 +96,22 @@ pub struct CameraSettings {
     /// `None`: the parts built into the app.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sim_parts: Option<PracticeLayout>,
+    /// The practice belt: how fast it runs, mm/s, while its job names no encoder. `None`: 30.
+    /// Its job is not told, as with a real belt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sim_speed: Option<f64>,
+}
+
+impl CameraSettings {
+    /// Nothing is set: there is nothing to keep.
+    pub fn is_empty(&self) -> bool {
+        self.exposure_us.is_none()
+            && self.gain.is_none()
+            && !self.hdr
+            && self.sim_place.is_none()
+            && self.sim_parts.is_none()
+            && self.sim_speed.is_none()
+    }
 }
 
 /// A practice part made from a 3D file the user uploaded: a part of their own product, for

@@ -457,7 +457,9 @@ camera. `deltax-core/src/practice_world.rs` reads every connected simulated robo
 its link's `SimulatedDevice` probe (the simulator's snapshot, contract `ports.rs`: a robot
 reached over TCP has none), every 20 ms while one is connected: a vacuum switched on takes the
 part under the tool when the tool is inside its shape and, with the robot's `table_z` set, no
-more than 6 mm above the table; otherwise it is a miss. The counts are the variables
+more than 6 mm above the table; otherwise it is a miss. The practice belt runs on the encoder its job
+names, else at `CameraSettings::sim_speed` (30 mm/s); the job's own velocity is only what the
+app believes. The counts are the variables
 `Practice.Taken`, `Practice.Missed` and `Practice.PutDown`, and `Practice.Offset` the tool's
 mean distance from the centre of the parts taken (mm); `practice_world` reads the latest
 tool switches, and the 3D view draws a played robot's grip from it (a red ring where it

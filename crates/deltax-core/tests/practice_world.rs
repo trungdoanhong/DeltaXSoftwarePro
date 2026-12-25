@@ -151,6 +151,7 @@ async fn a_part_taken_is_gone_and_a_robot_standing_elsewhere_misses() {
                     turn: 0.0,
                 }),
                 sim_parts: None,
+                sim_speed: None,
             },
             CommandOrigin::Manual,
         )

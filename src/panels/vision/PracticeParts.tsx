@@ -149,6 +149,23 @@ export function PracticePartsField({ camera, parts, settings, change, takeState 
           })}
         </ul>
       ) : null}
+      {belt ? (
+        <>
+          <span className="row">
+            <span className="small">{t("vision.image.parts.speed")}</span>
+            <CommitNumber
+              value={settings?.simSpeed ?? 30}
+              min={5}
+              max={300}
+              unit="mm/s"
+              width="100px"
+              label={t("vision.image.parts.speed")}
+              onCommit={(v) => v !== null && change({ simSpeed: v === 30 ? null : v })}
+            />
+          </span>
+          <p className="vis-note">{t("vision.image.parts.speed.note")}</p>
+        </>
+      ) : null}
       {layout ? (
         <div className="row vis-wrap">
           {belt ? (

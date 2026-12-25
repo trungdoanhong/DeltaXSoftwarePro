@@ -61,15 +61,7 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
   ].filter(Boolean);
   const change = (patch: Partial<CameraSettings>) =>
     job.camera &&
-    setSettings({
-      camera: job.camera,
-      exposureUs: settings?.exposureUs ?? null,
-      gain: settings?.gain ?? null,
-      hdr: settings?.hdr ?? false,
-      simPlace: settings?.simPlace ?? null,
-      simParts: settings?.simParts ?? null,
-      ...patch,
-    });
+    setSettings({ exposureUs: null, gain: null, ...settings, camera: job.camera, ...patch });
   // The practice table and belt hang somewhere in the practice hall, where the simulated
   // robots truly take their parts.
   const inHall = job.camera === "sim" || job.camera === "sim:belt";

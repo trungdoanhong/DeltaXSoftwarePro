@@ -22,7 +22,8 @@
       "spacingMm": 75,
       "count": 1,
       "turned": true
-    }
+    },
+    "simSpeed": 30
   },
   "bag": 40,
   "length": 112,

@@ -214,7 +214,11 @@ ENDFOR
 ### Running
 
 - Choose the device at the top of the editor and press **Run** (`F5`). **Stop** (`Shift+F5`)
-  stops this program; the big **STOP** stops everything.
+  lets the robot finish its move, then ends this program; the big **STOP** stops everything
+  at once.
+- A program that ends before its last line, by **Stop** or by an error, also stops the belts
+  and sliders it started. One that reaches its last line leaves its belt running. Outputs
+  stay as they are, so a held part does not drop.
 - The line that runs is highlighted. Output and errors appear under the editor; click an
   error to jump to its line.
 - Right-click a line number to **Run from line n**.
@@ -420,8 +424,8 @@ or the speed limit on) and with nothing under the tool.
 
 The red **STOP** button at the top (or the `Esc` key, anywhere in the app) stops every program
 and sends a stop to every device. After a STOP a robot answers questions but does not move
-until you press **Home** again. Stopping one program while its robot moves stops that robot
-the same way. A program that starts with `G28` does what Home does, so you can run it again
+until you press **Home** again. **Stop** in the editor waits for the robot's move to end, so
+that robot needs no Home. A program that starts with `G28` does what Home does, so you can run it again
 straight away.
 
 STOP is a software stop. **It is not an emergency stop**: it depends on the computer, the
@@ -572,7 +576,8 @@ step shows a tick when it is done.
 **To try it without a camera**, press **Try with the practice camera**: you get a job named
 *Practice* on a drawn table with discs, bars and blocks, already taught and calibrated.
 **Try with the practice belt** gives a job named *Belt practice* instead: the same parts
-riding across the picture on a conveyor at 30 mm/s.
+riding across the picture on a conveyor at 30 mm/s. Change that under **Belt speed** in step
+Image; the job is not told, so you can practise measuring it in step Output.
 
 ### 1. Image
 

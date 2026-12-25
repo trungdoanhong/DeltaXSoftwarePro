@@ -160,7 +160,8 @@ impl BeltRide {
 }
 
 /// The practice belt rides on the encoder its job names (a simulated X Conveyor run from the
-/// control panel moves it); without one, or before that encoder reports, it runs on the clock.
+/// control panel moves it); without one, or before that encoder reports, it runs on the clock at the speed its camera
+/// settings give.
 pub(crate) fn practice_belt_drive(
     vision: &Arc<VisionService>,
     devices: &Arc<DeviceManager>,
@@ -170,18 +171,6 @@ pub(crate) fn practice_belt_drive(
         let (vision, devices) = (vision.upgrade()?, devices.upgrade()?);
         let job = vision.job(deltax_vision::BELT_PRACTICE_JOB).ok()?;
         let belt = job.belt?;
-        // The marked-pouch practice preset drives its synthetic belt at the job speed.
-        // Configured encoders always take precedence.
-        if belt.encoder.is_none()
-            && job
-                .parts
-                .iter()
-                .any(|p| p.shape == deltax_contract::PartShape::Marked)
-            && (10.0..=50.0).contains(&belt.velocity[0])
-            && belt.velocity[1] == 0.0
-        {
-            return Some(devices.clock_at(at) * belt.velocity[0]);
-        }
         let encoder = belt.encoder.filter(|e| !e.trim().is_empty())?;
         let scale = if belt.encoder_scale.is_finite() && belt.encoder_scale != 0.0 {
             belt.encoder_scale

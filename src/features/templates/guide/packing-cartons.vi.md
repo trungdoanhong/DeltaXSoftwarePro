@@ -40,6 +40,8 @@ Làm bước này trước khi có máy. Không có gì thật chuyển động.
 
 Xem robot xếp đầy một thùng, băng 2 đưa thùng mới tới, rồi robot xếp tiếp. Trên giả lập, một X Conveyor giả lập làm việc của PLC. Dự án cho máy thật sẽ dùng tín hiệu PLC.
 
+Muốn tập đo tốc độ băng, hãy đổi **Tốc độ băng** trong Vision, bước **Ảnh**, rồi đo lại ở bước **Đầu ra**.
+
 ## Chuẩn bị tín hiệu PLC
 
 Ứng dụng là Modbus client, PLC là Modbus server (slave). Bật Modbus server trên PLC; một số dòng PLC cần thêm một khối chương trình cho việc này. Cell dùng ba tín hiệu:

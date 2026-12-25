@@ -140,13 +140,7 @@ impl VisionService {
                     }
                 }
             }
-            inner.stored.camera_settings.retain(|s| {
-                s.exposure_us.is_some()
-                    || s.gain.is_some()
-                    || s.hdr
-                    || s.sim_place.is_some()
-                    || s.sim_parts.is_some()
-            });
+            inner.stored.camera_settings.retain(|s| !s.is_empty());
             save(&inner)?;
             if let Some(dir) = &inner.dir {
                 let _ = std::fs::remove_file(dir.join(OBJECTS_DIR).join(format!("{id}.glb")));
@@ -332,22 +326,15 @@ impl VisionService {
     /// into the app, or the project's own. The practice world starts again where what it
     /// carries changed.
     pub(super) fn lay_out_practice(&self) {
-        let (table, belt) = {
-            let inner = self.inner.lock();
-            let layout = |camera: &str| {
-                inner
-                    .stored
-                    .camera_settings
-                    .iter()
-                    .find(|s| s.camera == camera)
-                    .and_then(|s| s.sim_parts.clone())
-            };
-            (layout(SIM_CAMERA), layout(SIM_BELT_CAMERA))
-        };
+        let table = self.settings_of(SIM_CAMERA).and_then(|s| s.sim_parts);
+        let (belt, speed) = self
+            .settings_of(SIM_BELT_CAMERA)
+            .map_or((None, None), |s| (s.sim_parts, s.sim_speed));
         let table_items = table.and_then(|layout| self.table_layout(&layout));
-        let recipe = belt
+        let mut recipe = belt
             .and_then(|layout| self.belt_recipe(&layout))
             .unwrap_or_default();
+        recipe.speed = speed.unwrap_or(crate::belt::BELT_VELOCITY[0]);
         let table_changed = {
             let mut now = self.table_parts.lock();
             let changed = *now != table_items;
@@ -377,6 +364,7 @@ impl VisionService {
         (!parts.is_empty()).then_some(Recipe {
             parts,
             spacing: layout.spacing_mm,
+            ..Recipe::default()
         })
     }
 

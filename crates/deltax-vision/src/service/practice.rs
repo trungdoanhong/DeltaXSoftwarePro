@@ -340,7 +340,7 @@ impl VisionService {
         Some(frame)
     }
 
-    /// How far the practice belt has run at `at`, mm.
+    /// How far the practice belt has run at `at`, mm. Do not call it with `world` locked.
     pub(super) fn belt_run(&self, at: tokio::time::Instant) -> f64 {
         let drive = self.belt_drive.lock().clone();
         if let Some(run) = drive.and_then(|drive| drive(at)) {
@@ -351,7 +351,7 @@ impl VisionService {
         } else {
             -(self.belt_started - at).as_secs_f64()
         };
-        t * belt::BELT_VELOCITY[0]
+        t * self.belt_recipe_now().speed
     }
 
     /// Make (or put back) the ready-made job on the practice camera: its parts taught from
@@ -380,7 +380,7 @@ impl VisionService {
         };
         if belt {
             job.belt = Some(Belt {
-                velocity: belt::BELT_VELOCITY,
+                velocity: [self.belt_recipe_now().speed, 0.0],
                 encoder: None,
                 encoder_scale: 1.0,
                 conveyor: None,

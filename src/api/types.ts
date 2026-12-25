@@ -1365,6 +1365,8 @@ export interface CameraSettings {
   simPlace?: SimPlace | null;
   /** The practice table or belt: which of the project's practice parts it carries. Absent: the parts built into the app. */
   simParts?: PracticeLayout | null;
+  /** The practice belt: its speed, mm/s, while its job names no encoder. Absent: 30. */
+  simSpeed?: number | null;
 }
 
 /** A practice part made from a 3D file the user uploaded; its file is `objects/<id>.glb` in the project. */

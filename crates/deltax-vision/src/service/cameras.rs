@@ -255,6 +255,16 @@ impl VisionService {
                 "HDR takes three pictures around the exposure set: give the camera an exposure first.",
             ));
         }
+        if let Some(speed) = settings.sim_speed {
+            if settings.camera != SIM_BELT_CAMERA {
+                return Err(Error::invalid(
+                    "Only the practice belt has a speed of its own.",
+                ));
+            }
+            if !(5.0..=300.0).contains(&speed) {
+                return Err(Error::invalid("The practice belt runs at 5 to 300 mm/s."));
+            }
+        }
         // A value the camera is known not to take is refused here, saying what it takes,
         // rather than by the camera at its next picture.
         #[cfg(feature = "industrial")]
@@ -283,11 +293,7 @@ impl VisionService {
             let mut inner = self.inner.lock();
             let list = &mut inner.stored.camera_settings;
             let at = list.iter().position(|s| s.camera == settings.camera);
-            let empty = settings.exposure_us.is_none()
-                && settings.gain.is_none()
-                && !settings.hdr
-                && settings.sim_place.is_none()
-                && settings.sim_parts.is_none();
+            let empty = settings.is_empty();
             match (at, empty) {
                 (Some(i), true) => {
                     list.remove(i);
@@ -317,6 +323,11 @@ impl VisionService {
                 "industrial cameras are not part of this build",
             ))
         }
+    }
+
+    /// What is set for a camera, if anything is.
+    pub fn camera_settings(&self, camera: &str) -> Option<CameraSettings> {
+        self.settings_of(camera)
     }
 
     pub(super) fn settings_of(&self, camera: &str) -> Option<CameraSettings> {

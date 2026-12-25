@@ -20,11 +20,22 @@ keep their programs. The new cycles were tested on simulators only.
 - Teach **BeltFrom** and **BeltTo**, two opposite corners of the area to pick
   from, in either order. A message appears when no part arrives there for a
   while.
+- The practice belt has a **Belt speed** of its own (Vision, step Image). Before, a practice
+  cell for plain parts ran at 30 mm/s whatever speed was chosen, and missed the first part.
 - The **Cell guide** panel leads through a D800 cell with a PLC step by step, in
   English and Vietnamese: signals, PLC sequence, camera, taught points, first run
   and restarting. Open it from the last page of **New project** or **Add panel**.
 - **Tray / pallet** opens with the taught corners, name, rows and columns of the
   tray the project already has. Saving the list again is now the main button.
+
+### Programs
+
+Tested on simulators only.
+
+- **A program that ends early stops every belt and slider it started**, also after an error
+  in Vision. Before, only the device it commanded last was stopped, so a belt could keep
+  running. Outputs stay as they are.
+- **Dry run** shows when the vacuum of a Delta X S is on, and the part it carries.
 
 ### Emergency stop and damaged files
 

@@ -114,6 +114,7 @@ async fn detect_in_a_loop(speed: f64, hdr: bool) -> Looped {
                     hdr: true,
                     sim_place: None,
                     sim_parts: None,
+                    sim_speed: None,
                 },
                 CommandOrigin::Manual,
             )

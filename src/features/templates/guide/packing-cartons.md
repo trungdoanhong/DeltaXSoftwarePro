@@ -40,6 +40,8 @@ Do this before the machine is ready. Nothing real moves.
 
 Watch the robot fill a carton, belt 2 bring the next one and the robot carry on. On the simulator, a simulated X Conveyor does the work of the PLC. The project for the real machine uses the PLC signals.
 
+To practise measuring a belt, change **Belt speed** in Vision, step **Image**, then measure it in step **Output**.
+
 ## Prepare the PLC signals
 
 The app is the Modbus client, the PLC is the Modbus server (slave). Turn on the Modbus server of the PLC; some PLCs need an extra program block for it. The cell uses three signals:

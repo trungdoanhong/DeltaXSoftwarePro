@@ -415,6 +415,78 @@ fn the_camera_measures_how_fast_the_practice_belt_really_runs() {
     assert!(still.speed < 0.1, "{still:?}");
 }
 
+/// The belt's speed is the belt's: what the job says of it changes nothing, and measuring
+/// finds the truth.
+#[tokio::test(start_paused = true)]
+async fn the_practice_belt_runs_at_its_own_speed() {
+    let dir = tempfile::tempdir().unwrap();
+    let vision = VisionService::new();
+    vision.open(dir.path());
+    let own = |speed| CameraSettings {
+        camera: SIM_BELT_CAMERA.into(),
+        sim_speed: Some(speed),
+        ..CameraSettings::default()
+    };
+    vision.set_camera_settings(own(20.0)).unwrap();
+    let mut job = vision.practice(true).unwrap();
+    assert_eq!(job.belt.as_ref().unwrap().velocity, [20.0, 0.0]);
+    let start = tokio::time::Instant::now();
+    let ran = |s: f64| {
+        let at = start + std::time::Duration::from_secs_f64(s);
+        vision.belt_run(at) - vision.belt_run(start)
+    };
+    assert!((ran(10.0) - 200.0).abs() < 1e-6);
+    // A wrong speed in the job, and a marked part in it, do not move the belt.
+    job.belt.as_mut().unwrap().velocity = [45.0, 0.0];
+    job.parts[0].shape = PartShape::Marked;
+    vision.save_job(job).unwrap();
+    assert!((ran(10.0) - 200.0).abs() < 1e-6);
+    assert!(vision.set_camera_settings(own(400.0)).is_err());
+    let table = CameraSettings {
+        camera: SIM_CAMERA.into(),
+        ..own(20.0)
+    };
+    assert!(vision.set_camera_settings(table).is_err());
+    // Kept with the project.
+    let again = VisionService::new();
+    again.open(dir.path());
+    assert_eq!(again.belt_recipe_now().speed, 20.0);
+}
+
+/// A project of an earlier version made for pouches at 20 mm/s keeps that belt speed.
+#[test]
+fn an_old_project_keeps_its_practice_belt_speed() {
+    for (shape, layout, expected) in [
+        ("marked", false, 20.0),
+        ("any", true, 20.0),
+        // Not made for pouches: the belt ran at 30 whatever the job said.
+        ("any", false, 30.0),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let vision = VisionService::new();
+        vision.open(dir.path());
+        let mut job = vision.practice(true).unwrap();
+        job.belt.as_mut().unwrap().velocity = [20.0, 0.0];
+        vision.save_job(job).unwrap();
+        let path = dir.path().join(FILE);
+        let mut file: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        file["version"] = 1.into();
+        file["jobs"][0]["parts"][0]["shape"] = shape.into();
+        if layout {
+            file["cameraSettings"] = serde_json::json!([{
+                "camera": SIM_BELT_CAMERA,
+                "simParts": { "parts": [{ "part": "pouch:100", "share": 1 }],
+                              "spacingMm": 200.0, "turned": true, "count": 1 },
+            }]);
+        }
+        std::fs::write(&path, file.to_string()).unwrap();
+        let vision = VisionService::new();
+        vision.open(dir.path());
+        assert_eq!(vision.belt_recipe_now().speed, expected, "{shape} {layout}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_belt_practice_job_finds_the_parts_riding_past() {
     let vision = VisionService::new();

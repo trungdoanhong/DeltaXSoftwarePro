@@ -62,6 +62,18 @@ impl Engine {
         origin: CommandOrigin,
     ) -> Result<VisionState> {
         self.ensure_control_allowed(&origin)?;
+        // What the practice hall holds and how it moves belongs to the run in progress: the
+        // parts a program is following would jump.
+        if self.devices.cell_state().mode == CellMode::AutoRunning {
+            let now = self.vision.camera_settings(&settings.camera);
+            let hall = |s: &CameraSettings| (s.sim_place, s.sim_parts.clone(), s.sim_speed);
+            if hall(&settings) != hall(&now.unwrap_or_default()) {
+                return Err(Error::new(
+                    ErrorCode::Busy,
+                    "A program is running: stop it before changing the practice table or belt.",
+                ));
+            }
+        }
         self.vision.set_camera_settings(settings)
     }
 

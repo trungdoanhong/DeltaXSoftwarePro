@@ -47,7 +47,8 @@ export function packingGrid(p: Packing, z = packingZ): TraySpec {
 
 export function pouchCamera(camera: string, p: Packing): CameraSettings {
   return { camera, exposureUs: null, gain: null,
-    simParts: { parts: [{ part: "pouch:" + p.bag, share: 1 }], spacingMm: supplyPitch, count: 1, turned: true } };
+    simParts: { parts: [{ part: "pouch:" + p.bag, share: 1 }], spacingMm: supplyPitch, count: 1, turned: true },
+    simSpeed: p.infeed };
 }
 
 /** `marked`: read the direction from the white mark. Otherwise only the edges count. */

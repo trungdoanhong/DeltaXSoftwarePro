@@ -347,6 +347,7 @@ impl VisionService {
         for setup in &mut inner.stored.setups {
             setup.calibration = calib::solved(setup.calibration.clone());
         }
+        keep_practice_speed(&mut inner.stored);
         drop(inner);
         self.last.lock().clear();
         self.load_practice_parts();
@@ -354,6 +355,45 @@ impl VisionService {
         // Another project's hall: its practice parts laid out afresh.
         self.world.lock().reset();
         self.launch_detectors();
+    }
+}
+
+/// Before version 2 the practice belt took its speed from its job when that found marked
+/// pouches, and ran at 30 mm/s whatever the job said when it did not. A project made for
+/// pouches keeps the speed it was made for, now as the belt's own.
+fn keep_practice_speed(stored: &mut Stored) {
+    if stored.version >= 2 {
+        return;
+    }
+    stored.version = 2;
+    let Some(job) = stored.jobs.iter().find(|j| j.name == BELT_PRACTICE_JOB) else {
+        return;
+    };
+    let Some(belt) = job.belt.as_ref().filter(|b| b.encoder.is_none()) else {
+        return;
+    };
+    let [speed, across] = belt.velocity;
+    let of_camera = |s: &CameraSettings| s.camera == SIM_BELT_CAMERA;
+    let laid_out = stored.camera_settings.iter().position(of_camera);
+    let pouches = job.parts.iter().any(|p| p.shape == PartShape::Marked)
+        || laid_out
+            .and_then(|i| stored.camera_settings[i].sim_parts.as_ref())
+            .is_some_and(|l| l.parts.iter().any(|p| p.part.starts_with("pouch:")));
+    if job.camera.as_deref() != Some(SIM_BELT_CAMERA)
+        || !pouches
+        || across != 0.0
+        || !(10.0..=50.0).contains(&speed)
+        || speed == belt::BELT_VELOCITY[0]
+    {
+        return;
+    }
+    match laid_out {
+        Some(i) => stored.camera_settings[i].sim_speed = Some(speed),
+        None => stored.camera_settings.push(CameraSettings {
+            camera: SIM_BELT_CAMERA.to_string(),
+            sim_speed: Some(speed),
+            ..CameraSettings::default()
+        }),
     }
 }
 
@@ -369,7 +409,7 @@ fn save(inner: &Inner) -> Result<()> {
         return Ok(());
     };
     let mut stored = Stored {
-        version: 1,
+        version: 2,
         ..inner.stored.clone()
     };
     // Worked out when the project opens.
