@@ -1,5 +1,6 @@
 //! The interpreter: runs one compiled program, one statement at a time.
 
+use super::started::Started;
 use super::{interrupted, Reporter, Signal};
 use crate::expr::{self, cloud_text_argument, eval, Expr, Scope};
 use crate::halt::Halt;
@@ -25,8 +26,9 @@ const SLICE_TIME: Duration = Duration::from_millis(5);
 const MAX_SUBPROGRAM_DEPTH: usize = 20;
 const MAX_FUNCTION_DEPTH: usize = 200;
 const MAX_DURATION_MS: i64 = 86_400_000;
+/// How long a robot may take to leave the conveyor it follows.
+const RELEASE_GRACE: Duration = Duration::from_millis(1000);
 /// How long a stopped worker waits for the device layer to confirm its stop.
-const DEVICE_STOP_GRACE: Duration = Duration::from_millis(1000);
 const DEVICE_SETTLE_GRACE: Duration = Duration::from_millis(300);
 const FAULT_SETTLE_GRACE: Duration = Duration::from_millis(50);
 
@@ -184,10 +186,8 @@ pub(crate) struct Interp {
     trace: Vec<String>,
     next_nesting: u64,
     routing: Routing,
-    /// The device this program commanded last, while that device may still be moving.
-    active_device: Option<String>,
-    /// A completed, finite robot command needs no device stop on a normal program end.
-    finite_robot_command: bool,
+    /// What this program set in motion; the pool stops it when the program ends early.
+    started: Arc<Started>,
     block_ends: HashMap<usize, Option<usize>>,
     /// The output already says that the speed limit slowed a move of this run.
     speed_noted: bool,
@@ -279,28 +279,49 @@ fn is_info_query(device: &str, command: &str) -> bool {
         )
 }
 
-/// An acknowledged robot point move is over; any other command may leave the device moving
-/// (a conveyor at speed, a slider travelling). An arm's moves by joint angles (G06, G07)
-/// end at their point too.
-fn is_point_move(device: &str, command: &str) -> bool {
+/// A robot command with a known endpoint: its answer says the robot stands still. An arm's
+/// moves by joint angles (G06, G07) end at their point too.
+fn finite_robot_command(device: &str, command: &str) -> bool {
     let word = command.split_whitespace().next().unwrap_or("");
     device_kind_prefix(device) == Some("robot")
         && matches!(
             word.to_ascii_uppercase().as_str(),
-            "G0" | "G00" | "G1" | "G01" | "G6" | "G06" | "G7" | "G07"
+            "G0" | "G00"
+                | "G1"
+                | "G01"
+                | "G6"
+                | "G06"
+                | "G7"
+                | "G07"
+                | "G2"
+                | "G02"
+                | "G3"
+                | "G03"
+                | "G4"
+                | "G04"
+                | "G28"
+                | "G90"
+                | "G91"
+                | "PATH"
         )
 }
 
-/// Only wait for commands with a known endpoint. Continuous motion and unknown
-/// commands retain the existing device-stop behaviour.
-fn finite_robot_command(device: &str, command: &str) -> bool {
-    let word = command.split_whitespace().next().unwrap_or("");
-    is_point_move(device, command)
-        || (device_kind_prefix(device) == Some("robot")
-            && matches!(
-                word.to_ascii_uppercase().as_str(),
-                "G2" | "G02" | "G3" | "G03" | "G4" | "G04" | "G28" | "G90" | "G91" | "PATH"
-            ))
+/// Whether a robot may go on moving after it answered `command` without the app knowing: a
+/// jog, or a line the app does not understand. Settings and outputs (`M…`) move nothing, and
+/// `SYNC` has a state of its own.
+fn may_go_on(device: &str, command: &str) -> bool {
+    let word = command
+        .split(|c: char| c.is_whitespace() || c == '(')
+        .next()
+        .unwrap_or("")
+        .to_ascii_uppercase();
+    let setting = word
+        .strip_prefix('M')
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit() || b == b'.'));
+    device_kind_prefix(device) == Some("robot")
+        && !setting
+        && word != "SYNC"
+        && !finite_robot_command(device, command)
 }
 
 /// A plain `G28` (home every axis), the line a program homes a robot with.
@@ -506,16 +527,16 @@ impl Interp {
     pub fn new(
         ctx: RuntimeContext,
         program: Arc<Program>,
-        id: ProgramId,
         default_device: Option<&str>,
         start_line: usize,
         signal: watch::Receiver<Signal>,
         reporter: Arc<Reporter>,
+        started: Arc<Started>,
     ) -> Self {
         Interp {
             ctx,
             program,
-            id,
+            id: started.program().clone(),
             signal,
             reporter,
             pc: start_line,
@@ -530,8 +551,7 @@ impl Interp {
             trace: Vec::new(),
             next_nesting: 0,
             routing: Routing::new(default_device),
-            active_device: None,
-            finite_robot_command: false,
+            started,
             block_ends: HashMap::new(),
             speed_noted: false,
             following: Vec::new(),
@@ -555,21 +575,7 @@ impl Interp {
                     timeout_ms: None,
                 };
                 let release = self.ctx.devices.execute(request);
-                let _ = tokio::time::timeout(DEVICE_STOP_GRACE, release).await;
-            }
-        }
-        // A program that ends early must not leave what it started running: the device it
-        // commanded last is stopped, unless that command was a finished point move.
-        let finished_command = matches!(halt, Some(Halt::Stopped))
-            && *self.signal.borrow() == Signal::Finish
-            && self.finite_robot_command;
-        if !finished_command && matches!(halt, Some(Halt::Stopped | Halt::Error(_))) {
-            if let Some(device) = self.active_device.take() {
-                let origin = CommandOrigin::Script {
-                    program: self.id.clone(),
-                };
-                let stop = self.ctx.devices.stop_device(&device, origin);
-                let _ = tokio::time::timeout(DEVICE_STOP_GRACE, stop).await;
+                let _ = tokio::time::timeout(RELEASE_GRACE, release).await;
             }
         }
         Outcome {
@@ -1836,8 +1842,7 @@ impl Interp {
         let info_query = is_info_query(device, command);
         let finite = finite_robot_command(device, command);
         if !info_query {
-            self.active_device = Some(device.to_string());
-            self.finite_robot_command = finite;
+            self.started.begin(device, may_go_on(device, command));
         }
         self.reporter.set_state(WorkerState::WaitingForDevice);
         let devices = self.ctx.devices.clone();
@@ -1862,10 +1867,8 @@ impl Interp {
                     // The operator stopped the program while the device was working: stop
                     // that device too, then give the pending command a moment to end.
                     if received != Signal::CellFault && !info_query {
-                        let stop = devices.stop_device(device, origin.clone());
-                        let _ = tokio::time::timeout(DEVICE_STOP_GRACE, stop).await;
+                        self.started.stop().await;
                     }
-                    self.active_device = None;
                     // After a cell fault the supervisor stops every device itself, and this
                     // worker has to end promptly.
                     let settle = if received != Signal::CellFault {
@@ -1879,12 +1882,10 @@ impl Interp {
             }
         };
         self.reporter.set_state(WorkerState::Running);
+        self.started.answered();
         match result {
             Ok(record) => {
                 self.note_following(device, command);
-                if is_point_move(device, command) {
-                    self.active_device = None;
-                }
                 // A robot that follows a conveyor runs at the speed the belt needs, not the
                 // F of the line (the speed along the object).
                 if !self.following.iter().any(|d| d == device) {
@@ -1901,15 +1902,11 @@ impl Interp {
                 self.check_signal()?;
                 self.home_from_stop(device, command, origin).await
             }
-            Err(error) => {
-                // The device layer owns a command that did not complete.
-                self.active_device = None;
-                Err(Halt::Device {
-                    error,
-                    device: device.to_string(),
-                    command: command.to_string(),
-                })
-            }
+            Err(error) => Err(Halt::Device {
+                error,
+                device: device.to_string(),
+                command: command.to_string(),
+            }),
         }
     }
 
@@ -1927,6 +1924,7 @@ impl Interp {
             format!("{device} was stopped: {command} runs Home, which resumes it first."),
         );
         self.reporter.set_state(WorkerState::WaitingForDevice);
+        self.started.begin(device, false);
         let devices = self.ctx.devices.clone();
         let mut signal = self.signal.clone();
         let cell = self.ctx.cell.clone();
@@ -1938,10 +1936,8 @@ impl Interp {
                 result = &mut home => result,
                 received = interrupted(&mut signal, &cell, true) => {
                     if received == Signal::Stop {
-                        let stop = devices.stop_device(device, origin);
-                        let _ = tokio::time::timeout(DEVICE_STOP_GRACE, stop).await;
+                        self.started.stop().await;
                     }
-                    self.active_device = None;
                     let settle = if received == Signal::Stop {
                         DEVICE_SETTLE_GRACE
                     } else {
@@ -1953,6 +1949,7 @@ impl Interp {
             }
         };
         self.reporter.set_state(WorkerState::Running);
+        self.started.answered();
         match result {
             Ok(outcome) => {
                 let replies: Vec<String> = outcome
@@ -1964,14 +1961,11 @@ impl Interp {
                 self.note_reply(&reply)?;
                 Ok(reply)
             }
-            Err(error) => {
-                self.active_device = None;
-                Err(Halt::Device {
-                    error,
-                    device: device.to_string(),
-                    command: command.to_string(),
-                })
-            }
+            Err(error) => Err(Halt::Device {
+                error,
+                device: device.to_string(),
+                command: command.to_string(),
+            }),
         }
     }
 

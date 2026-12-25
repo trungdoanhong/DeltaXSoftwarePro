@@ -167,6 +167,12 @@ impl FakeGateway {
         self.state.lock().devices.insert(id.to_string(), info);
     }
 
+    /// A conveyor whose state says whether it runs, as the device layer's does.
+    pub fn add_belt(&self, id: &str) {
+        self.add_device(id, DeviceKind::Conveyor);
+        self.update_device(id, |d| d.state.conveyor = Some(ConveyorState::default()));
+    }
+
     pub fn update_device(&self, id: &str, change: impl FnOnce(&mut DeviceInfo)) {
         let mut state = self.state.lock();
         let info = state.devices.get_mut(id).expect("device was added");
@@ -277,6 +283,13 @@ impl DeviceGateway for FakeGateway {
             }
             state.log.push(format!("< {key}"));
         }
+        if let (Ok(_), Some(speed)) = (&outcome, request.text.strip_prefix("M311 ")) {
+            let mut state = self.state.lock();
+            let info = state.devices.get_mut(&request.device);
+            if let Some(belt) = info.and_then(|d| d.state.conveyor.as_mut()) {
+                belt.running = speed.trim() != "0";
+            }
+        }
         outcome.map(|lines| self.record(id, &request, lines))
     }
 
@@ -300,7 +313,14 @@ impl DeviceGateway for FakeGateway {
     }
 
     async fn stop_device(&self, device: &str, _origin: CommandOrigin) -> Result<()> {
-        self.state.lock().stops.push(device.to_string());
+        {
+            let mut state = self.state.lock();
+            state.stops.push(device.to_string());
+            let info = state.devices.get_mut(device);
+            if let Some(belt) = info.and_then(|d| d.state.conveyor.as_mut()) {
+                belt.running = false;
+            }
+        }
         let _ = self.cancel.send(Some(device.to_string()));
         Ok(())
     }

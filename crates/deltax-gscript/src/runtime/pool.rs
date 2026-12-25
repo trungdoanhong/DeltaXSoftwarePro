@@ -1,6 +1,7 @@
 //! Worker supervision: start, stop, final state, and the cell's `begin_auto`/`end_auto`.
 
 use super::interp::{Interp, Outcome};
+use super::started::Started;
 use super::{Reporter, Signal};
 use crate::analyzer::analyze_with;
 use crate::halt::Halt;
@@ -28,6 +29,7 @@ pub(crate) struct Entry {
     signal: watch::Sender<Signal>,
     done: watch::Receiver<bool>,
     abort: Mutex<Option<AbortHandle>>,
+    started: Arc<Started>,
 }
 
 pub(crate) struct PoolState {
@@ -136,6 +138,7 @@ impl Pool {
             signal: signal_tx,
             done: done_rx,
             abort: Mutex::new(None),
+            started: Started::new(self.ctx.devices.clone(), program.clone()),
         });
         {
             let mut workers = self.state.workers.lock();
@@ -200,11 +203,11 @@ impl Pool {
         let interp = Interp::new(
             self.ctx.clone(),
             compiled,
-            program.clone(),
             default_device.as_deref(),
             start_line,
             signal_rx,
             reporter.clone(),
+            entry.started.clone(),
         );
         reporter.set_state(WorkerState::Running);
         let snapshot = reporter.snapshot();
@@ -236,6 +239,13 @@ impl Pool {
                     )
                 }
             };
+            // Whatever ended the program early, a panic and an abort included. After a fault
+            // the cell has stopped every device itself.
+            if state == WorkerState::Completed || ctx.cell.state().mode == CellMode::Faulted {
+                supervised.started.clear();
+            } else {
+                supervised.started.stop().await;
+            }
             drop(guard);
             // Nothing is reported twice for a worker the pool already gave up on.
             if supervised.reporter.snapshot().state.is_active() {
@@ -365,6 +375,8 @@ async fn await_stop(entry: &Entry, deadline: Instant) {
     }
     // The task is stuck where it cannot even be cancelled. The stop is reported now;
     // `end_auto` follows when the task really ends.
+    let started = entry.started.clone();
+    tokio::spawn(async move { started.stop().await });
     let line = entry.reporter.snapshot().line;
     let error = abandoned(line);
     entry

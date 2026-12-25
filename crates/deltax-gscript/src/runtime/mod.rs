@@ -2,6 +2,7 @@
 
 pub(crate) mod interp;
 pub(crate) mod pool;
+pub(crate) mod started;
 
 use deltax_contract::*;
 use parking_lot::Mutex;

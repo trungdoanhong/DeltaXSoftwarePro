@@ -902,6 +902,7 @@ async fn stop_between_moves_keeps_motors_enabled() {
     assert_eq!(stopped.state, WorkerState::Idle);
     assert_eq!(rig.gateway.stops(), vec!["robot0"]);
 
+    rig.gateway.add_belt("conveyor0");
     // A conveyor keeps running after its acknowledgement: stopping the program stops it.
     rig.start("stop_moves", "conveyor0 M311 100\nM98 Pdelay(1000)\n")
         .expect("start");

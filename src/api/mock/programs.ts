@@ -202,8 +202,18 @@ async function sendLine(program: ProgramId, device: DeviceId, text: string, time
   }
 }
 
+/** Whether something on the device moves by itself now (the core's `DeviceState::moves`). */
+function moves(device: DeviceInfo | undefined): boolean {
+  const { robot, conveyor, slider } = device?.state ?? {};
+  return Boolean(robot?.moving || robot?.tracking || conveyor?.running || slider?.moving);
+}
+
 function finish(id: ProgramId, run: Run, result: RunOutcome, startedAt: number) {
   runs.delete(id);
+  // A program that did not reach its last line leaves nothing running that it started.
+  if (result.outcome !== "completed" && db.cell.mode !== "faulted") {
+    for (const device of run.commanded) if (moves(db.devices.get(device))) void devicesMock.stopDevice(device);
+  }
   const seconds = ((now() - startedAt) / 1000).toFixed(1);
   let state: WorkerState;
   let line: number | null = null;
@@ -245,6 +255,7 @@ function fallbackDevice(): DeviceId | null {
 function start(doc: ProgramDoc, defaultDevice: DeviceId | null, fromLine: number | null): WorkerInfo {
   const id = doc.meta.id;
   const startedAt = now();
+  const commanded = new Set<DeviceId>();
   const runner = new ToyRunner(
     doc.source,
     {
@@ -273,13 +284,14 @@ function start(doc: ProgramDoc, defaultDevice: DeviceId | null, fromLine: number
               : "No device is chosen for this line. Choose a device for the program, or start the line with a device such as robot0.",
           );
         }
+        commanded.add(device);
         return sendLine(id, device, text, timeoutMs);
       },
       aborted: () => db.cell.mode === "faulted",
     },
     { fromLine, stepDelayMs: STEP_DELAY_MS },
   );
-  const run: Run = { runner, done: Promise.resolve(), stopReason: null };
+  const run: Run = { runner, done: Promise.resolve(), stopReason: null, commanded };
   runs.set(id, run);
   const worker = publishWorker({
     program: id,

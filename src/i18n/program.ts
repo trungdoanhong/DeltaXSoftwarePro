@@ -37,7 +37,7 @@ export const program: Dicts = {
 
     "program.run.hint": "Try this program on its own (F5). A try is not counted in Production: Run project and the operator screen are.",
     "program.stop.after": "Stop after command",
-    "program.stop.hint": "Finish the current robot move, then end this program (Shift+F5). For an immediate stop use STOP or Esc.",
+    "program.stop.hint": "Finish the current robot move, then end this program and stop the belts it started (Shift+F5). For an immediate stop use STOP or Esc.",
     "program.runFromLine": "Run from line {n}",
     "program.runFromStart": "Run from the start",
     "program.lineMenu.label": "Line {n}",
@@ -428,7 +428,7 @@ export const program: Dicts = {
 
     "program.run.hint": "Chạy thử riêng chương trình này (F5). Chạy thử không được tính vào bảng Sản xuất: chỉ Chạy dự án và màn hình vận hành được tính.",
     "program.stop.after": "Dừng sau lệnh này",
-    "program.stop.hint": "Chờ robot đi hết lệnh hiện tại rồi kết thúc chương trình (Shift+F5). Để dừng ngay, dùng STOP hoặc Esc.",
+    "program.stop.hint": "Chờ robot đi hết lệnh hiện tại rồi kết thúc chương trình và dừng các băng tải nó đã chạy (Shift+F5). Để dừng ngay, dùng STOP hoặc Esc.",
     "program.runFromLine": "Chạy từ dòng {n}",
     "program.runFromStart": "Chạy từ đầu",
     "program.lineMenu.label": "Dòng {n}",

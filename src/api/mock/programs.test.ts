@@ -237,4 +237,22 @@ it("keeps an intentional STOP during an Elbot command out of the worker's errors
     await devicesMock.disconnectDevice(id);
     await devicesMock.removeDevice(id);
   }
+
+});
+
+it("stops the belt a program started when the program ends early, not when it finishes", async () => {
+  const { config } = await devicesMock.startDemo("x-conveyor");
+  const running = () => db.devices.get(config.id)?.state.conveyor?.running;
+  for (const [end, state, left] of [
+    ["#Bad = 1 / 0", "failed", false],
+    ["#Good = 1", "completed", true],
+  ] as const) {
+    const meta = await api.createProgram(`T belt ${state}`, `${config.id} M310 2\n${config.id} M311 50\n${end}\n`);
+    await api.runProgram(meta.id);
+    await expect.poll(running).toBe(true);
+    expect((await finished(meta.id)).state).toBe(state);
+    await sleep(50);
+    expect(running()).toBe(left);
+  }
+  await devicesMock.removeDevice(config.id);
 });

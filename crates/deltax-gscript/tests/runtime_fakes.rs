@@ -505,6 +505,7 @@ async fn a_rejected_command_fails_the_program_without_faulting_the_cell() {
 #[tokio::test(start_paused = true)]
 async fn a_failing_program_stops_what_it_left_running() {
     let rig = Rig::new();
+    rig.gateway.add_belt("conveyor0");
     // The conveyor was started and acknowledged; then the script fails.
     let info = rig
         .run("left_running", "conveyor0 M311 100\n#Bad = 1 / 0\n")
@@ -522,6 +523,77 @@ async fn a_failing_program_stops_what_it_left_running() {
         .await;
     assert_eq!(info.state, WorkerState::Failed);
     assert!(rig.gateway.stops().is_empty());
+}
+
+/// Whatever ends a program before its last line, the belt it started stops, once; the idle
+/// robot, and a belt it never touched, are left alone.
+#[tokio::test(start_paused = true)]
+async fn every_early_end_stops_what_the_program_started() {
+    let rig = || {
+        let broken = FakeExtension::new(&["visionError"], |_, _| {
+            Err(Error::invalid("the job is not known"))
+        });
+        let crash = FakeExtension::new(&["crash"], |_, _| panic!("expected by this test"));
+        let rig = Rig::with(vec![broken, crash]);
+        rig.gateway.add_belt("conveyor0");
+        rig.gateway.add_belt("conveyor1");
+        rig.gateway.update_device("conveyor1", |d| {
+            d.state.conveyor.as_mut().unwrap().running = true
+        });
+        rig.gateway.add_device("robot0", DeviceKind::Robot);
+        rig
+    };
+    // The robot is commanded after the belt, as in every program that picks from one.
+    let begin = "conveyor0 M311 50\nrobot0 G01 X10\n";
+    for (what, end) in [
+        ("a script error", "#Bad = 1 / 0\n"),
+        ("a Vision error", "M98 PvisionError(1)\n"),
+        ("a refused command", "robot0 G01 X999\n"),
+        ("a crash", "M98 Pcrash(1)\n"),
+    ] {
+        let rig = rig();
+        rig.gateway
+            .on("robot0", "X999", Reply::fail(ErrorCode::OutOfWorkspace));
+        let info = rig.run("early", &format!("{begin}{end}")).await;
+        assert_eq!(info.state, WorkerState::Failed, "{what}");
+        assert_eq!(rig.gateway.stops(), vec!["conveyor0"], "{what}");
+        assert!(rig.cell.balanced(), "{what}");
+    }
+    for finish in [false, true] {
+        let rig = rig();
+        rig.start("early", &format!("{begin}M98 Pdelay(60000)\n"))
+            .expect("start");
+        rig.wait_state("early", WorkerState::WaitingForTimer).await;
+        if finish {
+            rig.pool.finish_program("early").expect("finish");
+            rig.wait_done("early").await;
+        } else {
+            rig.pool.stop("early").await.expect("stop");
+        }
+        assert_eq!(rig.gateway.stops(), vec!["conveyor0"], "finish: {finish}");
+    }
+    // A Stop inside a move stops the robot and the belt.
+    let one = rig();
+    one.gateway.on("robot0", "X20", Reply::Hang);
+    one.start("early", &format!("{begin}robot0 G01 X20\n"))
+        .expect("start");
+    one.wait_state("early", WorkerState::WaitingForDevice).await;
+    one.pool.stop("early").await.expect("stop");
+    let mut stops = one.gateway.stops();
+    stops.sort();
+    assert_eq!(stops, vec!["conveyor0", "robot0"]);
+
+    // A line the app does not know may go on after its answer: that robot is stopped, also
+    // when a known move followed it.
+    let one = rig();
+    one.run("early", "robot0 Spin 5\nrobot0 G01 X1\n#Bad = 1 / 0\n")
+        .await;
+    assert_eq!(one.gateway.stops(), vec!["robot0"]);
+
+    // The last line was reached: the belt runs on. After a fault the cell stops everything.
+    let one = rig();
+    one.run_ok("early", "conveyor0 M311 50\n").await;
+    assert!(one.gateway.stops().is_empty());
 }
 
 // ───────────────────────────── Stop ─────────────────────────────

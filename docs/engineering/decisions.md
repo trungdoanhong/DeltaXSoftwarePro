@@ -79,3 +79,12 @@ after damage without a word. One module reads and writes them all. The file
 as it was is kept, the app shows a line until someone has seen it, and a
 save that fails is tried again. A setup that decides what moves is never
 guessed: it stays "not known" until it is saved again.
+
+### 09 · A program that ends early stops what it started
+
+Only the device commanded last used to be stopped, so a Vision error after a
+robot move left the belt running. The pool now keeps what each program
+commanded and stops what still runs, whatever ended it, a crash of the
+interpreter included. A program that reaches its last line leaves its belt
+running, since start-up programs do that on purpose. An idle robot is not
+stopped, which would ask for a needless Home, and outputs do not change.
