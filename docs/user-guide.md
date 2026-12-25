@@ -1961,6 +1961,13 @@ With the default tray, check the previous run for three pickups, zero misses and
 [illustrated feeder exercise](d600-feeder/README.md) for wrist angles, tray positions and
 a second batch. This template has no hardware mode.
 
+For **Pack into cartons** on a Delta X S D800 with a PLC that runs the cartons' conveyor,
+follow the step-by-step guide:
+[English](../src/features/templates/guide/packing-cartons.md) ·
+[Tiếng Việt](../src/features/templates/guide/packing-cartons.vi.md).
+In the app it is the panel **Cell guide**, under **Add panel**. It stays in view beside the
+other panels.
+
 The other templates ask **Try it on the simulator first** (on by default).
 
 - **On**: a simulated robot of that model is added and connected. The camera templates use

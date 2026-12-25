@@ -135,3 +135,52 @@ it("keeps Console beside six-axis Control across repeated focus changes and manu
     vi.unstubAllGlobals();
   }
 });
+
+it("keeps a guide in view beside a panel that would take the whole dock", () => {
+  const query = { matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+  vi.stubGlobal("window", { matchMedia: () => query });
+  vi.stubGlobal("requestAnimationFrame", (fn: () => void) => { fn(); return 1; });
+  vi.stubGlobal("cancelAnimationFrame", vi.fn());
+  registerPanel({ ...base, id: "guide", staysBeside: true });
+  let maximized: string | undefined;
+  let active = () => {};
+  const group = () => ({ activePanel: undefined as unknown });
+  const panel = (id: string, at: ReturnType<typeof group>) => ({
+    id, group: at, api: { isMaximized: () => maximized === id, maximize: () => { maximized = id; } },
+  });
+  const [center, right] = [group(), group()];
+  const vision = panel("vision", center);
+  const guide = panel("guide", right);
+  const workspace = panel("workspace", right);
+  center.activePanel = vision;
+  right.activePanel = guide;
+  const sub = { dispose: vi.fn() };
+  const dock = {
+    activePanel: vision,
+    getPanel: (id: string) => [vision, guide, workspace].find((p) => p.id === id),
+    hasMaximizedGroup: () => !!maximized,
+    exitMaximizedGroup: () => { maximized = undefined; },
+    onDidActivePanelChange: (fn: typeof active) => { active = fn; return sub; },
+    onDidMaximizedGroupChange: () => sub,
+    onDidLayoutChange: () => sub,
+  };
+  try {
+    const dispose = followTask(dock as unknown as DockviewApi, {} as HTMLElement, { current: false });
+    expect(maximized).toBeUndefined();
+    // Behind another tab it is not being read: Vision has the room again.
+    right.activePanel = workspace;
+    active();
+    expect(maximized).toBe("vision");
+    // Brought forward, it takes its place back, also after a return to Vision.
+    right.activePanel = guide;
+    dock.activePanel = guide;
+    active();
+    expect(maximized).toBeUndefined();
+    dock.activePanel = vision;
+    active();
+    expect(maximized).toBeUndefined();
+    dispose();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

@@ -15,11 +15,19 @@ export function canSplit(dock: DockviewApi, pair: ReturnType<typeof armPair>) {
   return !!main && !!other && main.group !== other.group && other.group.activePanel === other;
 }
 
-export function taskLayout(id: string, narrow: boolean, guided = false, arm = false, split = false) {
+export function taskLayout(id: string, narrow: boolean, guided = false, arm = false, split = false, beside = false) {
   const def = getPanel(panelKindOf(id));
-  if (narrow || def?.expand || (guided && def?.expandGuided)) return { expand: true };
-  if (arm && def?.armSplitPanel) return { expand: !split };
+  if (narrow || (!beside && (def?.expand || (guided && def?.expandGuided)))) return { expand: true };
+  if (arm && def?.armSplitPanel) return { expand: !split && !beside };
   return { expand: false, side: def?.companion };
+}
+
+/** A panel that stays beside the others is on show in another group than this one. */
+function hasBeside(dock: DockviewApi, group: unknown) {
+  return listPanels().some((def) => {
+    const panel = def.staysBeside ? dock.getPanel(def.id) : undefined;
+    return !!panel && panel.group !== group && panel.group.activePanel === panel;
+  });
 }
 
 // Keep the same panel instances and split sizes through task and viewport changes.
@@ -48,7 +56,7 @@ export function followTask(dock: DockviewApi, host: HTMLElement, automatic: { cu
     const panel = dock.activePanel;
     if (!panel) return;
     if (panel.id === pair?.companion) paired = canSplit(dock, pair);
-    const { expand, side } = taskLayout(panel.id, narrow.matches, guided, arm, paired && canSplit(dock, pair));
+    const { expand, side } = taskLayout(panel.id, narrow.matches, guided, arm, paired && canSplit(dock, pair), hasBeside(dock, panel.group));
     if (dock.hasMaximizedGroup() && (!panel.api.isMaximized() || (automatic.current && !expand))) {
       dock.exitMaximizedGroup();
     }

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 218" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="14">
+  <rect width="360" height="218" rx="8" fill="#ffffff"/>
+  <g stroke="#c9ced6" stroke-dasharray="3 3">
+    <path d="M100 34V204M136 34V204M182 34V204M252 34V204M300 34V204"/>
+  </g>
+  <g text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">
+    <g fill="#3b63e0"><circle cx="100" cy="22" r="10"/><circle cx="136" cy="22" r="10"/><circle cx="182" cy="22" r="10"/><circle cx="252" cy="22" r="10"/><circle cx="300" cy="22" r="10"/></g>
+    <text x="100" y="26">1</text><text x="136" y="26">2</text><text x="182" y="26">3</text><text x="252" y="26">4</text><text x="300" y="26">5</text>
+  </g>
+  <g fill="#1f2530" font-weight="600">
+    <text x="8" y="72">Advance</text><text x="8" y="128">Stopped</text><text x="8" y="184">Box</text>
+  </g>
+  <g fill="#6a7280" font-size="13" text-anchor="end">
+    <text x="78" y="56">1</text><text x="78" y="88">0</text><text x="78" y="112">1</text><text x="78" y="144">0</text><text x="78" y="168">1</text><text x="78" y="200">0</text>
+  </g>
+  <g fill="none" stroke-width="2.5" stroke-linejoin="round">
+    <path stroke="#3b63e0" d="M84 84H100V52H122V84H350"/>
+    <path stroke="#1d8a4e" d="M84 108H136V140H300V108H350"/>
+    <path stroke="#b45f06" d="M84 164H182V196H252V164H350"/>
+  </g>
+</svg>

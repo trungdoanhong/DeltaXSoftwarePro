@@ -20,6 +20,9 @@ keep their programs. The new cycles were tested on simulators only.
 - Teach **BeltFrom** and **BeltTo**, two opposite corners of the area to pick
   from, in either order. A message appears when no part arrives there for a
   while.
+- The **Cell guide** panel leads through a D800 cell with a PLC step by step, in
+  English and Vietnamese: signals, PLC sequence, camera, taught points, first run
+  and restarting. Open it from the last page of **New project** or **Add panel**.
 - **Tray / pallet** opens with the taught corners, name, rows and columns of the
   tray the project already has. Saving the list again is now the main button.
 

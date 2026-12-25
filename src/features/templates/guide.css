@@ -1,0 +1,66 @@
+/* The guide to the carton packing cell. OWNER: ui-templates. */
+.cg-root {
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  line-height: 1.5;
+  overflow-wrap: break-word;
+}
+.cg-status { padding: var(--gap-lg); color: var(--text-2); }
+.cg-root > :is(header, footer) {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-sm);
+  padding: var(--gap-sm) var(--gap-md);
+}
+.cg-root > header { border-bottom: 1px solid var(--border); }
+.cg-root > header select { width: 100%; min-width: 0; font-weight: 600; text-overflow: ellipsis; }
+.cg-root > footer { border-top: 1px solid var(--border); color: var(--text-2); font-size: var(--font-size-sm); }
+.cg-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-md);
+  padding: var(--gap-md);
+  user-select: text;
+}
+/* Long lines are hard to read when the panel is maximized. */
+.cg-body > * { flex: none; width: 100%; max-width: 680px; margin: 0; }
+.cg-body h2 { font-size: var(--font-size-lg); line-height: 1.3; }
+.cg-body h3 { font-size: inherit; }
+.cg-body :is(ol, ul) { padding-left: 1.5em; }
+.cg-body li + li { margin-top: var(--gap-xs); }
+.cg-body code { font-size: .92em; }
+.cg-body img { max-width: 480px; height: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+.cg-body pre {
+  padding: var(--gap-sm);
+  overflow-x: auto;
+  background: var(--bg-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: var(--font-size-sm);
+  user-select: text;
+}
+.cg-note {
+  display: flex;
+  gap: var(--gap-sm);
+  padding: var(--gap-sm);
+  background: var(--warning-bg);
+  border-radius: var(--radius);
+}
+.cg-note svg { flex: none; margin-top: 3px; color: var(--warning); }
+.cg-table { overflow-x: auto; }
+.cg-table table { width: 100%; border-collapse: collapse; font-size: var(--font-size-sm); }
+.cg-table :is(th, td) {
+  padding: var(--gap-xs) 6px;
+  text-align: left;
+  vertical-align: top;
+  border: 1px solid var(--border);
+}
+.cg-table th { background: var(--bg-sunken); }

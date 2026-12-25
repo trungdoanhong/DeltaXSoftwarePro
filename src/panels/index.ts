@@ -1,8 +1,9 @@
 // Registers the built-in panels. Import this once (main.tsx) before rendering.
 // OWNER: lead (contract). Each panel's folder belongs to the agent named below.
 
-import { IconAdjustmentsHorizontal, IconBook2, IconChartBar, IconCode, IconEye, IconPlugConnected, IconRadar2, IconTerminal2, IconVariable } from "@tabler/icons-react";
+import { IconAdjustmentsHorizontal, IconBook2, IconChartBar, IconChecklist, IconCode, IconEye, IconPlugConnected, IconRadar2, IconTerminal2, IconVariable } from "@tabler/icons-react";
 import { PluginsPanel } from "../features/plugins/PluginsPanel"; // ui-plugins
+import { CellGuide } from "../features/templates/CellGuide"; // ui-templates
 import { registerPanel } from "../workspace/panels";
 import { ConsolePanel } from "./console/ConsolePanel"; // ui-core
 import { ControlPanel } from "./control/ControlPanel"; // ui-core
@@ -59,6 +60,17 @@ registerPanel({
   component: ReferencePanel,
   defaultPosition: "right",
   // Opened from the program editor's toolbar, or under "+ Add panel".
+  defaultOpen: false,
+});
+registerPanel({
+  id: "cell-guide",
+  aliases: ["guide", "pack", "carton", "PLC", "D800", "hướng dẫn", "đóng thùng", "đóng gói"],
+  titleKey: "panel.cellGuide.title",
+  icon: IconChecklist,
+  component: CellGuide,
+  staysBeside: true,
+  defaultPosition: "right",
+  // Opened by the New project wizard, or under "+ Add panel".
   defaultOpen: false,
 });
 registerPanel({

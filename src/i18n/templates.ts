@@ -180,6 +180,14 @@ export const templates: Dicts = {
     "templates.done.operator.open": "Open the operator screen",
     "templates.done.workbench.open": "Open the main window",
     "templates.done.connect": "Connect the robot",
+    "templates.done.guide": "Open the guide",
+    "panel.cellGuide.title": "Cell guide",
+    "cellGuide.steps": "Steps of the guide",
+    "cellGuide.overview": "Overview",
+    "cellGuide.progress": "Step {n} of {total}",
+    "cellGuide.back": "Back",
+    "cellGuide.next": "Next",
+    "cellGuide.failed": "The guide could not be opened. Close this panel and open it again.",
     "templates.failed": "The project was created, but not everything in it: {message}",
 
     // ── the operator screen a template makes ──
@@ -435,6 +443,14 @@ export const templates: Dicts = {
     "templates.done.operator.open": "Mở màn hình vận hành",
     "templates.done.workbench.open": "Mở cửa sổ chính",
     "templates.done.connect": "Kết nối robot",
+    "templates.done.guide": "Mở hướng dẫn",
+    "panel.cellGuide.title": "Hướng dẫn cell",
+    "cellGuide.steps": "Các bước của hướng dẫn",
+    "cellGuide.overview": "Tổng quan",
+    "cellGuide.progress": "Bước {n}/{total}",
+    "cellGuide.back": "Trước",
+    "cellGuide.next": "Tiếp",
+    "cellGuide.failed": "Không mở được hướng dẫn. Đóng bảng này rồi mở lại.",
     "templates.failed": "Dự án đã được tạo, nhưng chưa đủ mọi thứ bên trong: {message}",
 
     // ── the operator screen a template makes ──

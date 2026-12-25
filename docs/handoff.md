@@ -11,7 +11,7 @@ unless the owner explicitly authorizes a push.
 | Snapshot at handoff | What it contains |
 | --- | --- |
 | Published [1.0.0-beta.8](https://github.com/trungdoanhong/DeltaXSoftwarePro/releases/tag/v1.0.0-beta.8) | GitHub Latest on 2026-12-23. Tag `v1.0.0-beta.8` and remote `main` both resolved to `8a4f761` at handoff. |
-| Local application code | `c050e5f`, `14e0b65` and the packing wizard change below follow the tag on local `main`. All still report beta.8. A fresh clone of GitHub misses these changes and this handoff update. |
+| Local application code | `c050e5f`, `14e0b65`, the packing wizard change and its guide below follow the tag on local `main`. All still report beta.8. A fresh clone of GitHub misses these changes and this handoff update. |
 | Local Dev bundle | Rebuilt offline from `71d755a` on 2026-12-25; reports beta.8. Verified the ad hoc signature, version and embedded frontend. Its window was not opened. The beta.7 copy it replaced is beside it, marked `2026-12-25 07h36, before carton rim`. |
 | Plugin source | Weld 0.4.5, Paint 0.1.2 and Print 0.1.2 in their manifests. Installed copies and store versions need separate verification. |
 
@@ -54,7 +54,17 @@ individual sessions. This snapshot supersedes their branch and release status.
   everywhere, a D600 loses 22 mm and a Delta X 3 or 2 about 40 mm. With
   Continuous cartons the tool is inside a moving carton for longer the deeper it
   is: that limit is told in the wizard, not checked. Layers need Indexing. Grip
-  detection, larger grids and a user guide were left out. Not tried on hardware.
+  detection and larger grids were left out. Not tried on hardware.
+- **Cell guide.** The step-by-step guide for that cell, in
+  [English](../src/features/templates/guide/packing-cartons.md) and [Vietnamese](../src/features/templates/guide/packing-cartons.vi.md),
+  is one source for GitHub and for the **Cell guide** panel
+  ([CellGuide.tsx](../src/features/templates/CellGuide.tsx)). In the guide, bold is
+  kept for on-screen names: `guide.test.ts` fails when one of them changes, when
+  the languages differ in structure, or when the wizard's names no longer match. A
+  panel with `staysBeside` is not covered by Vision, which otherwise takes the
+  whole dock. The guide says that the cycle was tested on simulators only: change
+  that line after the hardware session. The Structured Text example was not run on
+  a PLC. The local Dev bundle above does not contain the guide yet.
 
 ### Reproduce the checks
 

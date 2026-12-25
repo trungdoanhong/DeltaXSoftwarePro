@@ -25,6 +25,8 @@ export interface PanelDef {
   /** Optional presentation and discovery hints. Opening a panel never runs a command. */
   expand?: boolean;
   expandGuided?: boolean;
+  /** Read while working in another panel: on a wide screen, that one does not cover it. */
+  staysBeside?: boolean;
   /** Six-axis Control starts expanded and can share the dock with this panel. */
   armSplitPanel?: string;
   companion?: string;

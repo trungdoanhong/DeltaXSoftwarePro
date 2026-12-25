@@ -28,6 +28,7 @@ import { CartonMode, CartonSize } from "./CartonMode";
 import { CLEARANCE, cartonDefaults } from "./carton";
 import { PackingFields } from "./PackingFields";
 import { packingRig, standardPack } from "./packing";
+import { GUIDE_STEP, openCellGuide } from "./guideStore";
 import { ModelSelect } from "../ui/ModelSelect";
 
 type Step = "what" | "ask" | "working" | "done";
@@ -187,6 +188,19 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
         <button type="button" className="btn" onClick={() => finish(false)}>
           {t("templates.done.workbench.open")}
         </button>
+        {/* The guide is written for this robot, with a PLC that runs the cartons' belt. */}
+        {made?.plan.indexing && made.plan.indexing.drive !== "conveyor" && profile?.id === "delta-x-s-d800" && (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              finish(false);
+              openCellGuide(made.robot ? GUIDE_STEP.signals : GUIDE_STEP.connect);
+            }}
+          >
+            {t("templates.done.guide")}
+          </button>
+        )}
         {made && !made.robot && (
           // No device was added: the first thing to do is to connect the robot.
           <button
