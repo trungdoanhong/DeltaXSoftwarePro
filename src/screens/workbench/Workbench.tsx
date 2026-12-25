@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { useApp } from "../../store/app";
 import { onCoreEvent } from "../../store/events";
 import { Guide, useGuideSession } from "../../features/academy/Guide";
+import { FileProblems } from "../../features/project/FileProblems";
 import { operatorSetupUi } from "../operator/OperatorSetupDialog";
 import { useDock } from "./dockHost";
 import { DeviceRail } from "./DeviceRail";
@@ -33,6 +34,7 @@ export function Workbench() {
     <div className="wb">
       <TopBar />
       <FaultBanner />
+      <FileProblems />
       <div className="wb-body">
         <DeviceRail />
         <Dock guided={!!guide?.step} />

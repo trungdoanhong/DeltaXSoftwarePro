@@ -7,7 +7,7 @@ import type { Dicts } from "./index";
 export const line: Dicts = {
   en: {
     "kind.io": "PLC / I/O",
-    "error.emergencyStop": "The emergency stop is pressed, or its signal cannot be read.",
+    "error.emergencyStop": "The emergency stop is pressed, or the app cannot tell whether it is.",
 
 
     // ── signal table ──
@@ -106,7 +106,7 @@ export const line: Dicts = {
     "line.map.running": "Running",
     "line.map.fault": "Fault",
     "line.map.needsHome": "A robot must be homed first",
-    "line.map.estop": "The emergency stop is pressed or cannot be read",
+    "line.map.estop": "The emergency stop is pressed or not known",
     "line.map.out": "Free bits written by programs: #PLC.Out0 … #PLC.Out15",
     "line.map.product": "Product for the next Run, counted from 1 in the order of the operator screen",
     "line.map.inWord": "Free words for programs: #PLC.InWord0 … #PLC.InWord15",
@@ -125,13 +125,13 @@ export const line: Dicts = {
     "line.stop": "Stop button",
     "line.stop.hint": "Stops the programs, like Stop on the operator screen.",
     "line.estop": "Emergency-stop signal",
-    "line.estop.hint": "Watched all the time. Pressed: the cell stops with a fault. Unreadable: the cell cannot be started.",
+    "line.estop.hint": "Watched all the time. Pressed: everything stops with a fault. Pressed or unreadable: nothing moves, by hand or by a program. Wire it to an I/O module: a robot's own input is not read while the robot is stopped.",
     "line.estop.contact": "Contact",
     "line.estop.contact.hint": "Normally closed is the safe choice: a broken wire reads as pressed.",
     "line.estop.contact.closed": "1 = fine (normally closed)",
     "line.estop.contact.open": "1 = pressed",
-    "line.estop.pressed": "The emergency stop is pressed. The cell cannot run until it is released and the fault is reset.",
-    "line.estop.unreadable": "The emergency-stop signal cannot be read. The cell cannot run until it can.",
+    "line.setup.damaged": "The buttons and the emergency stop of this project could not be read. Choose them again and save.",
+    "line.setup.save": "Save this setup",
     "line.estop.notSafety":
       "This stops the programs and the robots through software. It does not replace the hardware emergency-stop circuit that cuts the power of the machine.",
     "line.signal.none": "None",
@@ -150,7 +150,7 @@ export const line: Dicts = {
   },
   vi: {
     "kind.io": "PLC / I/O",
-    "error.emergencyStop": "Nút dừng khẩn cấp đang bị nhấn, hoặc không đọc được tín hiệu của nó.",
+    "error.emergencyStop": "Nút dừng khẩn cấp đang bị nhấn, hoặc phần mềm không biết nút có đang bị nhấn hay không.",
 
 
     // ── signal table ──
@@ -249,7 +249,7 @@ export const line: Dicts = {
     "line.map.running": "Đang chạy",
     "line.map.fault": "Có lỗi",
     "line.map.needsHome": "Phải cho robot về gốc trước",
-    "line.map.estop": "Dừng khẩn cấp đang bị nhấn hoặc không đọc được",
+    "line.map.estop": "Dừng khẩn cấp đang bị nhấn hoặc không rõ trạng thái",
     "line.map.out": "Bit tự do do chương trình ghi: #PLC.Out0 … #PLC.Out15",
     "line.map.product": "Sản phẩm cho lần Run tiếp theo, đếm từ 1 theo thứ tự trên màn hình vận hành",
     "line.map.inWord": "Word tự do cho chương trình: #PLC.InWord0 … #PLC.InWord15",
@@ -268,13 +268,13 @@ export const line: Dicts = {
     "line.stop": "Nút Stop",
     "line.stop.hint": "Dừng các chương trình, giống nút Stop trên màn hình vận hành.",
     "line.estop": "Tín hiệu dừng khẩn cấp",
-    "line.estop.hint": "Được theo dõi liên tục. Bị nhấn: cell dừng và báo lỗi. Không đọc được: không chạy được cell.",
+    "line.estop.hint": "Được theo dõi liên tục. Bị nhấn: mọi thứ dừng và báo lỗi. Đang bị nhấn hoặc không đọc được: không có gì chuyển động, dù bằng tay hay bằng chương trình. Nên đấu vào module I/O: ngõ vào của robot không được đọc khi robot đang ở trạng thái dừng.",
     "line.estop.contact": "Tiếp điểm",
     "line.estop.contact.hint": "Thường đóng là lựa chọn an toàn: đứt dây sẽ được hiểu là đang nhấn.",
     "line.estop.contact.closed": "1 = bình thường (thường đóng)",
     "line.estop.contact.open": "1 = đang nhấn",
-    "line.estop.pressed": "Nút dừng khẩn cấp đang bị nhấn. Cell chỉ chạy lại được sau khi nhả nút và xoá lỗi.",
-    "line.estop.unreadable": "Không đọc được tín hiệu dừng khẩn cấp. Cell chỉ chạy được khi đọc được tín hiệu này.",
+    "line.setup.damaged": "Không đọc được các nút nhấn và nút dừng khẩn cấp của dự án này. Hãy chọn lại rồi lưu.",
+    "line.setup.save": "Lưu thiết lập này",
     "line.estop.notSafety":
       "Tín hiệu này dừng chương trình và robot bằng phần mềm. Nó không thay thế mạch dừng khẩn cấp bằng phần cứng, là mạch cắt nguồn của máy.",
     "line.signal.none": "Không dùng",

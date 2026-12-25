@@ -66,7 +66,7 @@ export type PhoneKeys =
   | "phoneLinkOpen" | "phoneLinkClose" | "phoneOfferTake" | "phoneAnswerPut" | "phonePose"
   | "phoneCameraTeach" | "phoneCameras" | "phoneCameraForget" | "phoneSheetSvg";
 
-export type LineKeys = "lineSetup" | "setLineSetup" | "lineStatus" | "setLineSettings" | "setDeviceSignals";
+export type LineKeys = "lineSetup" | "setLineSetup" | "lineStatus" | "fileProblems" | "fileProblemSeen" | "setLineSettings" | "setDeviceSignals";
 
 export type PluginKeys =
   | "pluginList" | "pluginInspect" | "pluginInstall" | "pluginSetEnabled" | "pluginUninstall" | "pluginCall" | "pluginFrame"

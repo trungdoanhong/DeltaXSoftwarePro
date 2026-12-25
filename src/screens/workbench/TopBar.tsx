@@ -204,12 +204,13 @@ function CellChip() {
   const hint = useApp((s) => s.cell.mode === "ready"
     ? readinessHint(Object.values(s.devices), s.settings?.safety.requireHome ?? true)
     : null);
-  const label = hint ? t(hint) : t(`cell.${cell.mode}`);
+  const lock = cell.interlock ?? null;
+  const label = lock ? t("cell.locked") : hint ? t(hint) : t(`cell.${cell.mode}`);
   return (
     <span
-      className={`chip ${hint ? "warn" : CELL_TONE[cell.mode]} wb-cell`}
+      className={`chip ${lock ? "bad" : hint ? "warn" : CELL_TONE[cell.mode]} wb-cell`}
       role="status"
-      title={names.length ? `${label}: ${names.join(", ")}` : t("wb.cell.hint", { state: label })}
+      title={lock ? lock.message : names.length ? `${label}: ${names.join(", ")}` : t("wb.cell.hint", { state: label })}
     >
       <span className={`wb-dot${cell.mode === "autoRunning" || cell.mode === "stopping" || cell.mode === "recovering" ? " is-live" : ""}`} aria-hidden />
       <span>{label}</span>

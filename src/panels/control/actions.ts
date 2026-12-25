@@ -2,6 +2,7 @@
 // The palette's own "open panel" actions (console, control…) come from the workbench.
 // OWNER: ui-core.
 import { api } from "../../api";
+import { cellBlock } from "../../api/motionReadiness";
 import type { DeviceInfo } from "../../api/types";
 import { useApp } from "../../store/app";
 import { ui, useUi } from "../../store/ui";
@@ -20,8 +21,8 @@ function activeDevice(): DeviceInfo | undefined {
 }
 
 const connected = () => activeDevice()?.connection === "connected";
-/** Manual control is only offered while no program runs and there is no fault. */
-const manual = () => connected() && useApp.getState().cell.mode === "ready";
+/** Manual control is only offered while no program runs, there is no fault and the emergency stop is released. */
+const manual = () => connected() && cellBlock(useApp.getState().cell) === null;
 const robot = () => (manual() ? (activeDevice()?.state.robot ?? null) : null);
 
 function run(task: (device: DeviceInfo) => Promise<unknown>) {

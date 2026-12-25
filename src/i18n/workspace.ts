@@ -42,6 +42,10 @@ export const workspace: Dicts = {
     "stop.sent": "Stop sent to every device and program",
 
     // ── project menu and dialogs ──
+    "project.files.damaged": "{file} was damaged: what could not be read is not in use. The file as it was is kept as {kept}.",
+    "project.files.notSaved": "{file} cannot be saved: {reason}. The app keeps trying: leave it open until this line goes away.",
+    "project.files.seen": "I have seen it",
+    "project.files.tell": "Tell the person who set up the cell.",
     "project.menu": "Project",
     "project.menu.rename": "Rename project…",
     "project.menu.reveal": "Show project folder",
@@ -206,6 +210,9 @@ export const workspace: Dicts = {
 
     // ── fault banner ──
     "fault.title": "Fault: everything was stopped",
+    "fault.lock.title": "Nothing may move",
+    "fault.lock.reconnect": "Next step: connect the device the emergency stop is wired to.",
+    "fault.lock.settings": "Open Line control",
     "fault.unknown": "Something went wrong and the cell was stopped.",
     "fault.device": "Device: {name}",
     "fault.program": "Program: {name}",
@@ -446,6 +453,10 @@ export const workspace: Dicts = {
     "stop.sent": "Đã gửi lệnh dừng tới mọi thiết bị và chương trình",
 
     // ── project menu and dialogs ──
+    "project.files.damaged": "{file} bị hỏng: phần không đọc được không được dùng. Bản gốc được giữ lại với tên {kept}.",
+    "project.files.notSaved": "Không lưu được {file}: {reason}. Ứng dụng vẫn đang thử lại: hãy để ứng dụng mở cho đến khi dòng này biến mất.",
+    "project.files.seen": "Tôi đã xem",
+    "project.files.tell": "Hãy báo cho người cài đặt cell.",
     "project.menu": "Dự án",
     "project.menu.rename": "Đổi tên dự án…",
     "project.menu.reveal": "Mở thư mục dự án",
@@ -610,6 +621,9 @@ export const workspace: Dicts = {
 
     // ── fault banner ──
     "fault.title": "Có lỗi: mọi thứ đã được dừng",
+    "fault.lock.title": "Không có gì được phép chuyển động",
+    "fault.lock.reconnect": "Bước tiếp theo: kết nối thiết bị có tín hiệu dừng khẩn cấp.",
+    "fault.lock.settings": "Mở mục Dây chuyền",
     "fault.unknown": "Đã xảy ra sự cố và hệ thống đã dừng.",
     "fault.device": "Thiết bị: {name}",
     "fault.program": "Chương trình: {name}",

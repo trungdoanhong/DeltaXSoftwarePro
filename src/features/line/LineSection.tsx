@@ -55,7 +55,16 @@ function useLine() {
 
 export function LineSection({ settings }: { settings: Settings }) {
   const t = useT();
-  const { setup, status, setSetup, reload } = useLine();
+  const { setup: stored, status, setSetup, reload } = useLine();
+  // A damaged setup is chosen as a whole and saved with one button: saving a single row would
+  // unlock the cell while its emergency stop is still missing.
+  const damaged = !!status?.setupProblem;
+  const [draft, setDraft] = useState<LineSetup | null>(null);
+  const setup = damaged ? (draft ?? stored) : stored;
+  useEffect(() => {
+    if (!damaged) setDraft(null);
+  }, [damaged]);
+  const lock = useApp((s) => s.cell.interlock ?? null);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const line = settings.line;
@@ -92,6 +101,12 @@ export function LineSection({ settings }: { settings: Settings }) {
     } finally {
       setBusy(false);
     }
+  };
+
+  const editSetup = async (next: LineSetup): Promise<boolean> => {
+    if (!damaged) return changeSetup(next);
+    setDraft(next);
+    return true;
   };
 
   const door = !line.plcDoor ? "off" : status?.plcError ? "error" : status?.plcListening ? "running" : "starting";
@@ -188,7 +203,7 @@ export function LineSection({ settings }: { settings: Settings }) {
                 input={status?.[button] ?? null}
                 estopOkHigh={setup.estopOkHigh}
                 disabled={busy}
-                onCommit={(signal) => changeSetup({ ...setup, [button]: signal })}
+                onCommit={(signal) => editSetup({ ...setup, [button]: signal })}
               />
             ))}
             {setup.estop && (
@@ -201,17 +216,27 @@ export function LineSection({ settings }: { settings: Settings }) {
                     { value: "open", label: t("line.estop.contact.open") },
                   ]}
                   onChange={(value) => {
-                    if (!busy) void changeSetup({ ...setup, estopOkHigh: value === "closed" });
+                    if (!busy) void editSetup({ ...setup, estopOkHigh: value === "closed" });
                   }}
                 />
               </Row>
             )}
-            {status?.estopActive && (
+            {damaged ? (
               <div className="ws-note bad set-note" role="alert">
                 <IconAlertTriangle size={16} aria-hidden />
-                <div>{t(status.estop?.problem ? "line.estop.unreadable" : "line.estop.pressed")}</div>
+                <div>
+                  <p>{t("line.setup.damaged")}</p>
+                  <button type="button" className="btn sm" disabled={busy} onClick={() => void changeSetup(setup)}>
+                    {t("line.setup.save")}
+                  </button>
+                </div>
               </div>
-            )}
+            ) : lock ? (
+              <div className="ws-note bad set-note" role="alert">
+                <IconAlertTriangle size={16} aria-hidden />
+                <div>{t(`control.banner.${lock.reason}`)}</div>
+              </div>
+            ) : null}
           </>
         )}
         <div className="ws-note warn set-note">

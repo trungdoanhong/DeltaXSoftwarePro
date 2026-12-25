@@ -9,7 +9,7 @@ import type { McpActivity, ProjectInfo, RecentProject, Settings } from "../types
 import { makeToken, MOCK_TOOLS, nextFakeActivity, statusFrom, type McpStored } from "./project/mcp";
 import { LIMITS, sanitizeSettings, settingsProblem } from "./project/settings";
 import { KEYS, readJson, writeJson } from "./project/storage";
-import { closeMockSessions } from "./devices";
+import { closeMockSessions, syncInterlock } from "./devices";
 import { mockPluginFiles } from "./plugins";
 import { db, defaultSettings, delay, emit, fail, now, type ProjectApi } from "./state";
 
@@ -95,6 +95,7 @@ function switchTo(project: ProjectInfo): ProjectInfo {
     ...recent.filter((r) => r.path !== project.path),
   ].slice(0, 10);
   emit({ kind: "project", project });
+  syncInterlock();
   return project;
 }
 

@@ -21,6 +21,7 @@ import type {
 
 /**
  * - `fault`: the cell stopped on a fault; the recovery steps show.
+ * - `locked`: the emergency stop is pressed or not known; nothing may move.
  * - `stopping`: Stop was pressed, programs are ending.
  * - `running`: the product's programs run.
  * - `notConnected`: a device the programs need is not connected.
@@ -31,7 +32,7 @@ import type {
  *   would stop at once, so it is not offered.
  * - `ready`: Run starts the cell.
  */
-export type Phase = "fault" | "stopping" | "running" | "notConnected" | "homing" | "needsHome" | "nothingToRun" | "notSetUp" | "ready";
+export type Phase = "fault" | "locked" | "stopping" | "running" | "notConnected" | "homing" | "needsHome" | "nothingToRun" | "notSetUp" | "ready";
 
 /**
  * Something Run's programs need that is not set up, found before Run is pressed:
@@ -137,6 +138,7 @@ export function operatorView(input: ViewInput): OperatorView {
   const faulted =
     cell.mode === "faulted" || (cell.mode === "recovering" && (cell.fault !== null || cell.quarantined.length > 0));
   if (faulted) return { ...base, phase: "fault" };
+  if (cell.interlock) return { ...base, phase: "locked" };
   if (activeWorkers.some((w) => w.state === "stopping")) return { ...base, phase: "stopping" };
   if (activeWorkers.length > 0) return { ...base, phase: "running" };
   if (list.length === 0 || missing.length > 0) return { ...base, phase: "nothingToRun" };

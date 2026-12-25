@@ -57,7 +57,7 @@ export function RobotControl({ device, profile, robot, cell, settings, actions }
   const blockReason = reason(ctlBlock);
   const moveReason = reason(moveBlock);
   const positionReason = reason(readBlock(block));
-  const readReason = reason(readBlock(ctlBlock));
+  const readReason = reason(controlBlock(readBlock(block), robot.stopped));
 
   // The axes the robot has fitted (the user's choice, W, U, V in that order): only those are
   // shown. Changing it sends nothing to the robot.

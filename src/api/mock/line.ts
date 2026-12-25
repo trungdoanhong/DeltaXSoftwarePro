@@ -2,17 +2,11 @@
 // like the core keeps `line.json`; the PLC door only says that it listens (a browser cannot
 // open a port), and the buttons are shown as they read but press nothing.
 // OWNER: lead (contract).
-import type { DeviceInfo, LineInput, LineSetup, LineStatus } from "../types";
-import { replaceSignals } from "./devices";
-import { KEYS, readJson, writeJson } from "./project/storage";
+import type { LineSetup, LineStatus } from "../types";
+import { replaceSignals, syncInterlock } from "./devices";
+import { lineKey, readSignal, storedLine } from "./interlock";
+import { KEYS, writeJson } from "./project/storage";
 import { db, emit, fail, type LineApi } from "./state";
-
-const key = () => `dxsp.mock.line:${db.project.path}`;
-const EMPTY: LineSetup = { start: null, stop: null, estop: null, estopOkHigh: true };
-
-function setup(): LineSetup {
-  return { ...EMPTY, ...(readJson<Partial<LineSetup>>(key()) ?? {}) };
-}
 
 /** A setup as the core keeps it: empty names are none, no signal does two jobs. */
 function checked(next: LineSetup): LineSetup {
@@ -41,47 +35,25 @@ function checked(next: LineSetup): LineSetup {
   return clean;
 }
 
-function read(signal: string | null): LineInput | null {
-  if (!signal) return null;
-  const problem = (text: string): LineInput => ({ signal, value: null, problem: text });
-  const [id, name] = signal.split(".");
-  const device: DeviceInfo | undefined = db.devices.get(id);
-  if (!device) return problem(`the project has no device ${id}`);
-  if (device.connection !== "connected") return problem(`${device.config.name} is not connected`);
-  if (device.state.signals) {
-    const found = Object.entries(device.state.signals.values).find(([known]) => known.toLowerCase() === name.toLowerCase());
-    return found ? { signal, value: found[1], problem: null } : problem(`${device.config.name} has no signal ${name}`);
-  }
-  if (device.state.robot) {
-    const pin = /^[Ii](\d+)$/.exec(name);
-    if (!pin) return problem(`an input of ${device.config.name} is written I0, I1…`);
-    const point = device.state.robot.inputs.find((p) => !p.analog && p.index === Number(pin[1]));
-    if (!point) return problem(`${device.config.name} has no input I${pin[1]}`);
-    return point.value === null ? problem(`I${pin[1]} was not read yet`) : { signal, value: point.value, problem: null };
-  }
-  return problem(`${device.config.name} has no signals`);
-}
-
 function status(): LineStatus {
-  const s = setup();
-  const estop = read(s.estop);
+  const { setup: s, problem } = storedLine();
   const line = db.settings.line;
   return {
     plcListening: line.plcDoor,
     plcPort: line.plcPort,
     plcError: null,
     plcClients: [],
-    start: read(s.start),
-    stop: read(s.stop),
-    estop,
-    estopActive: estop !== null && (estop.value === null || (estop.value !== 0) !== s.estopOkHigh),
+    start: readSignal(s.start),
+    stop: readSignal(s.stop),
+    estop: readSignal(s.estop),
+    setupProblem: problem,
     commands: [],
   };
 }
 
 export const lineMock: LineApi = {
   async lineSetup() {
-    return setup();
+    return storedLine().setup;
   },
 
   async setLineSetup(next) {
@@ -89,7 +61,8 @@ export const lineMock: LineApi = {
       fail("busy", "Stop the cell before changing its buttons or its emergency-stop signal.");
     }
     const clean = checked(next);
-    writeJson(key(), clean);
+    writeJson(lineKey(), clean);
+    syncInterlock();
     emit({ kind: "line" });
     return clean;
   },
@@ -97,6 +70,14 @@ export const lineMock: LineApi = {
   async lineStatus() {
     return status();
   },
+
+  // The browser keeps its files in `localStorage`: only the line setup can be found damaged
+  // there, and the cell says that itself.
+  async fileProblems() {
+    return [];
+  },
+
+  async fileProblemSeen() {},
 
   async setLineSettings(line) {
     if (!Number.isInteger(line.plcPort) || line.plcPort < 1024 || line.plcPort > 65535) {

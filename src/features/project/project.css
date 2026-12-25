@@ -1,0 +1,28 @@
+.pj-files {
+  flex: none;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--warning-bg);
+  border-bottom: 1px solid var(--warning);
+}
+.pj-files li {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+  padding: var(--gap-sm) var(--gap-lg);
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+}
+.pj-files li > svg {
+  flex: none;
+  color: var(--warning);
+}
+.pj-files li > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pj-files li > .btn {
+  flex: none;
+}

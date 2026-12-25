@@ -135,6 +135,7 @@ export function PluginFrame({ plugin, preview }: { plugin: PluginInfo; preview?:
   }, [owner, plugin.control]);
   const controlAllowed = async () => {
     const { allowed, cell } = (await api.pluginCall(id, "control.state", null)) as { allowed: boolean; cell: CellState };
+    if (cell.interlock) throw { code: "emergencyStop", message: cell.interlock.message } satisfies ApiError;
     if (cell.mode !== "ready") {
       throw { code: cell.mode === "autoRunning" ? "cellAuto" : "busy", message: "the cell is not ready for manual motion" } satisfies ApiError;
     }

@@ -37,6 +37,7 @@ import type {
   ProfileInfo,
   SignalTable,
 } from "../types";
+import { interlockNow } from "./interlock";
 import { stopAllPrograms } from "./programs/workers";
 import { engineerSession } from "./access";
 import { isElbotDiagnostic } from "../elbotDiagnostics";
@@ -49,7 +50,7 @@ import { findPort, mockPorts, plugPort, unplugPort } from "./devices/ports";
 import { currentBatch } from "./vision/feeder";
 import { DEFAULT_DEMO_MODEL, findProfile, mockProfiles } from "./devices/profiles";
 import { IoSim, cleanTable, welderTable } from "./devices/ioSim";
-import { RobotSim, createSim, unknownState, type Sim, type SimError, type SimStep } from "./devices/sim";
+import { RobotSim, createSim, parseLine, unknownState, type Sim, type SimError, type SimStep } from "./devices/sim";
 import { noteStop } from "./production";
 import { db, delay, emit, fail, now, pushLog, type DevicesApi } from "./state";
 
@@ -160,6 +161,7 @@ function publish(id: DeviceId, changes: Partial<DeviceInfo> = {}): DeviceInfo {
   db.devices.set(id, next);
   currentBatch()?.observe(next);
   emit({ kind: "device", device: next });
+  syncInterlock();
   return next;
 }
 
@@ -175,6 +177,28 @@ function armAtTip(config: DeviceConfig, state: DeviceState): DeviceState {
 function setCell(cell: CellState) {
   db.cell = cell;
   emit({ kind: "cell", cell });
+}
+
+/** A line that only asks: in the mock's dialects every command that does something has a code. */
+const isQuestion = (line: string) => isElbotDiagnostic(line) || (parseLine(line).code === "" && !/^emergency/i.test(line));
+
+/** Nothing moves while the emergency stop is pressed or not known, like in the core. */
+function ensureUnlocked() {
+  if (db.cell.interlock) fail("emergencyStop", db.cell.interlock.message);
+}
+
+/** Look at the emergency-stop signal again: a press faults the cell, and so does losing the
+ *  signal while something moves. */
+export function syncInterlock() {
+  const next = interlockNow();
+  const before = db.cell.interlock ?? null;
+  if (JSON.stringify(before) === JSON.stringify(next)) return;
+  setCell({ ...db.cell, interlock: next });
+  if (!next || db.cell.mode === "faulted" || before?.reason === next.reason) return;
+  const moving = db.cell.mode === "autoRunning" || [...db.devices.keys()].some((id) => runtime(id).hold || runtime(id).follow || runtime(id).inFlight);
+  if (next.reason === "estopPressed" || (next.reason === "estopUnreadable" && moving)) {
+    raiseFault({ code: "emergencyStop", message: next.message, device: next.device, program: null, at: Date.now() }, []);
+  }
 }
 
 function note(device: DeviceId | null, text: string, dir: LogLine["dir"] = "info", origin: CommandOrigin | null = null) {
@@ -239,6 +263,7 @@ function submit(device: DeviceId, text: string, origin: CommandOrigin, timeoutMs
   }
   if (!system) {
     const diagnostic = origin.type === "manual" && info.config.profile === "elbot" && isElbotDiagnostic(line);
+    if (!isQuestion(line)) ensureUnlocked();
     if (db.cell.mode === "faulted" && !diagnostic) fail("cellFaulted", "the cell has a fault; reset it first");
     if (db.cell.mode === "recovering") fail("busy", "a device is being reconnected");
     const problem = rt.sim.precheck(line, db.settings.safety.requireHome);
@@ -466,6 +491,7 @@ function raiseFault(fault: CellFault, faulty: DeviceId[]) {
     quarantine(id, fault.message);
   }
   setCell({
+    ...db.cell,
     mode: "faulted",
     fault,
     quarantined: [...new Set([...db.cell.quarantined, ...faulty])],
@@ -670,6 +696,7 @@ function remove(id: DeviceId) {
     setCell({ ...db.cell, quarantined: db.cell.quarantined.filter((d) => d !== id) });
   }
   emit({ kind: "deviceRemoved", id });
+  syncInterlock();
 }
 
 // ───────────────────────────── manual control ─────────────────────────────
@@ -698,6 +725,7 @@ function guardManual(device: DeviceId, action?: DeviceAction): Sim {
   const sim = runtime(device).sim;
   if (info.connection !== "connected" || !sim) return fail("notConnected", `${device} is not connected`);
   if (info.queue.quarantined) return fail("quarantined", `${device} is held after a failed command`);
+  if (!(action && READ_ONLY.includes(action.type))) ensureUnlocked();
   if (db.cell.mode === "faulted") return fail("cellFaulted", "the cell has a fault; reset it first");
   if (db.cell.mode === "recovering" || db.cell.mode === "stopping") return fail("busy", "the cell is busy");
   if (db.cell.mode === "autoRunning" && !(action && READ_ONLY.includes(action.type))) {
@@ -1218,7 +1246,8 @@ export const devicesMock: DevicesApi = {
     if (db.cell.quarantined.length) {
       return fail("quarantined", `reconnect ${db.cell.quarantined.join(", ")} before resetting the fault`);
     }
-    setCell({ mode: "ready", fault: null, quarantined: [], running: [] });
+    ensureUnlocked();
+    setCell({ ...db.cell, mode: "ready", fault: null, quarantined: [], running: [] });
     note(null, "Fault reset by the operator");
     return db.cell;
   },

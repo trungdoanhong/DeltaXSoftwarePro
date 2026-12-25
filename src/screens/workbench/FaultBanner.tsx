@@ -3,8 +3,9 @@
 // Resetting is never one click.
 // OWNER: ui-workspace.
 import { useEffect, useId, useState } from "react";
-import { IconAlertTriangle, IconLoader2, IconPlugConnected, IconShieldCheck } from "@tabler/icons-react";
+import { IconAlertTriangle, IconLoader2, IconPlugConnected, IconSettings, IconShieldCheck } from "@tabler/icons-react";
 import { api } from "../../api";
+import { devicesToReconnect } from "../../api/motionReadiness";
 import { toApiError } from "../../api/errors";
 import type { ApiError, CellFault, DeviceId } from "../../api/types";
 import { Dialog } from "../../features/ui/Dialog";
@@ -31,7 +32,10 @@ export function FaultBanner() {
   const [confirming, setConfirming] = useState(false);
 
   const recovering = cell.mode === "recovering";
-  const visible = cell.mode === "faulted" || (recovering && (cell.fault !== null || cell.quarantined.length > 0));
+  const lock = cell.interlock ?? null;
+  // A project being opened is locked for a moment only: the bar would just flash.
+  const locked = lock !== null && lock.reason !== "projectOpening";
+  const visible = locked || cell.mode === "faulted" || (recovering && (cell.fault !== null || cell.quarantined.length > 0));
 
   // A new fault starts with a clean slate.
   const faultAt = cell.fault?.at ?? 0;
@@ -40,14 +44,15 @@ export function FaultBanner() {
     setConfirming(false);
   }, [faultAt]);
   useEffect(() => {
-    if (!visible) setConfirming(false);
-  }, [visible]);
+    if (!visible || locked) setConfirming(false);
+  }, [visible, locked]);
 
   if (!visible) return null;
 
   const fault = cell.fault;
   const nameOf = (id: DeviceId) => devices[id]?.config.name ?? id;
-  const held = cell.quarantined;
+  const held = devicesToReconnect(cell);
+  const title = t(fault ? "fault.title" : lock ? "fault.lock.title" : "fault.title");
   const facts: string[] = [];
   if (fault?.device) facts.push(t("fault.device", { name: nameOf(fault.device) }));
   if (fault?.program) {
@@ -64,7 +69,8 @@ export function FaultBanner() {
       return next;
     });
     try {
-      await api.cellRecoverDevice(id);
+      if (cell.quarantined.includes(id)) await api.cellRecoverDevice(id);
+      else await api.connectDevice(id);
     } catch (e) {
       setFailed((f) => ({ ...f, [id]: toApiError(e) }));
     } finally {
@@ -75,13 +81,15 @@ export function FaultBanner() {
   const failedIds = held.filter((id) => failed[id]);
 
   return (
-    <section className="wb-fault" role="alert" aria-label={t("fault.title")}>
+    <section className="wb-fault" role="alert" aria-label={title}>
       <div className="wb-fault-icon" aria-hidden>
         <IconAlertTriangle size={20} />
       </div>
       <div className="wb-fault-text">
-        <div className="wb-fault-title">{t("fault.title")}</div>
-        <div className="wb-fault-what selectable">{fault ? errorText(t, fault) : t("fault.unknown")}</div>
+        <div className="wb-fault-title">{title}</div>
+        <div className="wb-fault-what selectable">
+          {lock ? t(`control.banner.${lock.reason}`) : fault ? errorText(t, fault) : t("fault.unknown")}
+        </div>
         {facts.length > 0 && <div className="wb-fault-facts">{facts.join(" · ")}</div>}
         {failedIds.map((id) => (
           <div key={id} className="wb-fault-failed">
@@ -89,6 +97,12 @@ export function FaultBanner() {
           </div>
         ))}
         {failedIds.length > 0 && <div className="wb-fault-facts">{t("fault.reconnect.giveUp")}</div>}
+        {!fault && lock?.message && (
+          <details className="wb-fault-details">
+            <summary>{t("fault.details")}</summary>
+            <code className="selectable">{lock.message}</code>
+          </details>
+        )}
         {fault?.message && (
           <details className="wb-fault-details">
             <summary>{t("fault.details")}</summary>
@@ -99,7 +113,7 @@ export function FaultBanner() {
       <div className="wb-fault-next">
         {held.length > 0 ? (
           <>
-            <div className="wb-fault-step">{t(held.length === 1 ? "fault.step.reconnect" : "fault.step.reconnectMany")}</div>
+            <div className="wb-fault-step">{t(cell.quarantined.length === 0 ? "fault.lock.reconnect" : held.length === 1 ? "fault.step.reconnect" : "fault.step.reconnectMany")}</div>
             <div className="wb-fault-actions">
               {held.map((id) => {
                 const busy = reconnecting === id;
@@ -120,7 +134,14 @@ export function FaultBanner() {
               })}
             </div>
           </>
-        ) : (
+        ) : lock?.reason === "lineSetupUnreadable" || lock?.reason === "estopUnreadable" ? (
+          <div className="wb-fault-actions">
+            <button type="button" className="btn wb-fault-btn" onClick={() => ui.openSettings("line")}>
+              <IconSettings size={15} aria-hidden />
+              {t("fault.lock.settings")}
+            </button>
+          </div>
+        ) : lock ? null : (
           <>
             <div className="wb-fault-step">{t("fault.step.reset")}</div>
             <div className="wb-fault-actions">

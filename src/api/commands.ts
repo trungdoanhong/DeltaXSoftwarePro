@@ -24,6 +24,7 @@ import type {
   DeviceId,
   DeviceInfo,
   DeviceReconnect,
+  FileProblem,
   DryRunReport,
   DryRunRequest,
   ExternalState,
@@ -287,6 +288,11 @@ export interface Api {
   setLineSetup(setup: LineSetup): Promise<LineSetup>;
   /** The PLC door, the buttons and the emergency stop as they are now (see the `line` event). */
   lineStatus(): Promise<LineStatus>;
+
+  /** Files of the project and of the app that are damaged or cannot be saved. */
+  fileProblems(): Promise<FileProblem[]>;
+  /** Someone has seen that a file was damaged: it leaves the list, the kept copy stays. */
+  fileProblemSeen(id: string): Promise<void>;
   /** Open, move or close the PLC door. Only this call changes it. */
   setLineSettings(line: LineSettings): Promise<Settings>;
   /** Replace the signal table of a PLC or I/O module; a connected one is reconnected. */
@@ -580,6 +586,8 @@ export function makeApi({ invoke, subscribeEvents, native }: Transport): Api {
   lineSetup: () => invoke("line_setup"),
   setLineSetup: (setup) => invoke("set_line_setup", { setup }),
   lineStatus: () => invoke("line_status"),
+  fileProblems: () => invoke("file_problems"),
+  fileProblemSeen: (id) => invoke("file_problem_seen", { id }),
   setLineSettings: (line) => invoke("set_line_settings", { line }),
   setDeviceSignals: (id, table) => invoke("set_device_signals", { id, table }),
 

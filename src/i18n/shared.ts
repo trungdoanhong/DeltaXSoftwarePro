@@ -46,6 +46,7 @@ export const shared: Dicts = {
     "cell.ready": "Ready",
     "cell.autoRunning": "Running program",
     "cell.stopping": "Stopping…",
+    "cell.locked": "Locked",
     "cell.faulted": "Fault",
     "cell.recovering": "Recovering…",
 
@@ -134,6 +135,7 @@ export const shared: Dicts = {
     "cell.ready": "Sẵn sàng",
     "cell.autoRunning": "Đang chạy chương trình",
     "cell.stopping": "Đang dừng…",
+    "cell.locked": "Đang khoá",
     "cell.faulted": "Có lỗi",
     "cell.recovering": "Đang khôi phục…",
 

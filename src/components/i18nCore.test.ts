@@ -51,7 +51,7 @@ describe("ui-core dictionary", () => {
 
   it("defines the keys that are built from a value", () => {
     const built = [
-      ...["connecting", "lost", "notConnected", "quarantined", "fault", "programRunning", "cellBusy"].flatMap((b) => [
+      ...["connecting", "lost", "notConnected", "quarantined", "estopPressed", "estopUnreadable", "lineSetupUnreadable", "projectOpening", "fault", "programRunning", "cellBusy"].flatMap((b) => [
         `control.block.${b}`,
         `control.banner.${b}`,
       ]),

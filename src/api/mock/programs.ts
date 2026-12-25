@@ -411,6 +411,7 @@ export const programsMock: ProgramsApi = {
   async runProgram(id, options) {
     const doc = needProgram(id);
     if (runs.has(id)) fail("busy", `program "${id}" is already running`);
+    if (db.cell.interlock) fail("emergencyStop", db.cell.interlock.message);
     if (db.cell.mode === "faulted") fail("cellFaulted", "the cell has a fault; reset it first");
     if (db.cell.mode === "stopping" || db.cell.mode === "recovering") fail("busy", "the cell is busy; try again in a moment");
     const check = validateGScript(doc.source);

@@ -14,8 +14,10 @@ import {
   IconRobot,
 } from "@tabler/icons-react";
 import { api } from "../../api";
+import { devicesToReconnect } from "../../api/motionReadiness";
 import { errorText } from "../../components/format";
 import { PracticeCard, ProductionCard } from "../../features/production/ProductionCard";
+import { FileProblems } from "../../features/project/FileProblems";
 import { useProduction } from "../../features/production/useProduction";
 import { stopEverything, useStop } from "../../features/stop/stop";
 import { clockTime } from "../../features/ui/platform";
@@ -45,6 +47,7 @@ const PHASE_TONE: Record<Phase, string> = {
   running: "run",
   stopping: "warn",
   fault: "bad",
+  locked: "bad",
   notConnected: "warn",
   needsHome: "warn",
   homing: "warn",
@@ -153,12 +156,13 @@ export function OperatorScreen() {
         </button>
       </header>
       <Band view={view} now={now} failed={failed} />
+      <FileProblems operator />
       <main className={setup?.camera ? "op-body op-with-camera" : "op-body"}>
         <section className="op-col op-controls">
           <ProductPicker view={view} />
           <MainAction view={view} />
           <StopAllButton />
-          {view.phase === "fault" && <FaultSteps />}
+          {(view.phase === "fault" || view.phase === "locked") && <FaultSteps />}
           <DeviceChips devices={devices} />
         </section>
         <section className="op-col op-info">
@@ -219,6 +223,9 @@ function Band({ view, now, failed }: { view: OperatorView; now: number; failed: 
     case "fault":
       text = t("op.band.fault", { what: cell.fault ? errorText(cell.fault, t) : t("fault.unknown") });
       break;
+    case "locked":
+      text = cell.interlock ? t(`control.banner.${cell.interlock.reason}`) : t("op.phase.locked");
+      break;
     case "notConnected":
       text = t("op.band.notConnected", { names: view.offline.map((d) => d.config.name).join(", ") });
       break;
@@ -242,8 +249,8 @@ function Band({ view, now, failed }: { view: OperatorView; now: number; failed: 
       break;
   }
   return (
-    <div className="op-band" role={view.phase === "fault" ? "alert" : "status"}>
-      {view.phase === "fault" && <IconAlertTriangle size={18} aria-hidden />}
+    <div className="op-band" role={view.phase === "fault" || view.phase === "locked" ? "alert" : "status"}>
+      {(view.phase === "fault" || view.phase === "locked") && <IconAlertTriangle size={18} aria-hidden />}
       <span>{text}</span>
     </div>
   );
@@ -422,13 +429,15 @@ function FaultSteps() {
   const devices = useApp((s) => s.devices);
   const [reconnecting, setReconnecting] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const held = cell.quarantined;
+  const held = devicesToReconnect(cell);
+  const lock = cell.interlock ?? null;
   const name = (id: string) => devices[id]?.config.name ?? id;
 
   const reconnect = async (id: string) => {
     setReconnecting(id);
     try {
-      await api.cellRecoverDevice(id);
+      if (cell.quarantined.includes(id)) await api.cellRecoverDevice(id);
+      else await api.connectDevice(id);
     } catch (e) {
       ui.toastError(e);
     } finally {
@@ -447,15 +456,16 @@ function FaultSteps() {
             </button>
           </li>
         ))}
-        <li className={`op-step${held.length === 0 ? " now" : ""}`}>
-          {held.length === 0 ? (
+        {lock && held.length === 0 && <li className="op-step now">{t(`control.block.${lock.reason}`)}</li>}
+        {cell.mode !== "ready" && <li className={`op-step${held.length === 0 && !lock ? " now" : ""}`}>
+          {held.length === 0 && !lock ? (
             <button type="button" className="op-step-btn" onClick={() => setConfirming(true)}>
               {t("op.fix.reset")}
             </button>
           ) : (
             t("op.fix.reset")
           )}
-        </li>
+        </li>}
         <li className="op-step">{t("op.fix.home")}</li>
         <li className="op-step">{t("op.fix.run")}</li>
       </ol>

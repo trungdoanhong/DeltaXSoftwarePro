@@ -12,9 +12,14 @@ function browserStore(): Storage | null {
   }
 }
 
+/** The text stored under `key`, also when it is damaged. */
+export function readRaw(key: string): string | null {
+  return browserStore()?.getItem(key) ?? memory.get(key) ?? null;
+}
+
 export function readJson<T>(key: string): T | null {
   try {
-    const raw = browserStore()?.getItem(key) ?? memory.get(key) ?? null;
+    const raw = readRaw(key);
     return raw == null ? null : (JSON.parse(raw) as T);
   } catch {
     return null; // corrupt entry: behave as if nothing was stored

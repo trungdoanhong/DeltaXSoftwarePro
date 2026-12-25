@@ -3,6 +3,7 @@
 // OWNER: ui-core.
 import { IconPlayerStopFilled, IconPlugConnected } from "@tabler/icons-react";
 import { api } from "../../api";
+import { isInterlock } from "../../api/motionReadiness";
 import type { CellState, DeviceInfo, HomeState, ProfileInfo, Settings } from "../../api/types";
 import { DeviceIcon } from "../../components/DeviceIcon";
 import { Spinner } from "../../components/Spinner";
@@ -207,6 +208,10 @@ const TONE: Record<DeviceBlock, "info" | "warn" | "bad"> = {
   notConnected: "info",
   lost: "bad",
   quarantined: "bad",
+  estopPressed: "bad",
+  estopUnreadable: "bad",
+  lineSetupUnreadable: "bad",
+  projectOpening: "info",
   fault: "bad",
   programRunning: "info",
   cellBusy: "info",
@@ -236,6 +241,7 @@ function Banner({ block, device, cell, actions }: BannerProps) {
   let detail: string | null = null;
   if (block === "notConnected" && device.lastError) detail = errorText(device.lastError, t);
   if (block === "quarantined") detail = device.queue.quarantineReason;
+  if (isInterlock(block)) detail = cell.interlock?.message ?? null;
   if (block === "fault") detail = cell.fault?.message ?? null;
   const othersHeld = block === "fault" && cell.quarantined.length > 0;
 

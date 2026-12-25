@@ -820,11 +820,25 @@ export interface CellFault {
   at: number;
 }
 
+/** `estopPressed`, `estopUnreadable`: the emergency-stop signal; `lineSetupUnreadable`: nobody
+ *  can tell which signal it is; `projectOpening`: it is not watched yet. */
+export type InterlockReason = "estopPressed" | "estopUnreadable" | "lineSetupUnreadable" | "projectOpening";
+
+export interface CellInterlock {
+  reason: InterlockReason;
+  /** The whole story, in English. */
+  message: string;
+  /** The device the emergency-stop signal is wired to. */
+  device: DeviceId | null;
+}
+
 export interface CellState {
   mode: CellMode;
   fault: CellFault | null;
   quarantined: DeviceId[];
   running: ProgramId[];
+  /** While set nothing may move, from any door: only questions and STOP work. */
+  interlock?: CellInterlock | null;
 }
 
 // ───────────── GScript ─────────────
@@ -2268,7 +2282,7 @@ export interface LineSetup {
   start: string | null;
   /** Stops the cell when it goes from 0 to 1. */
   stop: string | null;
-  /** Watched all the time: pressed stops and faults the cell; unreadable keeps it from running. */
+  /** Watched all the time: pressed stops and faults the cell; pressed or unreadable locks it. */
   estop: string | null;
   /** The emergency-stop signal is 1 while everything is fine (normally closed contact). */
   estopOkHigh: boolean;
@@ -2301,10 +2315,19 @@ export interface LineStatus {
   start: LineInput | null;
   stop: LineInput | null;
   estop: LineInput | null;
-  /** The emergency stop reads "pressed", or cannot be read. */
-  estopActive: boolean;
+  /** Why the setup of this project cannot be read (`null`: it can). Saving it ends that. */
+  setupProblem: string | null;
   /** The last commands from a PLC or a button, newest first. */
   commands: LineCommand[];
+}
+
+// ───────────── files ─────────────
+
+/** A file that is damaged (until someone has seen it) or cannot be saved (until it can). */
+export interface FileProblem {
+  id: string;
+  file: string;
+  state: { type: "damaged"; keptAs: string } | { type: "notSaved"; reason: string };
 }
 
 // ───────────── events ─────────────
@@ -2327,6 +2350,10 @@ export type CoreEvent =
   | { kind: "mcpActivity"; activity: McpActivity }
   /** The production journal changed: ask for the report again. */
   | { kind: "production" }
+  /** The Vision setup changed, whoever changed it: ask for the Vision state again. */
+  | { kind: "vision" }
+  /** Files that are damaged or cannot be saved changed: ask for `fileProblems` again. */
+  | { kind: "files" }
   /** The PLC door, a button or the emergency stop changed: ask for the line status again. */
   | { kind: "line" }
   /** The product chosen changed (the operator, a PLC, a program): ask for the operator setup again. */
