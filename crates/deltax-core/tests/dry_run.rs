@@ -625,7 +625,12 @@ async fn a_robot_standing_at_home_starts_there_in_the_twin() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_robot_whose_home_is_higher_than_the_twins_is_no_problem() {
-    let (_dir, engine, _) = app().await;
+    let (_dir, engine, other) = app().await;
+    // The other robot of the project is homed too: the report would say that it is not.
+    engine
+        .device_action(&other, DeviceAction::Home, manual())
+        .await
+        .unwrap();
     let link = LinkConfig::Tcp {
         host: "192.0.2.1".into(),
         port: 23,
