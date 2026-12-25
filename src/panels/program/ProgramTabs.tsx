@@ -5,8 +5,6 @@
 import {
   IconDots,
   IconFileImport,
-  IconFileVector,
-  IconGridDots,
   IconPencil,
   IconPlus,
   IconSearch,
@@ -17,7 +15,7 @@ import {
 } from "@tabler/icons-react";
 import { useEffect, useRef, useState } from "react";
 import type { ProgramId, ProgramMeta, WorkerInfo } from "../../api/types";
-import { pathsUi } from "../../features/paths/pathsUi";
+import { useMakers } from "../../features/paths/makers";
 import { useT } from "../../i18n";
 import { EXAMPLES, type ExampleId } from "./examples";
 import { Menu, type MenuAnchor, type MenuEntry } from "../../components/Menu";
@@ -99,6 +97,7 @@ export function ProgramTabs(props: Props) {
   const { programs, workers, active, renaming } = props;
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const strip = useRef<HTMLDivElement>(null);
+  const makers = useMakers();
 
   // Keep the open program's tab in view when there are more tabs than fit.
   useEffect(() => {
@@ -113,8 +112,7 @@ export function ProgramTabs(props: Props) {
       { id: "new", label: t("program.new"), icon: <IconPlus size={15} />, onSelect: props.onNew },
       { id: "import", label: t("program.import"), icon: <IconFileImport size={15} />, onSelect: props.onImport },
       "separator",
-      { id: "tray", label: t("paths.menu.tray"), icon: <IconGridDots size={15} />, onSelect: () => pathsUi.open("tray") },
-      { id: "drawing", label: t("paths.menu.draw"), icon: <IconFileVector size={15} />, onSelect: () => pathsUi.open("drawing") },
+      ...makers,
     );
     if (props.closed.length > 0) items.push("separator", { heading: t("program.closedTabs") });
     for (const meta of props.closed) {

@@ -8,13 +8,13 @@ import { operatorSetupUi } from "../../screens/operator/OperatorSetupDialog";
 import { openPanel, resetDockLayout } from "../../screens/workbench/dockHost";
 import { panelTitleKey } from "../../screens/workbench/panelTitle";
 import { useApp } from "../../store/app";
-import { ui, useUi, type SettingsSection } from "../../store/ui";
+import { SETTINGS_SECTIONS, ui, useUi, type SettingsSection } from "../../store/ui";
 import { registerAction } from "../../workspace/actions";
 import { listPanels } from "../../workspace/panels";
 import { access } from "../access/accessStore";
 import { robot3dUi } from "../robot3d/robot3dStore";
 import { pathsUi } from "../paths/pathsUi";
-import { openProjectFromDisk, projectUi, revealProjectFolder } from "../project/projectActions";
+import { exportProjectToFile, openProjectFile, openProjectFromDisk, projectUi, revealProjectFolder } from "../project/projectActions";
 import { patchSettings } from "../settings/settingsStore";
 import { STOP_SHORTCUT, stopEverything } from "../stop/stop";
 import { modShortcut } from "../../components/platform";
@@ -110,6 +110,20 @@ function registerShellActions() {
     run: openProjectFromDisk,
   });
   registerAction({
+    id: "project.openFile",
+    titleKey: "palette.project.openFile",
+    groupKey: GROUP.project,
+    keywords: ["project", "file", "import", "dxproject", "dự án", "file", "mở", "nhập"],
+    run: openProjectFile,
+  });
+  registerAction({
+    id: "project.export",
+    titleKey: "palette.project.export",
+    groupKey: GROUP.project,
+    keywords: ["project", "file", "export", "backup", "share", "dự án", "file", "lưu", "xuất", "sao lưu"],
+    run: exportProjectToFile,
+  });
+  registerAction({
     id: "project.rename",
     titleKey: "palette.project.rename",
     groupKey: GROUP.project,
@@ -134,21 +148,21 @@ function registerShellActions() {
     },
   });
 
-  const sections: { section: SettingsSection; keywords: string[]; shortcut?: string }[] = [
-    { section: "general", keywords: ["preferences", "options", "jog", "console", "cài đặt", "tuỳ chọn"], shortcut: modShortcut(",") },
-    { section: "safety", keywords: ["timeout", "homing", "home", "an toàn", "về gốc"] },
-    { section: "access", keywords: ["password", "engineer", "operator", "remote", "phone", "browser", "pair", "mật khẩu", "kỹ sư", "từ xa", "ghép đôi"] },
-    { section: "ai", keywords: ["mcp", "claude", "assistant", "token", "ai", "trợ lý"] },
-    { section: "line", keywords: ["plc", "modbus", "button", "emergency", "estop", "start", "stop", "nút", "dừng khẩn"] },
-    { section: "about", keywords: ["version", "licence", "license", "docs", "phiên bản", "giấy phép"] },
-  ];
-  for (const { section, keywords, shortcut } of sections) {
+  const sections: Record<SettingsSection, string[]> = {
+    general: ["preferences", "options", "jog", "console", "cài đặt", "tuỳ chọn"],
+    safety: ["timeout", "homing", "home", "an toàn", "về gốc"],
+    access: ["password", "engineer", "operator", "remote", "phone", "browser", "pair", "mật khẩu", "kỹ sư", "từ xa", "ghép đôi"],
+    ai: ["mcp", "claude", "assistant", "token", "ai", "trợ lý"],
+    line: ["plc", "modbus", "button", "emergency", "estop", "start", "stop", "nút", "dừng khẩn"],
+    about: ["version", "licence", "license", "docs", "phiên bản", "giấy phép"],
+  };
+  for (const section of SETTINGS_SECTIONS) {
     registerAction({
       id: `settings.open.${section}`,
       titleKey: `palette.settings.${section}`,
       groupKey: GROUP.settings,
-      keywords: ["settings", ...keywords],
-      shortcut,
+      keywords: ["settings", ...sections[section]],
+      shortcut: section === "general" ? modShortcut(",") : undefined,
       run: () => ui.openSettings(section),
     });
   }

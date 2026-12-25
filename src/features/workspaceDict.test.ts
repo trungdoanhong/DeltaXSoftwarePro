@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { shared } from "../i18n/shared";
 import { workspace } from "../i18n/workspace";
+import { SETTINGS_SECTIONS } from "../store/ui";
 
 /** Source of every non-test file this module owns, by path. */
 const sources = import.meta.glob(["./**/*.{ts,tsx}", "../components/**/*.{ts,tsx}", "../screens/workbench/**/*.{ts,tsx}", "!**/*.test.ts"], {
@@ -14,10 +15,11 @@ const PREFIX = "(?:wb|stop|project|dock|rail|device|fault|palette|settings|ai|ab
 const KEY_LITERAL = new RegExp(`"(${PREFIX}\\.[A-Za-z0-9.]+)"`, "g");
 
 /** Keys built at run time: `t(\`ai.status.\${state}\`)` and friends. */
-const DYNAMIC: Record<string, string[]> = {
+const DYNAMIC: Record<string, readonly string[]> = {
   "ai.status.": ["off", "starting", "running", "error"],
   "settings.error.": ["notNumber", "notWhole", "tooSmall", "tooLarge", "atLeast", "atMost", "duplicate", "tooMany", "lastOne"],
-  "palette.settings.": ["general", "safety", "access", "ai", "line", "about"],
+  "settings.": SETTINGS_SECTIONS,
+  "palette.settings.": SETTINGS_SECTIONS,
   "device.modbus.parity.": ["none", "even", "odd"],
   "palette.language.": ["en", "vi"],
   "palette.theme.": ["light", "dark", "system"],

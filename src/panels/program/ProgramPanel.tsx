@@ -9,9 +9,7 @@ import {
   IconChevronDown,
   IconChevronUp,
   IconCode,
-  IconFileVector,
   IconFlask,
-  IconGridDots,
   IconFileImport,
   IconInfoCircle,
   IconLock,
@@ -48,7 +46,7 @@ import { naturalCompare } from "../variables/values";
 import type { EditorData } from "./completion";
 import { hasErrors, type SessionSnapshot } from "./docSession";
 import { EXAMPLES, type ExampleId } from "./examples";
-import { pathsUi } from "../../features/paths/pathsUi";
+import { useMakers } from "../../features/paths/makers";
 import { openPanel, type PanelProps } from "../../workspace/panels";
 import { GScriptEditor, type EditorHandle, type EditorText } from "./GScriptEditor";
 import { DryRunPane } from "./DryRunPane";
@@ -103,6 +101,7 @@ function chipClass(state: WorkerInfo["state"] | undefined): string {
  */
 function MakeFromButton() {
   const t = useT();
+  const makers = useMakers();
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   return (
@@ -123,10 +122,7 @@ function MakeFromButton() {
         open={open}
         anchor={button.current}
         label={t("program.makeFrom")}
-        items={[
-          { id: "tray", label: t("paths.menu.tray"), icon: <IconGridDots size={15} />, onSelect: () => pathsUi.open("tray") },
-          { id: "drawing", label: t("paths.menu.draw"), icon: <IconFileVector size={15} />, onSelect: () => pathsUi.open("drawing") },
-        ]}
+        items={makers}
         onClose={() => setOpen(false)}
       />
     </>

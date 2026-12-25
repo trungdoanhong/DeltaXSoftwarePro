@@ -21,7 +21,9 @@ export interface Toast {
 }
 
 /** Sections of the settings dialog. */
-export type SettingsSection = "general" | "safety" | "access" | "ai" | "line" | "about";
+/** The pages of Settings, in order: the dialog, the command palette and a test read this list. */
+export const SETTINGS_SECTIONS = ["general", "safety", "access", "ai", "line", "about"] as const;
+export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 export interface ControlRequest {
   device: DeviceId;
