@@ -24,9 +24,8 @@ import type {
 import { ErrorNote } from "../../components/ErrorNote";
 import { Segmented } from "../../components/Segmented";
 import { formatCoord } from "../../components/format";
-import { NumberField } from "../../components/NumberField";
+import { CommitNumber, NumberField } from "../../components/NumberField";
 import { useT } from "../../i18n";
-import { CommitNumber } from "./fields";
 import { beltMoves, emptyCalibration, fitPointCount, fitQuality, pointsNeeded, toolPointsDown, waitingMark } from "./model";
 import { ToolCard } from "./ToolCard";
 

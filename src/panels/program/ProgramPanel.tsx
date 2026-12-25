@@ -52,7 +52,10 @@ import { openPanel, type PanelProps } from "../../workspace/panels";
 import { GScriptEditor, type EditorHandle, type EditorText } from "./GScriptEditor";
 import { DryRunPane } from "./DryRunPane";
 import { OutputPane } from "./OutputPane";
-import { ConfirmDialog, PopMenu } from "./Overlays";
+import { programName } from "../../api/programState";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { Menu } from "../../components/Menu";
+import { modShortcut } from "../../components/platform";
 import { ProblemsList } from "./ProblemsList";
 import {
   blockText,
@@ -60,7 +63,6 @@ import {
   exampleText,
   importPrograms,
   newProgram,
-  programName,
   renameProgram,
   runProgram,
   setProgramChecked,
@@ -73,7 +75,6 @@ import { isActive, runBlock, type GateDevice } from "./runGate";
 import { sessionFor } from "./sessions";
 import "./ProgramPanel.css";
 
-const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || "");
 
 // ── what the bottom pane looked like, kept while the panel is closed ──
 
@@ -101,7 +102,8 @@ function chipClass(state: WorkerInfo["state"] | undefined): string {
  */
 function MakeFromButton() {
   const t = useT();
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
   return (
     <>
       <button
@@ -109,27 +111,23 @@ function MakeFromButton() {
         className="btn ghost sm pg-make"
         title={t("program.makeFrom.hint")}
         aria-haspopup="menu"
-        aria-expanded={at !== null}
-        onClick={(e) => {
-          const box = e.currentTarget.getBoundingClientRect();
-          setAt({ x: box.left, y: box.bottom + 4 });
-        }}
+        aria-expanded={open}
+        ref={button}
+        onClick={() => setOpen((now) => !now)}
       >
         <IconWand size={14} aria-hidden />
         <span className="pg-make-label">{t("program.makeFrom")}</span>
       </button>
-      {at ? (
-        <PopMenu
-          x={at.x}
-          y={at.y}
-          label={t("program.makeFrom")}
-          items={[
-            { id: "tray", label: t("paths.menu.tray"), icon: <IconGridDots size={15} />, run: () => pathsUi.open("tray") },
-            { id: "drawing", label: t("paths.menu.draw"), icon: <IconFileVector size={15} />, run: () => pathsUi.open("drawing") },
-          ]}
-          onClose={() => setAt(null)}
-        />
-      ) : null}
+      <Menu
+        open={open}
+        anchor={button.current}
+        label={t("program.makeFrom")}
+        items={[
+          { id: "tray", label: t("paths.menu.tray"), icon: <IconGridDots size={15} />, onSelect: () => pathsUi.open("tray") },
+          { id: "drawing", label: t("paths.menu.draw"), icon: <IconFileVector size={15} />, onSelect: () => pathsUi.open("drawing") },
+        ]}
+        onClose={() => setOpen(false)}
+      />
     </>
   );
 }
@@ -687,9 +685,9 @@ function ProgramView({ meta, editor }: ViewProps) {
       </div>
 
       {lineMenu ? (
-        <PopMenu
-          x={lineMenu.x}
-          y={lineMenu.y}
+        <Menu
+          open
+          anchor={lineMenu}
           label={t("program.lineMenu.label", { n: lineMenu.line })}
           onClose={() => setLineMenu(null)}
           items={[
@@ -698,7 +696,7 @@ function ProgramView({ meta, editor }: ViewProps) {
               label: t("program.runFromLine", { n: lineMenu.line }),
               icon: <IconPlayerPlayFilled size={14} />,
               disabled: block !== null,
-              run: () => void run(lineMenu.line),
+              onSelect: () => void run(lineMenu.line),
             },
             {
               id: "run-start",
@@ -706,7 +704,7 @@ function ProgramView({ meta, editor }: ViewProps) {
               icon: <IconPlayerPlayFilled size={14} />,
               hint: "F5",
               disabled: block !== null,
-              run: () => void run(),
+              onSelect: () => void run(),
             },
           ]}
         />
@@ -893,7 +891,7 @@ export function ProgramPanel({ params }: PanelProps) {
           if (!isActive(workers[current.id]?.state)) editor.current?.insert(exampleText(id));
         }}
         onFind={() => editor.current?.openSearch()}
-        findShortcut={isMac ? "⌘F" : "Ctrl+F"}
+        findShortcut={modShortcut("F")}
       />
       <ProgramView meta={current} editor={editor} />
       {doomed ? (

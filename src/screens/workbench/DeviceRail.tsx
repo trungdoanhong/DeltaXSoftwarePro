@@ -27,7 +27,9 @@ import { simulatorSizes } from "./deviceForm";
 import { ui, useUi } from "../../store/ui";
 import { AddDeviceDialog } from "./AddDeviceDialog";
 import { ChangeModelDialog, EditLinkDialog, RemoveDeviceDialog, RenameDeviceDialog } from "./DeviceDialogs";
-import { deviceTone, isQuarantined, KIND_ICON, linkText } from "./deviceText";
+import { DeviceIcon } from "../../components/DeviceIcon";
+import { describeLink } from "../../components/format";
+import { deviceTone, isQuarantined } from "./deviceText";
 import { setRailCollapsed, useLayout } from "./layoutStore";
 import { useNarrow } from "./useNarrow";
 
@@ -224,10 +226,9 @@ function DeviceRow({
   const t = useT();
   const mainRef = useRef<HTMLButtonElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
-  const Icon = KIND_ICON[device.config.kind];
   const tone = deviceTone(device, held);
   const state = held ? t("rail.state.held") : t(`connection.${device.connection}`);
-  const where = linkText(device.config.link, t("common.simulated"));
+  const where = describeLink(device.config.link, t);
   const summary = `${device.config.name} — ${state} (${where})`;
 
   const onContextMenu = (e: ReactMouseEvent) => {
@@ -247,7 +248,7 @@ function DeviceRow({
         onClick={onSelect}
       >
         <span className="wb-device-icon" aria-hidden>
-          <Icon size={18} stroke={1.7} />
+          <DeviceIcon kind={device.config.kind} />
           <span className={`wb-device-dot is-${tone}`} />
         </span>
         {!collapsed && (

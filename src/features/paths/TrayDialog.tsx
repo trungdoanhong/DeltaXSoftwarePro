@@ -15,7 +15,7 @@ import { programInsert } from "../../store/programInsert";
 import { ui, useUi } from "../../store/ui";
 import { openPanel } from "../../workspace/panels";
 import { Dialog } from "../../components/Dialog";
-import { Segmented } from "../../components/Switch";
+import { Segmented } from "../../components/Segmented";
 import { usePathRobot } from "./pathRobot";
 import { pathsUi } from "./pathsUi";
 import { MAX_PLACES, MAX_SIDE, outOfReach, parseCount, pitch, trayLoop, trayPoints, trayProblem, trayProgram, trayStart, trayValue, type TrayOrder, type TraySpec } from "./tray";

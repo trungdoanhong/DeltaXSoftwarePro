@@ -27,7 +27,7 @@ import { localText } from "../../features/plugins/bridge";
 import { useAccess } from "../../features/access/accessStore";
 import { useInstalledPlugins } from "../../features/plugins/catalog";
 import { openPanel } from "../../workspace/panels";
-import { CommitNumber } from "./fields";
+import { CommitNumber } from "../../components/NumberField";
 import {
   envText,
   folderInProject,

@@ -9,8 +9,9 @@ import { hasCode, toApiError } from "../../api/errors";
 import type { DeviceGrant, PairedDevice, RemoteStatus } from "../../api/types";
 import { useT } from "../../i18n";
 import { ui } from "../../store/ui";
-import { CopyButton, Group, NumberField, Row } from "../settings/parts";
-import { checkPort } from "../settings/validate";
+import { CopyButton, Group, Row } from "../settings/parts";
+import { CommitNumber } from "../../components/NumberField";
+import { LIMITS } from "../settings/limits";
 import { Switch } from "../../components/Switch";
 import { Dialog } from "../../components/Dialog";
 import { access, useAccess } from "./accessStore";
@@ -264,10 +265,11 @@ function DoorGroup() {
         </span>
       </Row>
       <Row label={t("access.door.port")} hint={t("access.door.port.hint")} htmlFor="set-door-port">
-        <NumberField
+        <CommitNumber
           id="set-door-port"
           value={status.port}
-          check={checkPort}
+          {...LIMITS.port}
+          integer
           disabled={busy || fixed}
           onCommit={(port) => void change(() => api.remoteSetPort(port))}
         />

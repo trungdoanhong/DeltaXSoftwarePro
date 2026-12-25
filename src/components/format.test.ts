@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeLink, errorText, missingPort, formatCoord, formatPlain, formatTime, inRange, parseNumber, shortPort } from "./format";
+import { checkNumber, describeLink, errorText, missingPort, formatCoord, formatPlain, formatTime, inRange, parseNumber, problemText, shortPort } from "./format";
 
 const t = (key: string) => (key === "common.simulated" ? "Simulated" : key === "error.timeout" ? "No answer." : key);
 
@@ -21,8 +21,10 @@ describe("format", () => {
     expect(parseNumber(".5")).toBe(0.5);
     expect(parseNumber("")).toBeNull();
     expect(parseNumber("-")).toBeNull();
-    expect(parseNumber("1e3")).toBeNull();
-    expect(parseNumber("12mm")).toBeNull();
+    for (const bad of [" ", "abc", "1e3", "12mm", "12a", "1,000.5", "1 2", "0x10", "Infinity", "--1"]) expect(parseNumber(bad), bad).toBeNull();
+    // Only for values the app itself shows that way.
+    expect(parseNumber("1e+21", { exponent: true })).toBe(1e21);
+    expect(parseNumber("1e", { exponent: true })).toBeNull();
   });
 
   it("checks ranges", () => {
@@ -31,6 +33,21 @@ describe("format", () => {
     expect(inRange(11, 0, 10)).toBe(false);
     expect(inRange(null, 0, 10)).toBe(false);
     expect(inRange(1e9)).toBe(true);
+  });
+
+  it("says what is wrong with a typed number", () => {
+    const range = { min: 1, max: 5000 };
+    expect(checkNumber("12,5", range)).toEqual({ ok: true, value: 12.5 });
+    expect(checkNumber("12a")).toEqual({ ok: false, problem: "notNumber" });
+    expect(checkNumber("", range)).toMatchObject({ ok: false, problem: "notNumber" });
+    expect(checkNumber("0", range)).toMatchObject({ ok: false, problem: "tooSmall", ...range });
+    expect(checkNumber("5001", range)).toMatchObject({ ok: false, problem: "tooLarge" });
+    expect(checkNumber("2.5", range, true)).toMatchObject({ ok: false, problem: "notWhole" });
+    // A range open at one end has its own words: there is no other end to name.
+    expect(checkNumber("-1", { min: 0 })).toMatchObject({ ok: false, problem: "atLeast" });
+    expect(checkNumber("9", { max: 8 })).toMatchObject({ ok: false, problem: "atMost" });
+    const say = (key: string, vars?: Record<string, string | number>) => `${key} ${vars?.min}..${vars?.max}`;
+    expect(problemText(say, { ok: false, problem: "atLeast", min: 0 })).toBe("settings.error.atLeast 0..");
   });
 
   it("formats log times in local time", () => {
@@ -44,6 +61,8 @@ describe("format", () => {
     expect(shortPort("COM3")).toBe("COM3");
     expect(describeLink({ type: "serial", port: "/dev/ttyUSB0", baud: 115200 }, t)).toBe("ttyUSB0");
     expect(describeLink({ type: "tcp", host: "192.168.1.100", port: 8844 }, t)).toBe("192.168.1.100:8844");
+    expect(describeLink({ type: "modbusTcp", host: "192.168.1.5", port: 502, unit: 3 }, t)).toBe("192.168.1.5:502 · 3");
+    expect(describeLink({ type: "modbusRtu", port: "/dev/ttyUSB0", baud: 9600, parity: "none", unit: 1 }, t)).toBe("ttyUSB0 · 1");
     expect(describeLink({ type: "simulated", model: "delta-x-3" }, t)).toBe("Simulated");
   });
 

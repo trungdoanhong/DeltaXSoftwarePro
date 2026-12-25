@@ -12,9 +12,11 @@ import { useT } from "../../i18n";
 import { applyEvents, useApp } from "../../store/app";
 import { onCoreEvent } from "../../store/events";
 import { ui } from "../../store/ui";
-import { Group, NumberField, Row } from "../settings/parts";
-import { checkPort } from "../settings/validate";
-import { Segmented, Switch } from "../../components/Switch";
+import { Group, Row } from "../settings/parts";
+import { CommitNumber } from "../../components/NumberField";
+import { LIMITS } from "../settings/limits";
+import { Segmented } from "../../components/Segmented";
+import { Switch } from "../../components/Switch";
 import { Dialog } from "../../components/Dialog";
 import { clockTime } from "../../components/platform";
 import { PLC_MAP } from "./plcMap";
@@ -139,10 +141,11 @@ export function LineSection({ settings }: { settings: Settings }) {
           </span>
         </Row>
         <Row label={t("line.plc.port")} hint={t("line.plc.port.hint")} htmlFor="set-line-port">
-          <NumberField
+          <CommitNumber
             id="set-line-port"
             value={line.plcPort}
-            check={checkPort}
+            {...LIMITS.port}
+            integer
             disabled={busy}
             onCommit={(plcPort) => void changeDoor({ ...line, plcPort })}
           />

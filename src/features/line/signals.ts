@@ -2,6 +2,7 @@
 // checks before saving (the core checks the same again) and how values are shown.
 // OWNER: ui-line.
 import type { DeviceInfo, ProfileInfo, SignalArea, SignalData, SignalDef, SignalTable } from "../../api/types";
+import { parseNumber } from "../../components/format";
 
 export const POLL_MS = { min: 20, max: 10_000, usual: 100 };
 export const MAX_SIGNALS = 256;
@@ -63,11 +64,8 @@ function parseAddress(text: string): number | null {
 }
 
 function parseScale(text: string): number | null {
-  const cleaned = text.trim().replace(",", ".");
-  if (cleaned === "") return 1;
-  if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(cleaned)) return null;
-  const value = Number(cleaned);
-  return Number.isFinite(value) && value !== 0 ? value : null;
+  if (text.trim() === "") return 1;
+  return parseNumber(text) || null;
 }
 
 /** What is wrong with a row, as an i18n key (`signals.error.<problem>`); null when fine. */
@@ -124,14 +122,6 @@ export function valueText(value: number | undefined): string {
   if (value === undefined) return "—";
   if (Number.isInteger(value)) return String(value);
   return String(Math.round(value * 10_000) / 10_000);
-}
-
-/** A number typed for a register signal ("12", "0,5"); null when it is not a number. */
-export function parseValue(text: string): number | null {
-  const cleaned = text.trim().replace(",", ".");
-  if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(cleaned)) return null;
-  const value = Number(cleaned);
-  return Number.isFinite(value) ? value : null;
 }
 
 /** The address as PLC manuals often print it (holding register 0 = 40001). */

@@ -1,4 +1,5 @@
 import { standardPack } from "../templates/packing";
+import { parseNumber } from "../../components/format";
 import { readyLine, type LineSetup } from "../templates/packingRun";
 
 export const packingKey = "academy.packing.v1";
@@ -43,5 +44,5 @@ export function packingCheck(lesson: PackingLesson, setup: LineSetup, answer: st
   if (lesson.id === 18 && !sawFailure) return "recover";
   if (!Object.entries(lesson.target).every(([key, value]) => setup[key as keyof LineSetup] === value)) return "fail";
   if (lesson.run && !verified) return "end";
-  return answer.trim() && Number(answer.replace(",", ".")) === lesson.answer ? "ok" : "wrong";
+  return parseNumber(answer) === lesson.answer ? "ok" : "wrong";
 }

@@ -5,9 +5,11 @@ import { IconShieldExclamation } from "@tabler/icons-react";
 import type { SafetySettings, Settings } from "../../api/types";
 import { useT } from "../../i18n";
 import { Switch } from "../../components/Switch";
-import { Group, NumberField, Row } from "./parts";
+import { CommitNumber } from "../../components/NumberField";
+import { LIMITS } from "./limits";
+import { Group, Row } from "./parts";
 import { patchSettings } from "./settingsStore";
-import { checkCommandTimeout, checkFeed, checkMotionTimeout, formatDuration, secondsToMs } from "./validate";
+import { formatDuration, inSeconds, secondsToMs } from "./validate";
 
 export function SafetySection({ settings }: { settings: Settings }) {
   const t = useT();
@@ -50,10 +52,10 @@ export function SafetySection({ settings }: { settings: Settings }) {
           />
         </Row>
         <Row label={t("settings.safety.speedLimit")} htmlFor="set-speed-limit">
-          <NumberField
+          <CommitNumber
             id="set-speed-limit"
             value={safety.speedLimit}
-            check={checkFeed}
+            {...LIMITS.feed}
             unit="mm/s"
             onCommit={(speedLimit) => set({ speedLimit })}
           />
@@ -66,10 +68,10 @@ export function SafetySection({ settings }: { settings: Settings }) {
           hint={t("settings.safety.commandTimeout.hint", { time: formatDuration(safety.commandTimeoutMs) })}
           htmlFor="set-command-timeout"
         >
-          <NumberField
+          <CommitNumber
             id="set-command-timeout"
             value={safety.commandTimeoutMs / 1000}
-            check={checkCommandTimeout}
+            {...inSeconds(LIMITS.commandTimeoutMs)}
             unit="s"
             onCommit={(seconds) => set({ commandTimeoutMs: secondsToMs(seconds) })}
           />
@@ -79,10 +81,10 @@ export function SafetySection({ settings }: { settings: Settings }) {
           hint={t("settings.safety.motionTimeout.hint", { time: formatDuration(safety.motionTimeoutMs) })}
           htmlFor="set-motion-timeout"
         >
-          <NumberField
+          <CommitNumber
             id="set-motion-timeout"
             value={safety.motionTimeoutMs / 1000}
-            check={checkMotionTimeout}
+            {...inSeconds(LIMITS.motionTimeoutMs)}
             unit="s"
             onCommit={(seconds) => set({ motionTimeoutMs: secondsToMs(seconds) })}
           />

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { parseNumber } from "../../components/format";
 import { useT } from "../../i18n";
 import { cycleOrder } from "../templates/plan";
 import { sequence, calibration } from "./lab";
@@ -53,7 +54,7 @@ export function ScaleLab({ mark, mistake, solo }: Exercise) {
     <label>{t("guide.scale")}<input className="input" inputMode="decimal" value={spacing}
       onChange={e => { set(e.target.value); show(undefined); }}/></label>
     <button className="btn sm" disabled={!spacing} onClick={() => {
-      const fit = calibration(Number(spacing.replace(",", ".")));
+      const fit = calibration(parseNumber(spacing) ?? Number.NaN);
       if (!Number.isFinite(fit.error) || fit.error >= 0.5) mistake();
       else { mark("baseline"); mark("verify"); }
       show(fit.error);

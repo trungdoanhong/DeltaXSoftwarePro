@@ -12,7 +12,8 @@ import { useT } from "../../i18n";
 import { DetectorSamples, DetectorSettings, DetectorStatus, DetectorTypes, DetectorWhere, MethodSwitch } from "./DetectorSection";
 import { ChecksSection } from "./ChecksSection";
 import { KindsSection } from "./KindsSection";
-import { CommitNumber, CommitText } from "./fields";
+import { CommitNumber } from "../../components/NumberField";
+import { CommitText } from "./fields";
 import { CODE_KINDS, codeReader, detectorFor, detectorTypes, knownChars, needsTeachingAgain, partSize, reteach } from "./model";
 
 interface Props {

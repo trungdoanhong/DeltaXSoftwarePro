@@ -8,25 +8,19 @@ import { api } from "../../api";
 import { isDeclined } from "../../api/connectGate";
 import { toApiError } from "../../api/errors";
 import type { ApiError, DetectedDevice, DeviceInfo, LinkConfig, ProfileInfo } from "../../api/types";
-import { Segmented } from "../../components/Switch";
+import { Segmented } from "../../components/Segmented";
 import { Dialog } from "../../components/Dialog";
-import { shortPort } from "../../components/format";
+import { shortPort, errorText } from "../../components/format";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
 import { Modbus, TextDevice, type WayProps } from "./AddLineDevice";
 import { hostProblem, parseTcpPort } from "./deviceForm";
-import { KIND_ICON } from "./deviceText";
+import { DeviceIcon } from "../../components/DeviceIcon";
 import { ModelSelect } from "../../components/ModelSelect";
 import { modelPicks } from "../../components/modelPicks";
 
 type Way = "detected" | "network" | "plc" | "text" | "simulator";
-
-function errorText(t: (key: string) => string, error: ApiError): string {
-  const key = `error.${error.code}`;
-  const text = t(key);
-  return text === key ? error.message : text;
-}
 
 export function AddDeviceDialog({ onClose }: { onClose(): void }) {
   const t = useT();
@@ -54,7 +48,7 @@ export function AddDeviceDialog({ onClose }: { onClose(): void }) {
   const failure = (key: string) =>
     error?.key === key ? (
       <div className="ws-field-error" role="alert">
-        {errorText(t, error.error)}
+        {errorText(error.error, t)}
       </div>
     ) : null;
 
@@ -136,7 +130,7 @@ function Detected({ busy, connect, failure, onShow }: WayProps & { onShow(): voi
       {scanError && (
         <div className="ws-note bad">
           <IconAlertTriangle size={16} aria-hidden />
-          <div>{errorText(t, scanError)}</div>
+          <div>{errorText(scanError, t)}</div>
         </div>
       )}
       {found === null && !scanError && (
@@ -158,7 +152,7 @@ function Detected({ busy, connect, failure, onShow }: WayProps & { onShow(): voi
             const key = `port:${item.port.name}`;
             const bound = item.device ? devices[item.device] : undefined;
             const probe = item.probe;
-            const Icon = probe ? KIND_ICON[probe.kind] : bound ? KIND_ICON[bound.config.kind] : IconUsb;
+            const kind = probe?.kind ?? bound?.config.kind;
             const model = chosen[item.port.name] ?? "";
             const manual = profiles.find((p) => p.id === model);
             const link: LinkConfig = probe?.link ?? { type: "serial", port: item.port.name, baud: manual?.baud ?? 115200 };
@@ -166,7 +160,7 @@ function Detected({ busy, connect, failure, onShow }: WayProps & { onShow(): voi
             return (
               <li key={item.port.name} className="wb-add-item">
                 <span className="wb-add-item-icon" aria-hidden>
-                  <Icon size={18} stroke={1.7} />
+                  {kind ? <DeviceIcon kind={kind} /> : <IconUsb size={18} stroke={1.6} />}
                 </span>
                 <div className="wb-add-item-text">
                   <div className="wb-add-item-title">
@@ -188,7 +182,7 @@ function Detected({ busy, connect, failure, onShow }: WayProps & { onShow(): voi
                     // Not a fault: something else (or nothing) is on this port. Said as on the start screen.
                     <div className="wb-add-item-note">{t("start.card.noAnswer")}</div>
                   ) : item.error ? (
-                    <div className="wb-add-item-note is-bad">{errorText(t, item.error)}</div>
+                    <div className="wb-add-item-note is-bad">{errorText(item.error, t)}</div>
                   ) : (
                     <div className="wb-add-item-note">{t("device.add.notChecked")}</div>
                   )}
@@ -385,12 +379,11 @@ function Simulator({ busy, connect, failure }: WayProps) {
         <ul className="wb-add-sims">
           {picks.map((pick, index) => {
             const first = simulated.find((p) => p.id === pick.key) as ProfileInfo;
-            const Icon = KIND_ICON[pick.kind];
             const keys = pick.sizes.map((size) => `sim:${size.id}`);
             const starting = keys.includes(busy);
             const icon = (
               <span className="wb-add-item-icon" aria-hidden>
-                {starting ? <IconLoader2 size={18} className="ws-spin" /> : <Icon size={18} stroke={1.7} />}
+                {starting ? <IconLoader2 size={18} className="ws-spin" /> : <DeviceIcon kind={pick.kind} />}
               </span>
             );
             const title = (

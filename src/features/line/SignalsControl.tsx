@@ -2,6 +2,7 @@
 // the ones that can be written) and of a text device (the last line it sent).
 // OWNER: ui-line.
 import { useState } from "react";
+import { parseNumber } from "../../components/format";
 import { IconPencil, IconPlugConnected, IconTerminal2 } from "@tabler/icons-react";
 import type { CellState, DeviceInfo, SignalDef, TextState } from "../../api/types";
 import { useT } from "../../i18n";
@@ -11,7 +12,7 @@ import { openPanel } from "../../workspace/panels";
 import { Switch } from "../../components/Switch";
 import { clockTime } from "../../components/platform";
 import { SignalsDialog } from "./SignalsDialog";
-import { isBitArea, isWritable, parseValue, valueText } from "./signals";
+import { isBitArea, isWritable, valueText } from "./signals";
 import "./line.css";
 
 interface Props {
@@ -94,7 +95,7 @@ function SignalLine({
   const writable = isWritable(def.area);
   const key = `signal:${def.name}`;
   const pending = actions.isPending(key);
-  const typed = parseValue(text);
+  const typed = parseNumber(text);
   const write = (next: number) => actions.run(key, { type: "writeSignal", name: def.name, value: next });
 
   return (

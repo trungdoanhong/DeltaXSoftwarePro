@@ -24,7 +24,7 @@ import { EditFeederTray } from "../../features/templates/FeederTray";
 import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
 import type { PanelProps } from "../../workspace/panels";
-import { ConfirmDialog } from "../program/Overlays";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import {
   buildTree,
   cleanName,

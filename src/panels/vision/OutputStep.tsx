@@ -11,7 +11,8 @@ import { knownSignals } from "../../features/line/signals";
 import { taskReporter } from "../../workspace/tasks";
 import { useApp, useDevices } from "../../store/app";
 import { hasChecks } from "./checks";
-import { CommitNumber, CommitText } from "./fields";
+import { CommitNumber } from "../../components/NumberField";
+import { CommitText } from "./fields";
 import { addRound, averageVelocity, type MeasureTotal, NO_TOTAL, roundRange, STILL_MM_S, uneven } from "./beltMeasure";
 import { beltMoves, hasTriggerLine, LIST_NAME, otherBelt } from "./model";
 

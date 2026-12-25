@@ -9,9 +9,9 @@ import { toApiError } from "../../api/errors";
 import type { ApiError, BinPick, DepthLens, DepthPoint, DeviceInfo, VisionFrame, VisionJob, VisionPart } from "../../api/types";
 import { ErrorNote } from "../../components/ErrorNote";
 import { formatCoord } from "../../components/format";
-import { NumberField } from "../../components/NumberField";
+import { CommitNumber, NumberField } from "../../components/NumberField";
 import { useT } from "../../i18n";
-import { CommitNumber, CommitText } from "./fields";
+import { CommitText } from "./fields";
 import { topPart } from "./model";
 
 const round2 = (value: number) => Math.round(value * 100) / 100;

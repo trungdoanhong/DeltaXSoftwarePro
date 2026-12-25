@@ -17,12 +17,47 @@ export function formatPlain(value: number, decimals = 3): string {
   return String(Object.is(rounded, -0) ? 0 : rounded);
 }
 
-/** Read what the user typed. Accepts a comma as the decimal mark. Null when not a number. */
-export function parseNumber(text: string): number | null {
+const PLAIN = /^[+-]?(\d+\.?\d*|\.\d+)$/;
+const WITH_EXPONENT = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+
+/**
+ * Read what the user typed: "0.5", "0,5" (decimal comma), spaces around it. Null when it is not
+ * one number. `exponent` also takes "1e21", for values the app itself prints that way.
+ */
+export function parseNumber(text: string, { exponent = false } = {}): number | null {
   const cleaned = text.trim().replace(",", ".");
-  if (!cleaned || !/^[+-]?(\d+\.?\d*|\.\d+)$/.test(cleaned)) return null;
+  if (!(exponent ? WITH_EXPONENT : PLAIN).test(cleaned)) return null;
   const value = Number(cleaned);
   return Number.isFinite(value) ? value : null;
+}
+
+export type FieldProblem =
+  | "notNumber"
+  | "notWhole"
+  | "tooSmall"
+  | "tooLarge"
+  | "atLeast"
+  | "atMost"
+  | "duplicate"
+  | "tooMany"
+  | "lastOne";
+
+/** A typed value that may be used, or why not (`settings.error.<problem>`). */
+export type Checked<T> = { ok: true; value: T } | { ok: false; problem: FieldProblem; min?: number; max?: number };
+
+/** Read a number field; either end of the range may be open. */
+export function checkNumber(text: string, { min, max }: { min?: number; max?: number } = {}, whole = false): Checked<number> {
+  const value = parseNumber(text);
+  if (value == null) return { ok: false, problem: "notNumber" };
+  if (whole && !Number.isInteger(value)) return { ok: false, problem: "notWhole" };
+  if (min != null && value < min) return { ok: false, problem: max == null ? "atLeast" : "tooSmall", min, max };
+  if (max != null && value > max) return { ok: false, problem: min == null ? "atMost" : "tooLarge", min, max };
+  return { ok: true, value };
+}
+
+/** Text of a failed check, e.g. "Too small. Enter a number from 200 to 120000." */
+export function problemText(t: Translate, problem: Extract<Checked<unknown>, { ok: false }>): string {
+  return t(`settings.error.${problem.problem}`, { min: problem.min ?? "", max: problem.max ?? "" });
 }
 
 export function inRange(value: number | null, min?: number, max?: number): boolean {
@@ -49,9 +84,18 @@ export function shortPort(name: string): string {
 
 /** Where a device is reached, in a few words. */
 export function describeLink(link: LinkConfig, t: Translate): string {
-  if (link.type === "serial") return shortPort(link.port);
-  if (link.type === "tcp") return `${link.host}:${link.port}`;
-  return t("common.simulated");
+  switch (link.type) {
+    case "serial":
+      return shortPort(link.port);
+    case "tcp":
+      return `${link.host}:${link.port}`;
+    case "modbusTcp":
+      return `${link.host}:${link.port} · ${link.unit}`;
+    case "modbusRtu":
+      return `${shortPort(link.port)} · ${link.unit}`;
+    case "simulated":
+      return t("common.simulated");
+  }
 }
 
 /** The saved serial port an error says is not plugged in (the core's wording, pinned by a

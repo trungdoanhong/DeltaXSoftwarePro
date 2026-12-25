@@ -7,7 +7,7 @@ import { asksFirst } from "../../components/confirm";
 import { formatCoord, formatPlain, inRange } from "../../components/format";
 import { useT } from "../../i18n";
 import { axisRange, axisUnit, pickMotion, supportedMotion, type MotionKey } from "./guard";
-import { ConfirmDialog } from "../program/Overlays";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import type { DeviceActions } from "./useDeviceActions";
 
 interface SectionProps {

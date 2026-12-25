@@ -39,5 +39,7 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/**/*.test.{ts,tsx}", "plugins/**/*.test.ts"],
+    // Without it `*.css?raw` is an empty text (src/components/kit.test.ts reads the styles).
+    css: true,
   },
 });

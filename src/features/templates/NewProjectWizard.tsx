@@ -3,10 +3,12 @@
 // screen — so a newcomer runs something before writing a line.
 // OWNER: ui-templates.
 import "./templates.css";
-import { IconAlertTriangle, IconArrowAutofitWidth, IconArrowsRightLeft, IconCamera, IconCheck, IconFile, IconGridDots, IconPackage, IconRotateClockwise } from "@tabler/icons-react";
+import { errorText } from "../../components/format";
+import { DeviceIcon } from "../../components/DeviceIcon";
+import { IconAlertTriangle, IconArrowsRightLeft, IconCamera, IconCheck, IconFile, IconGridDots, IconPackage, IconRotateClockwise } from "@tabler/icons-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "../../api";
-import { isApiError } from "../../api/errors";
+import { hasCode, toApiError } from "../../api/errors";
 import { NumberField } from "../../components/NumberField";
 import { Spinner } from "../../components/Spinner";
 import { useT } from "../../i18n";
@@ -38,7 +40,7 @@ const ICONS: Record<TemplateId, ReactNode> = {
   empty: <IconFile size={20} aria-hidden />,
   pickPlace: <IconArrowsRightLeft size={20} aria-hidden />,
   sort: <IconCamera size={20} aria-hidden />,
-  belt: <IconArrowAutofitWidth size={20} aria-hidden />,
+  belt: <DeviceIcon kind="conveyor" size={20} />,
   tray: <IconGridDots size={20} aria-hidden />,
   pack: <IconPackage size={20} aria-hidden />,
 };
@@ -112,7 +114,7 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
       created = await api.newProject(name.trim());
     } catch (e) {
       // Shown next to the field: the user fixes the name and tries again.
-      setNameError(isApiError(e) && e.code === "conflict" ? t("project.name.taken") : isApiError(e) ? t(`error.${e.code}`) : String(e));
+      setNameError(hasCode(e, "conflict") ? t("project.name.taken") : errorText(toApiError(e), t));
       setStep("what");
       return;
     }
@@ -125,7 +127,7 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
         resumeElbot(session, launch.id, launch.mode === "solo" ? "solo" : "guided");
         ui.showWorkbench(sim.config.id);
       } catch (e) {
-        setFailure(isApiError(e) ? e.message : String(e));
+        setFailure(errorText(toApiError(e), t));
         setStep("done");
       }
       return;
@@ -148,7 +150,7 @@ export function NewProjectWizard({ onClose, initial = "empty", guided = false, t
         return;
       }
     } catch (e) {
-      setFailure(isApiError(e) ? e.message : String(e));
+      setFailure(errorText(toApiError(e), t));
     }
     // No event tells of a changed operator screen: whoever changes it puts it in the store.
     useApp.setState({ operator: await api.operatorSetup().catch(() => useApp.getState().operator) });

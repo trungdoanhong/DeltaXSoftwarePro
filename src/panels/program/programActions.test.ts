@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { blockText, freeName, programName } from "./programActions";
+import { programName } from "../../api/programState";
+import { blockText, freeName } from "./programActions";
 
 describe("program names", () => {
   it("shows the name the user typed, and the id only when there is none", () => {

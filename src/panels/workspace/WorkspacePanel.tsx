@@ -259,7 +259,6 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
   const [target, setTarget] = useState<Target | null>(null);
   const [hover, setHover] = useState<Hover | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const [menuAnchor, setMenuAnchor] = useState<HTMLSpanElement | null>(null);
   const [mode, setMode] = useState<Mode>("place");
 
   const step = settings?.jog.step ?? 1;
@@ -486,12 +485,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
             onContextMenu: (e) => {
               e.preventDefault();
               place(pointerAt(view, box, e));
-              const host = root.current;
-              const r = host?.getBoundingClientRect();
-              setMenu({
-                x: e.clientX - (r?.left ?? 0) + (host?.scrollLeft ?? 0),
-                y: e.clientY - (r?.top ?? 0) + (host?.scrollTop ?? 0),
-              });
+              setMenu({ x: e.clientX, y: e.clientY });
             },
             onKeyDown: (e) => {
               if (e.key === "Enter") {
@@ -798,12 +792,11 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
         <p className="wsv-note">{t("workspace.noLimits")}</p>
       )}
 
-      {menu ? <span ref={setMenuAnchor} className="wsv-menu-anchor" style={{ left: menu.x, top: menu.y }} /> : null}
       <Menu
         items={menuItems}
         open={menu != null && target != null}
         onClose={() => setMenu(null)}
-        anchor={menuAnchor}
+        anchor={menu}
         label={t("workspace.menu.label")}
       />
     </div>

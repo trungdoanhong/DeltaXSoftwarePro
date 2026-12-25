@@ -33,7 +33,7 @@ import { formatTime } from "../../components/format";
 import { updateSettings } from "../../components/settings";
 import { useT } from "../../i18n";
 import { confirmFor } from "../../components/confirm";
-import { ConfirmDialog } from "../program/Overlays";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { useApp, useDevices, useProfile } from "../../store/app";
 import { logBuffer, useRing } from "../../store/buffers";
 import { ui, useUi } from "../../store/ui";

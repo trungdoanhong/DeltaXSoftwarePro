@@ -3,6 +3,7 @@
 // Resetting is never one click.
 // OWNER: ui-workspace.
 import { useEffect, useId, useState } from "react";
+import { errorText } from "../../components/format";
 import { IconAlertTriangle, IconLoader2, IconPlugConnected, IconSettings, IconShieldCheck } from "@tabler/icons-react";
 import { api } from "../../api";
 import { devicesToReconnect } from "../../api/motionReadiness";
@@ -13,14 +14,7 @@ import { clockTime } from "../../components/platform";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
-import { programName } from "./deviceText";
-
-/** Localized text of an error code, falling back to the core's own message. */
-function errorText(t: (key: string) => string, error: { code: string; message: string }): string {
-  const key = `error.${error.code}`;
-  const text = t(key);
-  return text === key ? error.message : text;
-}
+import { programName } from "../../api/programState";
 
 export function FaultBanner() {
   const t = useT();
@@ -88,12 +82,12 @@ export function FaultBanner() {
       <div className="wb-fault-text">
         <div className="wb-fault-title">{title}</div>
         <div className="wb-fault-what selectable">
-          {lock ? t(`control.banner.${lock.reason}`) : fault ? errorText(t, fault) : t("fault.unknown")}
+          {lock ? t(`control.banner.${lock.reason}`) : fault ? errorText(fault, t) : t("fault.unknown")}
         </div>
         {facts.length > 0 && <div className="wb-fault-facts">{facts.join(" · ")}</div>}
         {failedIds.map((id) => (
           <div key={id} className="wb-fault-failed">
-            {t("fault.reconnect.failed", { name: nameOf(id), reason: errorText(t, failed[id]) })}
+            {t("fault.reconnect.failed", { name: nameOf(id), reason: errorText(failed[id], t) })}
           </div>
         ))}
         {failedIds.length > 0 && <div className="wb-fault-facts">{t("fault.reconnect.giveUp")}</div>}
@@ -207,7 +201,7 @@ export function ResetFaultDialog({ open, fault, onClose }: { open: boolean; faul
         </>
       }
     >
-      {fault && <p className="muted">{t("fault.reset.recap", { what: errorText(t, fault), time: clockTime(fault.at) })}</p>}
+      {fault && <p className="muted">{t("fault.reset.recap", { what: errorText(fault, t), time: clockTime(fault.at) })}</p>}
       <p>{t("fault.reset.body")}</p>
       <label className="ws-check wb-fault-check" htmlFor={checkId}>
         <input id={checkId} type="checkbox" checked={safe} disabled={busy} onChange={(e) => setSafe(e.target.checked)} />
@@ -215,7 +209,7 @@ export function ResetFaultDialog({ open, fault, onClose }: { open: boolean; faul
       </label>
       {error && (
         <div className="ws-field-error wb-fault-error" role="alert">
-          {errorText(t, error)}
+          {errorText(error, t)}
         </div>
       )}
     </Dialog>

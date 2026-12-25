@@ -1,33 +1,6 @@
-// Fields that keep what is typed to themselves and hand it over once it is finished (Enter
+// A text field that keeps what is typed to itself and hands it over once it is finished (Enter
 // or leaving the field): a job is saved to the project on every change. OWNER: ui-vision.
 import { useEffect, useState } from "react";
-import { inRange } from "../../components/format";
-import { NumberField } from "../../components/NumberField";
-
-interface NumberProps {
-  value: number | null;
-  onCommit: (value: number | null) => void;
-  /** True when the field may be left empty (commits null). */
-  optional?: boolean;
-  min?: number;
-  max?: number;
-  unit?: string;
-  placeholder?: string;
-  label: string;
-  width?: string;
-  disabled?: boolean;
-}
-
-export function CommitNumber({ value, onCommit, optional, min, max, ...rest }: NumberProps) {
-  const [draft, setDraft] = useState<number | null>(value);
-  useEffect(() => setDraft(value), [value]);
-  const commit = () => {
-    if (draft === value) return;
-    if (draft === null ? optional : inRange(draft, min, max)) onCommit(draft);
-    else setDraft(value);
-  };
-  return <NumberField value={draft} onChange={setDraft} onBlur={commit} onEnter={commit} min={min} max={max} {...rest} />;
-}
 
 interface TextProps {
   value: string;

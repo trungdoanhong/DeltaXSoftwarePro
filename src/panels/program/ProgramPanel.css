@@ -96,7 +96,7 @@
   visibility: visible;
 }
 .pg-tab-close:hover {
-  background: var(--bg-active, var(--border));
+  background: var(--border);
   color: var(--text);
 }
 .pg-tab.editing {

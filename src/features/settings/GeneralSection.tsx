@@ -6,11 +6,14 @@ import type { JogSettings, Language, Settings, Theme } from "../../api/types";
 import { useT } from "../../i18n";
 import type { TouchChoice } from "../touch/model";
 import { touch, useTouch } from "../touch/touchStore";
-import { Segmented, Switch } from "../../components/Switch";
+import { Segmented } from "../../components/Segmented";
+import { Switch } from "../../components/Switch";
+import { formatPlain, problemText, type Checked } from "../../components/format";
+import { CommitNumber } from "../../components/NumberField";
 import { LIMITS } from "./limits";
-import { Group, NumberField, problemText, Row } from "./parts";
+import { Group, Row } from "./parts";
 import { patchSettings } from "./settingsStore";
-import { addStep, checkFeed, formatNumber, removeStep, type Checked } from "./validate";
+import { addStep, removeStep } from "./validate";
 
 export function GeneralSection({ settings }: { settings: Settings }) {
   const t = useT();
@@ -87,25 +90,25 @@ export function GeneralSection({ settings }: { settings: Settings }) {
           >
             {settings.jog.steps.map((step) => (
               <option key={step} value={String(step)}>
-                {formatNumber(step)} mm
+                {formatPlain(step)} mm
               </option>
             ))}
           </select>
         </Row>
         <Row label={t("settings.jog.feed")} hint={t("settings.jog.feed.hint")} htmlFor="set-jog-feed">
-          <NumberField
+          <CommitNumber
             id="set-jog-feed"
             value={settings.jog.feed}
-            check={checkFeed}
+            {...LIMITS.feed}
             unit="mm/s"
             onCommit={(feed) => setJog({ ...settings.jog, feed })}
           />
         </Row>
         <Row label={t("settings.jog.holdFeed")} hint={t("settings.jog.holdFeed.hint")} htmlFor="set-jog-hold-feed">
-          <NumberField
+          <CommitNumber
             id="set-jog-hold-feed"
             value={settings.jog.holdFeed}
-            check={checkFeed}
+            {...LIMITS.feed}
             unit="mm/s"
             onCommit={(holdFeed) => setJog({ ...settings.jog, holdFeed })}
           />
@@ -154,13 +157,13 @@ function JogSteps({ jog, onChange }: { jog: JogSettings; onChange(jog: JogSettin
       <div className="set-steps">
         {jog.steps.map((step) => (
           <span key={step} className="chip set-step">
-            {formatNumber(step)}
+            {formatPlain(step)}
             <button
               type="button"
               className="set-step-x"
               onClick={() => remove(step)}
               disabled={jog.steps.length <= 1}
-              aria-label={t("settings.jog.removeStep", { step: formatNumber(step) })}
+              aria-label={t("settings.jog.removeStep", { step: formatPlain(step) })}
               title={t("common.remove")}
             >
               <IconX size={11} />

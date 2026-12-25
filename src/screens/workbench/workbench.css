@@ -577,7 +577,7 @@
   flex-direction: column;
   gap: var(--gap-md);
 }
-.wb-form > .ws-seg {
+.wb-form > .ui-segmented {
   align-self: flex-start;
 }
 .wb-form-row {

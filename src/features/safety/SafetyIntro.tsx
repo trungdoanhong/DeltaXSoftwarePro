@@ -10,7 +10,8 @@ import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
 import { patchSettings } from "../settings/settingsStore";
 import { Dialog } from "../../components/Dialog";
-import { checkFeed } from "../settings/validate";
+import { LIMITS } from "../settings/limits";
+import { checkNumber, problemText } from "../../components/format";
 import "./SafetyIntro.css";
 
 interface IntroState {
@@ -52,8 +53,8 @@ export function SafetyIntro() {
     setSpeedText(String(safety.speedLimit));
   }, [pending, safety]);
 
-  const checked = checkFeed(speedText);
-  const speedProblem = limit && !checked.ok ? t(`settings.error.${checked.problem}`, { min: checked.min ?? "", max: checked.max ?? "" }) : null;
+  const checked = checkNumber(speedText, LIMITS.feed);
+  const speedProblem = limit && !checked.ok ? problemText(t, checked) : null;
 
   const finish = (go: boolean) => {
     const resolve = useIntro.getState().pending;

@@ -2,6 +2,7 @@
 // turning the flat variable list into a tree by dotted prefix.
 // OWNER: ui-program.
 import type { VarEntry, VarValue } from "../../api/types";
+import { parseNumber } from "../../components/format";
 
 export type VarType = VarValue["type"];
 
@@ -133,13 +134,8 @@ function isFlat(value: VarValue): boolean {
 
 // ── reading what the user typed ──
 
-/** Accepts a comma as the decimal mark. Null when the text is not a number. */
-export function parseNumberText(text: string): number | null {
-  const cleaned = text.trim().replace(",", ".");
-  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(cleaned)) return null;
-  const value = Number(cleaned);
-  return Number.isFinite(value) ? value : null;
-}
+/** Accepts a comma as the decimal mark, and "1e+21", which is how a very large value is shown. */
+export const parseNumberText = (text: string) => parseNumber(text, { exponent: true });
 
 const TRUE_WORDS = new Set(["true", "yes", "on", "1", "đúng", "có", "bật"]);
 const FALSE_WORDS = new Set(["false", "no", "off", "0", "sai", "không", "tắt"]);

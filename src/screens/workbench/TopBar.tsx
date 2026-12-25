@@ -43,7 +43,7 @@ import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
 import { listPanels } from "../../workspace/panels";
-import { programName } from "./deviceText";
+import { programName } from "../../api/programState";
 import { openPanel, resetDockLayout, useDock } from "./dockHost";
 import { panelTitle } from "./panelTitle";
 import { readinessHint } from "./readiness";

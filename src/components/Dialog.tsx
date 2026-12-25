@@ -25,6 +25,8 @@ export interface DialogProps {
   busy?: boolean;
   /** Keep the dialog open on backdrop clicks (confirmations). */
   strict?: boolean;
+  /** `alertdialog` for a question that must be answered (see ConfirmDialog). */
+  role?: "dialog" | "alertdialog";
 }
 
 /** Open dialogs, bottom to top: only the last one reacts to the keyboard. */
@@ -47,7 +49,7 @@ function StopHint({ onStop }: Pick<DialogProps, "onStop">) {
   return <span className="ws-esc"><span className="kbd">Esc</span> {t("common.stopAll")}</span>;
 }
 
-export function Dialog({ open, title, onClose, onStop, children, footer, width = 460, className, flush, busy, strict }: DialogProps) {
+export function Dialog({ open, title, onClose, onStop, children, footer, width = 460, className, flush, busy, strict, role = "dialog" }: DialogProps) {
   const t = useT();
   const titleId = useId();
   const boxRef = useRef<HTMLDivElement>(null);
@@ -117,7 +119,7 @@ export function Dialog({ open, title, onClose, onStop, children, footer, width =
         ref={boxRef}
         className={`modal ws-dialog${className ? ` ${className}` : ""}`}
         style={{ maxWidth: `min(${width}px, calc(100vw - 32px))` }}
-        role="dialog"
+        role={role}
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}

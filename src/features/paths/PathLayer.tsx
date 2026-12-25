@@ -4,7 +4,7 @@
 import { useDeferredValue, useMemo, useSyncExternalStore } from "react";
 import type { VarEntry } from "../../api/types";
 import { useT } from "../../i18n";
-import { programName } from "../../panels/program/programActions";
+import { programName } from "../../api/programState";
 import { sessionFor } from "../../panels/program/sessions";
 import type { Box } from "../../panels/workspace/geometry";
 import { useApp } from "../../store/app";

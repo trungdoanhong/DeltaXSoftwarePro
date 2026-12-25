@@ -111,6 +111,17 @@
   opacity: 0.5;
 }
 
+.ui-commit {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--gap-xs);
+  min-width: 0;
+}
+.ui-commit .ws-field-error {
+  max-width: 240px;
+}
+
 /* ── segmented choice ── */
 .ui-segmented {
   display: inline-flex;

@@ -3,6 +3,7 @@
 // without a screen. OWNER: ui-operator.
 
 import { unchecked } from "../../api/programCheck";
+import { parseNumber } from "../../components/format";
 import { referenceBlock } from "../../api/motionReadiness";
 import { isActive, startList } from "../../api/programState";
 import type {
@@ -269,8 +270,7 @@ export function nudgeStep(input: OperatorInput): number {
  */
 export function nudgeInput(input: OperatorInput, text: string, dir: 1 | -1): string {
   const step = nudgeStep(input);
-  const typed = Number(text.replace(",", "."));
-  const from = text.trim() !== "" && Number.isFinite(typed) ? typed : dir > 0 ? input.min - step : input.max + step;
+  const from = parseNumber(text) ?? (dir > 0 ? input.min - step : input.max + step);
   let next = from + dir * step;
   if (input.step !== null && input.step > 0) next = input.min + Math.round((next - input.min) / input.step) * input.step;
   next = Math.min(input.max, Math.max(input.min, next));

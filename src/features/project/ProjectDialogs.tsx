@@ -2,8 +2,9 @@
 // always-mounted palette host) so the project menu and the palette open the same thing.
 // OWNER: ui-workspace.
 import { useEffect, useState } from "react";
+import { errorText } from "../../components/format";
 import { api } from "../../api";
-import { isApiError } from "../../api/errors";
+import { hasCode, toApiError } from "../../api/errors";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
 import { Dialog } from "../../components/Dialog";
@@ -46,7 +47,7 @@ function RenameDialog() {
       projectUi.close();
     } catch (e) {
       // Shown next to the field: the operator fixes the name and tries again.
-      setError(isApiError(e) && e.code === "conflict" ? t("project.name.taken") : isApiError(e) ? t(`error.${e.code}`) : String(e));
+      setError(hasCode(e, "conflict") ? t("project.name.taken") : errorText(toApiError(e), t));
     } finally {
       setBusy(false);
     }

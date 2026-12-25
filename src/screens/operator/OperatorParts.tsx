@@ -1,6 +1,7 @@
 // The parts of the operator screen the engineer chooses: values, settings the operator may
 // change, a camera picture, messages from the programs, and the devices. OWNER: ui-operator.
 import { useEffect, useRef, useState } from "react";
+import { parseNumber } from "../../components/format";
 import { IconMinus, IconPlus } from "@tabler/icons-react";
 import { referenceBlock } from "../../api/motionReadiness";
 import { api } from "../../api";
@@ -106,8 +107,8 @@ function InputRow({ input }: { input: OperatorInput }) {
     setError(null);
   };
   const apply = async () => {
-    const value = Number(text.replace(",", "."));
-    const problem = inputProblem(input, text.trim() === "" ? Number.NaN : value);
+    const value = parseNumber(text) ?? Number.NaN;
+    const problem = inputProblem(input, value);
     if (problem) {
       setError(
         problem === "range"

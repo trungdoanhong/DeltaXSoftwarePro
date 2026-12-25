@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { DeviceConfig, DeviceInfo, ProfileInfo } from "../../api/types";
 import { asModel, deviceNameProblem, hostProblem, MAX_DEVICE_NAME, modelChoices, parseTcpPort, simulatorSizes } from "./deviceForm";
-import { deviceTone, isQuarantined, linkText, programName } from "./deviceText";
+import { programName } from "../../api/programState";
+import { deviceTone, isQuarantined } from "./deviceText";
 import { humanizeId, panelTitle, panelTitleKey } from "./panelTitle";
 
 describe("hostProblem", () => {
@@ -73,13 +74,6 @@ function device(patch: Partial<DeviceInfo> & { quarantined?: boolean }): DeviceI
 }
 
 describe("device text", () => {
-  it("describes where a device is reached", () => {
-    expect(linkText({ type: "serial", port: "COM5", baud: 115200 }, "Simulated")).toBe("COM5");
-    expect(linkText({ type: "serial", port: "/dev/cu.usbserial-1420", baud: 115200 }, "Simulated")).toBe("cu.usbserial-1420");
-    expect(linkText({ type: "tcp", host: "192.168.1.20", port: 8844 }, "Simulated")).toBe("192.168.1.20:8844");
-    expect(linkText({ type: "simulated", model: "delta-x-3" }, "Simulated")).toBe("Simulated");
-  });
-
   it("gives every connection state one tone, and a held device its own", () => {
     expect(deviceTone(device({ connection: "connected" }), false)).toBe("ok");
     expect(deviceTone(device({ connection: "connecting" }), false)).toBe("busy");

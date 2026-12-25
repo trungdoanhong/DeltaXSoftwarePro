@@ -1,4 +1,5 @@
 import { taskReporter } from "../../workspace/tasks";
+import { parseNumber } from "../../components/format";
 // The engineer's side of the operator screen: what it shows, which products it offers, which
 // values the operator may change (within limits), the camera and start-up.
 // Saved with the project by the core, which checks everything again. OWNER: ui-operator.
@@ -13,7 +14,7 @@ import { Dialog } from "../../components/Dialog";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
-import { programName } from "../workbench/deviceText";
+import { programName } from "../../api/programState";
 import "./operator.css";
 
 /** Global, so the top bar and the palette can open it. */
@@ -88,7 +89,7 @@ function toDraft(setup: OperatorSetup): Draft {
   };
 }
 
-const num = (text: string) => Number(text.trim().replace(",", "."));
+const num = (text: string) => parseNumber(text) ?? Number.NaN;
 
 /** The draft as the core takes it; a message when a number cannot be read. */
 function fromDraft(draft: Draft, hasPin: boolean): { setup: OperatorSetup } | { error: string } {

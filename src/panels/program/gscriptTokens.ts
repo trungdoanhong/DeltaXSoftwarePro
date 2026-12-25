@@ -42,7 +42,7 @@ export const WORD_OPERATORS: ReadonlySet<string> = new Set([
   "AND", "OR", "XOR", "NOT", "EQ", "NE", "LT", "LE", "GT", "GE",
 ]);
 
-const BLOCK_OPENERS = new Set(["IF", "FOR", "WHILE", "SWITCH", "FUNCTION"]);
+export const BLOCK_OPENERS = new Set(["IF", "FOR", "WHILE", "SWITCH", "FUNCTION"]);
 const BLOCK_CLOSERS = new Set(["ENDIF", "ENDFOR", "ENDWHILE", "ENDSWITCH", "ENDFUNCTION"]);
 const BLOCK_MIDDLES = new Set(["ELIF", "ELSE", "CASE", "DEFAULT"]);
 

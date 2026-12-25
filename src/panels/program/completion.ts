@@ -13,7 +13,7 @@ import { hoverTooltip } from "@codemirror/view";
 import type { ReferenceItem, VarEntry } from "../../api/types";
 import { previewValue } from "../variables/values";
 import { completionSpot, documentNames, normalizeCode } from "./completionContext";
-import { tokenAt, tokenizeLine } from "./gscriptTokens";
+import { BLOCK_OPENERS, tokenAt, tokenizeLine } from "./gscriptTokens";
 
 /** What the editor needs to know about the world; read fresh on every request. */
 export interface EditorData {
@@ -37,9 +37,6 @@ export interface EditorData {
 
 /** Words that only make sense in the middle of a statement. */
 const MID_LINE = new Set(["THEN", "EACH", "IN", "TO", "STEP", "AND", "OR", "XOR", "NOT", "EQ", "NE", "LT", "LE", "GT", "GE"]);
-
-/** Offered as whole blocks instead of the bare word. */
-const BLOCK_OPENERS = new Set(["IF", "FOR", "WHILE", "SWITCH", "FUNCTION"]);
 
 /** Whole blocks, so the closing word is never forgotten. */
 const BLOCKS: { label: string; keyword: string; template: string }[] = [

@@ -20,8 +20,8 @@ import type { ProgramId, ProgramMeta, WorkerInfo } from "../../api/types";
 import { pathsUi } from "../../features/paths/pathsUi";
 import { useT } from "../../i18n";
 import { EXAMPLES, type ExampleId } from "./examples";
-import { PopMenu, type MenuItem } from "./Overlays";
-import { programName } from "./programActions";
+import { Menu, type MenuAnchor, type MenuEntry } from "../../components/Menu";
+import { programName } from "../../api/programState";
 import { isActive } from "./runGate";
 
 interface Props {
@@ -49,8 +49,7 @@ interface Props {
 }
 
 interface OpenMenu {
-  x: number;
-  y: number;
+  anchor: MenuAnchor;
   /** The program a right-click was on; null for the "more" button. */
   program: ProgramId | null;
   /** The + menu: new, import, and the closed programs. */
@@ -108,47 +107,47 @@ export function ProgramTabs(props: Props) {
   }, [active, programs.length]);
 
   const target = menu?.program ?? active;
-  const items: MenuItem[] = [];
+  const items: MenuEntry[] = [];
   if (menu?.add) {
     items.push(
-      { id: "new", label: t("program.new"), icon: <IconPlus size={15} />, run: props.onNew },
-      { id: "import", label: t("program.import"), icon: <IconFileImport size={15} />, run: props.onImport },
-      { id: "tray", label: t("paths.menu.tray"), icon: <IconGridDots size={15} />, separated: true, run: () => pathsUi.open("tray") },
-      { id: "drawing", label: t("paths.menu.draw"), icon: <IconFileVector size={15} />, run: () => pathsUi.open("drawing") },
+      { id: "new", label: t("program.new"), icon: <IconPlus size={15} />, onSelect: props.onNew },
+      { id: "import", label: t("program.import"), icon: <IconFileImport size={15} />, onSelect: props.onImport },
+      "separator",
+      { id: "tray", label: t("paths.menu.tray"), icon: <IconGridDots size={15} />, onSelect: () => pathsUi.open("tray") },
+      { id: "drawing", label: t("paths.menu.draw"), icon: <IconFileVector size={15} />, onSelect: () => pathsUi.open("drawing") },
     );
-    props.closed.forEach((meta, index) => {
+    if (props.closed.length > 0) items.push("separator", { heading: t("program.closedTabs") });
+    for (const meta of props.closed) {
       items.push({
         id: `reopen-${meta.id}`,
         label: programName(meta),
         icon: <IconFileCode size={15} />,
-        section: index === 0 ? t("program.closedTabs") : undefined,
-        run: () => props.onReopen(meta.id),
+        onSelect: () => props.onReopen(meta.id),
       });
-    });
+    }
   } else if (menu) {
     if (target) {
       items.push(
-        { id: "rename", label: t("common.rename"), icon: <IconPencil size={15} />, run: () => props.onRenameStart(target) },
-        { id: "delete", label: t("program.delete"), icon: <IconTrash size={15} />, danger: true, run: () => props.onDelete(target) },
+        { id: "rename", label: t("common.rename"), icon: <IconPencil size={15} />, onSelect: () => props.onRenameStart(target) },
+        { id: "delete", label: t("program.delete"), icon: <IconTrash size={15} />, danger: true, onSelect: () => props.onDelete(target) },
       );
     }
     if (menu.program === null && active) {
-      EXAMPLES.forEach((example, index) => {
+      items.push("separator");
+      for (const example of EXAMPLES) {
         items.push({
           id: `example-${example.id}`,
           label: t("program.insertExample", { name: t(example.titleKey) }),
           icon: <IconSparkles size={15} />,
-          separated: index === 0,
-          run: () => props.onInsertExample(example.id),
+          onSelect: () => props.onInsertExample(example.id),
         });
-      });
-      items.push({
+      }
+      items.push("separator", {
         id: "find",
         label: t("program.find"),
         icon: <IconSearch size={15} />,
         hint: props.findShortcut,
-        separated: true,
-        run: props.onFind,
+        onSelect: props.onFind,
       });
     }
   }
@@ -199,7 +198,7 @@ export function ProgramTabs(props: Props) {
               onContextMenu={(e) => {
                 e.preventDefault();
                 props.onSelect(meta.id);
-                setMenu({ x: e.clientX, y: e.clientY, program: meta.id });
+                setMenu({ anchor: { x: e.clientX, y: e.clientY }, program: meta.id });
               }}
             >
               {running ? <span className="pg-tab-dot running" title={t("program.tab.running")} /> : null}
@@ -232,8 +231,8 @@ export function ProgramTabs(props: Props) {
         aria-haspopup="menu"
         aria-expanded={menu?.add === true}
         onClick={(e) => {
-          const box = e.currentTarget.getBoundingClientRect();
-          setMenu({ x: box.left, y: box.bottom + 4, program: null, add: true });
+          const anchor = e.currentTarget;
+          setMenu((now) => (now?.add ? null : { anchor, program: null, add: true }));
         }}
       >
         <IconPlus size={16} />
@@ -247,17 +246,18 @@ export function ProgramTabs(props: Props) {
           aria-haspopup="menu"
           aria-expanded={menu !== null && menu.program === null && !menu.add}
           onClick={(e) => {
-            const box = e.currentTarget.getBoundingClientRect();
-            setMenu({ x: box.right - 200, y: box.bottom + 4, program: null });
+            const anchor = e.currentTarget;
+            setMenu((now) => (now && now.program === null && !now.add ? null : { anchor, program: null }));
           }}
         >
           <IconDots size={16} />
         </button>
       ) : null}
       {menu && items.length > 0 ? (
-        <PopMenu
-          x={menu.x}
-          y={menu.y}
+        <Menu
+          open
+          anchor={menu.anchor}
+          align={menu.program === null && !menu.add ? "end" : "start"}
           label={t(menu.add ? "program.add" : "program.more")}
           items={items}
           onClose={() => setMenu(null)}

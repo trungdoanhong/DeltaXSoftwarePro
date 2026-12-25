@@ -11,7 +11,7 @@ import { parseNumberText } from "../../panels/variables/values";
 import { ui } from "../../store/ui";
 import { openPanel } from "../../workspace/panels";
 import { Dialog } from "../../components/Dialog";
-import { Segmented } from "../../components/Switch";
+import { Segmented } from "../../components/Segmented";
 import { MAX_POINTS, drawingKind, drawingProgram, drawingReach, drawingSeconds, drawingStats, parseDrawing } from "./drawing";
 import { naturalSize, placeDrawing, type Drawing, type Pt } from "./geometry";
 import { usePathRobot } from "./pathRobot";

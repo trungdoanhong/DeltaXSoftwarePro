@@ -3,59 +3,15 @@ import type { JogSettings } from "../../api/types";
 import { LIMITS } from "./limits";
 import {
   addStep,
-  checkCommandTimeout,
-  checkFeed,
-  checkMotionTimeout,
-  checkPort,
+  inSeconds,
   secondsToMs,
   formatDuration,
-  formatNumber,
   maskSecret,
   maskToken,
-  parseDecimal,
   removeStep,
 } from "./validate";
 
 const jog: JogSettings = { steps: [0.1, 1, 5, 10, 50], step: 5, feed: 100, holdFeed: 20 };
-
-describe("parseDecimal", () => {
-  it("accepts dots, decimal commas and spaces", () => {
-    expect(parseDecimal("5")).toBe(5);
-    expect(parseDecimal(" 0.5 ")).toBe(0.5);
-    expect(parseDecimal("0,5")).toBe(0.5);
-    expect(parseDecimal(".25")).toBe(0.25);
-    expect(parseDecimal("-3")).toBe(-3);
-  });
-
-  it("rejects anything that is not one plain number", () => {
-    for (const bad of ["", " ", "abc", "1e3", "1,000.5", "1 2", "5mm", "0x10", "Infinity", "--1"]) {
-      expect(parseDecimal(bad)).toBeNull();
-    }
-  });
-});
-
-describe("number fields", () => {
-  it("checks the reply time limit, typed in seconds", () => {
-    expect(checkCommandTimeout("5")).toEqual({ ok: true, value: 5 });
-    expect(checkCommandTimeout("0,5")).toEqual({ ok: true, value: 0.5 });
-    expect(checkCommandTimeout("abc")).toMatchObject({ ok: false, problem: "notNumber" });
-    expect(checkCommandTimeout("0.05")).toMatchObject({ ok: false, problem: "tooSmall", min: LIMITS.commandTimeoutMs.min / 1000 });
-    expect(checkCommandTimeout("9999")).toMatchObject({ ok: false, problem: "tooLarge" });
-    expect(secondsToMs(0.5)).toBe(500);
-    expect(secondsToMs(1.2345)).toBe(1235);
-  });
-
-  it("checks the motion time limit, feed and port", () => {
-    expect(checkMotionTimeout("60")).toEqual({ ok: true, value: 60 });
-    expect(checkMotionTimeout("0.5")).toMatchObject({ ok: false, problem: "tooSmall" });
-    expect(checkFeed("12,5")).toEqual({ ok: true, value: 12.5 });
-    expect(checkFeed("0")).toMatchObject({ ok: false, problem: "tooSmall" });
-    expect(checkPort("38440")).toEqual({ ok: true, value: 38440 });
-    expect(checkPort("80")).toMatchObject({ ok: false, problem: "tooSmall" });
-    expect(checkPort("70000")).toMatchObject({ ok: false, problem: "tooLarge" });
-    expect(checkPort("38440.5")).toMatchObject({ ok: false, problem: "notWhole" });
-  });
-});
 
 describe("jog steps", () => {
   it("adds a step in order", () => {
@@ -94,8 +50,9 @@ describe("jog steps", () => {
 
 describe("display helpers", () => {
   it("formats numbers and durations", () => {
-    expect(formatNumber(0.1 + 0.2)).toBe("0.3");
-    expect(formatNumber(50)).toBe("50");
+    expect(secondsToMs(0.5)).toBe(500);
+    expect(secondsToMs(1.2345)).toBe(1235);
+    expect(inSeconds(LIMITS.commandTimeoutMs)).toEqual({ min: 0.2, max: 120 });
     expect(formatDuration(250)).toBe("250 ms");
     expect(formatDuration(5000)).toBe("5 s");
     expect(formatDuration(1500)).toBe("1.5 s");

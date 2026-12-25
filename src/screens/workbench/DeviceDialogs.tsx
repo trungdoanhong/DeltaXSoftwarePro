@@ -1,11 +1,12 @@
 // Dialogs opened from a device's menu in the rail: rename, edit link, change model, remove.
 // OWNER: ui-workspace.
 import { useId, useState } from "react";
+import { errorText } from "../../components/format";
 import { IconAlertTriangle, IconInfoCircle } from "@tabler/icons-react";
 import { api } from "../../api";
 import { toApiError } from "../../api/errors";
 import type { ApiError, DeviceInfo, LinkConfig, Parity } from "../../api/types";
-import { Segmented } from "../../components/Switch";
+import { Segmented } from "../../components/Segmented";
 import { Dialog } from "../../components/Dialog";
 import { useT } from "../../i18n";
 import { useApp, useProfile } from "../../store/app";
@@ -22,12 +23,6 @@ import {
   simulatorSizes,
 } from "./deviceForm";
 import { ModelSelect } from "../../components/ModelSelect";
-
-function errorText(t: (key: string) => string, error: ApiError): string {
-  const key = `error.${error.code}`;
-  const text = t(key);
-  return text === key ? error.message : text;
-}
 
 // ── rename ──
 
@@ -101,7 +96,7 @@ export function RenameDeviceDialog({ device, onClose }: { device: DeviceInfo; on
         {problem && name.trim() !== "" && <div className="ws-field-error">{t(problem, { max: MAX_DEVICE_NAME })}</div>}
         {error && (
           <div className="ws-field-error" role="alert">
-            {errorText(t, error)}
+            {errorText(error, t)}
           </div>
         )}
       </div>
@@ -319,7 +314,7 @@ export function EditLinkDialog({ device, onClose }: { device: DeviceInfo; onClos
         )}
         {error && (
           <div className="ws-field-error" role="alert">
-            {errorText(t, error)}
+            {errorText(error, t)}
           </div>
         )}
       </div>
@@ -364,7 +359,7 @@ export function ChangeModelDialog({ device, onClose }: { device: DeviceInfo; onC
         } catch (e) {
           // The model is changed either way: the dialog has nothing left to do. Often the
           // port answers as another model again, and the toast says so.
-          ui.toast("warning", t("device.model.savedOffline", { name, model: next.name }), errorText(t, toApiError(e)));
+          ui.toast("warning", t("device.model.savedOffline", { name, model: next.name }), errorText(toApiError(e), t));
           onClose();
           return;
         }
@@ -453,7 +448,7 @@ export function ChangeModelDialog({ device, onClose }: { device: DeviceInfo; onC
         )}
         {error && (
           <div className="ws-field-error" role="alert">
-            {errorText(t, error)}
+            {errorText(error, t)}
           </div>
         )}
       </div>

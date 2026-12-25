@@ -6,7 +6,7 @@ import { api } from "../../api";
 import type { CameraInfo, CameraSettings, Light, PracticePart, VisionFrame, VisionJob, VisionState } from "../../api/types";
 import { useT } from "../../i18n";
 import { ui } from "../../store/ui";
-import { CommitNumber } from "./fields";
+import { CommitNumber } from "../../components/NumberField";
 import { isDepthCamera, standIns, withCamera } from "./model";
 import { PracticePartsField } from "./PracticeParts";
 

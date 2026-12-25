@@ -116,7 +116,7 @@
   gap: var(--gap-xs);
   width: auto;
   padding: 0 var(--gap-md);
-  font-size: var(--font-size-md);
+  font-size: var(--font-size);
 }
 
 /* ── state band ── */

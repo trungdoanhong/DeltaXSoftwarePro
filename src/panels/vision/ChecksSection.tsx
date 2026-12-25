@@ -23,7 +23,8 @@ import {
   unitOf,
   type CheckTool,
 } from "./checks";
-import { CommitNumber, CommitText } from "./fields";
+import { CommitNumber } from "../../components/NumberField";
+import { CommitText } from "./fields";
 
 type Xy = [number, number];
 

@@ -201,9 +201,3 @@
   stroke: var(--bg);
   stroke-width: 3px;
 }
-.wsv-menu-anchor {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  pointer-events: none;
-}

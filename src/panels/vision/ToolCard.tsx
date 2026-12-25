@@ -6,7 +6,7 @@
 import { IconTrash } from "@tabler/icons-react";
 import type { Calibration, ToolCalibration, ToolPlacement, VisionFrame } from "../../api/types";
 import { useT } from "../../i18n";
-import { CommitNumber } from "./fields";
+import { CommitNumber } from "../../components/NumberField";
 
 interface Props {
   cal: Calibration;

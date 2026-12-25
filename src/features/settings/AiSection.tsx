@@ -21,10 +21,12 @@ import { ui } from "../../store/ui";
 import { Switch } from "../../components/Switch";
 import { Dialog } from "../../components/Dialog";
 import { clockTime } from "../../components/platform";
-import { CopyButton, Group, NumberField, Row } from "./parts";
+import { CommitNumber } from "../../components/NumberField";
+import { LIMITS } from "./limits";
+import { CopyButton, Group, Row } from "./parts";
 import { mcpCommand, mcpInstallPrompt } from "./mcpPrompt";
 import { applyMcpStatus } from "./settingsStore";
-import { checkPort, maskSecret, maskToken } from "./validate";
+import { maskSecret, maskToken } from "./validate";
 
 type Confirm = "allowControl" | "regenerate" | null;
 
@@ -127,10 +129,11 @@ export function AiSection() {
           </span>
         </Row>
         <Row label={t("ai.port")} hint={t("ai.port.hint")} htmlFor="set-ai-port">
-          <NumberField
+          <CommitNumber
             id="set-ai-port"
             value={status.port}
-            check={checkPort}
+            {...LIMITS.port}
+            integer
             disabled={busy}
             onCommit={(port) => void change(() => api.mcpSetPort(port))}
           />

@@ -2,6 +2,7 @@
 // by the panel's buttons and by the command palette, so both behave the same.
 // OWNER: ui-program.
 import { runKey, taskReporter, useTask } from "../../workspace/tasks";
+import { programName } from "../../api/programState";
 import { api } from "../../api";
 import type { DeviceId, ProgramId, ProgramMeta, WorkerInfo } from "../../api/types";
 import { t } from "../../i18n";
@@ -12,11 +13,6 @@ import { hasErrors } from "./docSession";
 import { exampleSource, EXAMPLES, type ExampleId, type ExampleRobot } from "./examples";
 import { isActive, runBlock, type GateDevice, type GateInput, type RunBlock } from "./runGate";
 import { holdSession, peekSession, releaseSession, sessionFor } from "./sessions";
-
-/** A program's name as the user typed it (its id only when the core has no name for it). */
-export function programName(meta: Pick<ProgramMeta, "id" | "name">): string {
-  return meta.name.trim() || meta.id;
-}
 
 /** Take a meta the core returned without waiting for its event (never going back in time). */
 function adopt(meta: ProgramMeta) {

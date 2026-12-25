@@ -5,7 +5,7 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { IconLoader2, IconPlugConnected } from "@tabler/icons-react";
 import { api } from "../../api";
 import type { DeviceInfo, LinkConfig, Parity, PortInfo } from "../../api/types";
-import { Segmented } from "../../components/Switch";
+import { Segmented } from "../../components/Segmented";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
 import { BAUD_RATES, hostProblem, parseTcpPort, parseUnit } from "./deviceForm";

@@ -140,34 +140,20 @@
 }
 
 /* number field */
-.set-number {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: var(--gap-xs);
+.set-row-ctl .ui-number {
+  width: 136px;
 }
-.set-number-box {
-  display: flex;
-  align-items: center;
-  gap: var(--gap-sm);
-}
-.set-number .input {
-  width: 96px;
+.set-row-ctl .ui-number input {
   text-align: right;
-  font-variant-numeric: tabular-nums;
 }
-.set-number .input[aria-invalid="true"],
+.set-row-ctl .ui-commit {
+  align-items: flex-end;
+}
+.set-row-ctl .ui-commit .ws-field-error {
+  text-align: right;
+}
 .set-step-add .input[aria-invalid="true"] {
   border-color: var(--danger);
-}
-.set-number .ws-field-error {
-  max-width: 240px;
-  text-align: right;
-}
-.set-unit {
-  min-width: 34px;
-  color: var(--text-3);
-  font-size: var(--font-size-sm);
 }
 
 /* jog steps */

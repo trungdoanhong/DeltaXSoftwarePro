@@ -16,7 +16,7 @@ const KEY_LITERAL = new RegExp(`"(${PREFIX}\\.[A-Za-z0-9.]+)"`, "g");
 /** Keys built at run time: `t(\`ai.status.\${state}\`)` and friends. */
 const DYNAMIC: Record<string, string[]> = {
   "ai.status.": ["off", "starting", "running", "error"],
-  "settings.error.": ["notNumber", "notWhole", "tooSmall", "tooLarge", "duplicate", "tooMany", "lastOne"],
+  "settings.error.": ["notNumber", "notWhole", "tooSmall", "tooLarge", "atLeast", "atMost", "duplicate", "tooMany", "lastOne"],
   "palette.settings.": ["general", "safety", "access", "ai", "line", "about"],
   "device.modbus.parity.": ["none", "even", "odd"],
   "palette.language.": ["en", "vi"],
