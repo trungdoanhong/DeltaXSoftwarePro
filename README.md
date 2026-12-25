@@ -86,25 +86,24 @@ macOS · Windows · Linux &nbsp;|&nbsp; [Tiếng Việt](README.vi.md) · **Engl
 | Modbus I/O | see [module profile](profiles/modbus-io.toml) |
 | Weld source simulator | optional fault testing in Weld, simulation only |
 | Delta X 3 (firmware below 2.0) | serial or Ethernet |
-| Delta X S V5 (D400, D600, D800) | serial; not yet tried on a real robot, several details assumed (see [`profiles/README.md`](profiles/README.md)) |
+| Delta X S V5 (D400, D600, D800) | serial; several details are assumed (see [`profiles/README.md`](profiles/README.md)) |
 | X Conveyor / X Encoder board (firmware 2.1.1), Desktop Conveyor (1.1.3) | serial |
 | Slider X | serial, added by hand (it has no handshake) |
 | Anything else that talks in text lines | "Generic device": console only |
 | USB or built-in camera | vision input. Phone tracking uses a separate workflow |
-| Industrial camera, GigE Vision or USB3 Vision (Hikrobot, Basler …) | for vision, without the maker's software; tried only with a simulated camera so far |
+| Industrial camera, GigE Vision or USB3 Vision (Hikrobot, Basler …) | for vision, without the maker's software |
 
 Each model is a data file in [`profiles/`](profiles/), written from
 <https://docs.deltaxrobot.com>; the extracted reference and the open questions that need a
 recording from real hardware are in [`docs/reference/devices/`](docs/reference/devices/README.md).
+What was tried on real machines is in the [hardware checklist](docs/hardware-checklist.md) (Vietnamese).
 
 ### What is included
 
-- [Beta.6](CHANGELOG.md) includes Elbot simulation, 3D playback and phone
-  teaching support. [Weld, Paint and Print](plugins/README.md) install separately.
+- Elbot simulation, 3D playback and phone teaching. [Weld, Paint and Print](plugins/README.md) install separately.
   Weld runs in simulation only. The drawing tools support SVG and DXF.
 - The [Vision Home Recovery experiment](docs/vision-home-recovery/README.md)
-  requires a build containing the changes after beta.6. It only reviews
-  a simulated Elbot.
+  only reviews a simulated Elbot.
 
 ## Install
 

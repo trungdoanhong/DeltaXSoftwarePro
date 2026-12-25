@@ -48,6 +48,9 @@ profiles/              device profiles (*.toml), embedded in deltax-protocol
 fixtures/              conformance programs, recorded wire sessions
 shared/                robot3d renderer and vision board spec
 plugins/               SDK, development host, build tools and extensions
+web/phone/             the page a phone opens to be tracked (published on GitHub Pages)
+tools/elbot-pendant/   firmware of the Elbot touch pendant, a client of the remote door
+scripts/               version, folder order and handover checks, 3D model builders
 docs/                  engineering guides, product brief, device reference
 src/                   React UI
   api/               ★ types.ts, commands.ts (Api), index.ts, errors.ts, mock/ (browser backend)
@@ -59,6 +62,7 @@ src/                   React UI
   workspace/         ★ panels.ts (panel registry), actions.ts (palette actions)
   panels/            ★ index.ts registers panels; one folder per panel
   screens/, features/, components/
+  testing/             readers of the Rust source for the contract tests
 ```
 
 ★ = shared contract. Coordinate changes with the lead and affected reviewers.
@@ -379,7 +383,7 @@ The [module map](docs/engineering/modules.md) groups them by expertise.
 
 | Owner | Paths |
 |---|---|
-| **lead** | `crates/deltax-contract/**`, `crates/deltax-core/**`, root `Cargo.toml`, `package.json`, `ARCHITECTURE.md`, `docs/**`, `fixtures/**`, `src/api/{types,commands,index,errors,armPose,motionReadiness,programState}.ts`, `src/api/mock/{state,index}.ts`, `src/store/**`, `src/i18n/{index,shared}.ts`, `src/styles/**`, `src/workspace/**`, `src/panels/index.ts` |
+| **lead** | `crates/deltax-contract/**`, `crates/deltax-core/**`, root `Cargo.toml`, `package.json`, `ARCHITECTURE.md`, `docs/**`, `fixtures/**`, `src/api/{types,commands,index,errors,armPose,motionReadiness,programState}.ts`, `src/api/mock/{state,index}.ts`, `src/store/**`, `src/i18n/{index,shared}.ts`, `src/testing/**`, `scripts/**` (except `models`), `src/styles/**`, `src/workspace/**`, `src/panels/index.ts` |
 | **core-link** | `crates/deltax-link/**` |
 | **core-protocol** | `crates/deltax-protocol/**`, `profiles/**` |
 | **core-device** | `crates/deltax-device/**` |
@@ -388,11 +392,11 @@ The [module map](docs/engineering/modules.md) groups them by expertise.
 | **sim** | `crates/deltax-sim/**` |
 | **vision** | `crates/deltax-vision/**`, `shared/vision/**` |
 | **mcp** | `crates/deltax-mcp/**` |
-| **remote** | `crates/deltax-remote/**` |
+| **remote** | `crates/deltax-remote/**`, `tools/elbot-pendant/**` |
 | **shell** | `src-tauri/**` |
 | **ui-core** | `src/main.tsx`, `src/App.tsx`, `src/App.css`, `src/screens/start/**`, `src/panels/control/**`, `src/panels/console/**`, `src/components/**`, `src/api/mock/devices.ts`, `src/i18n/core.ts` |
 | **ui-program** | `src/panels/program/**`, `src/panels/variables/**`, `src/api/mock/programs.ts`, `src/api/mock/programs/**`, `src/i18n/program.ts` |
-| **ui-workspace** | `src/screens/workbench/**`, `src/features/**` (except `production`, `line`, `paths`, `cellmap`, `robot3d`, `access`, `templates`, `plugins`, `phone`, `dryview`, `touch`), `src/api/mock/project.ts`, `src/i18n/workspace.ts` |
+| **ui-workspace** | `src/screens/workbench/**`, `src/panels/workspace/**`, `src/features/**` (except `production`, `line`, `paths`, `cellmap`, `robot3d`, `access`, `templates`, `plugins`, `phone`, `dryview`, `touch`), `src/api/mock/project.ts`, `src/i18n/workspace.ts` |
 | **ui-operator** | `src/screens/operator/**`, `src/api/mock/{operator,operatorProducts}.ts`, `src/i18n/operator.ts` |
 | **ui-production** | `src/panels/production/**`, `src/features/production/**`, `src/api/mock/production.ts`, `src/i18n/production.ts` |
 | **ui-line** | `src/features/line/**`, `src/api/mock/line.ts`, `src/api/mock/devices/ioSim.ts`, `src/i18n/line.ts` |

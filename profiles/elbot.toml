@@ -4,7 +4,7 @@
 #   [fw]       docs/reference/devices/robot-elbot.md, read from the behaviour of the Elbot
 #              firmware and the documents of its own control software (there is no site page)
 #   [assumed]  a choice made here because neither says
-# Nothing here was tried on a real Elbot. Every value marked [assumed] is listed in
+# What was seen on a real Elbot: docs/hardware-checklist.md. Every value marked [assumed] is listed in
 # profiles/README.md.
 
 id = "elbot"

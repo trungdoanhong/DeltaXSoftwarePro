@@ -91,6 +91,7 @@ Tested on simulators only.
 - **Run** says which device is missing by the same rule the program follows: a belt line alone
   needs the belt, not the robot, and a line that starts with `robot1` sends the lines after it
   there too.
+- The user guide has two new chapters: Plugins, and the Elbot pendant.
 
 ### Vision and operator setup, shared
 

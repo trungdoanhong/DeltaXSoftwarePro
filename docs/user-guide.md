@@ -2249,7 +2249,75 @@ Press Ctrl+C to stop.
 
 ---
 
-## 17. Troubleshooting
+## 17. Plugins
+
+A plugin adds a tool to the app: drawing with a pen, printing, testing touch screens, teaching
+a finder with your own pictures. Open the **Plugins** panel (**Add panel → Plugins**).
+
+### Installing one
+
+- **Store** lists the plugins Delta X made or reviewed. **Install** downloads the file and
+  checks that it is the one the store names. New versions are installed only when you choose.
+- **Install from file…** takes a `.dxplugin` file, for example your own. Nobody reviewed it.
+
+Before it is installed, **It may** lists everything the plugin asks for. Read that list: the
+plugin can reach nothing else. It runs in a sealed frame, sees only the project data named
+there, and may replace only the programs it made itself. A plugin that writes a program never
+runs it unless it may control the cell; you read the program and press **Run**.
+
+### Plugins that may move the robot
+
+A plugin that asks to control the cell gets a switch, **Allow this plugin to control**.
+
+- The switch is off after installing and each time the app starts. Only someone at the
+  computer can turn it on.
+- While it is on, the bar at the top names the plugin. It can act only while no program runs,
+  and every command it gives is written to the production journal.
+- It can never reset a fault. **Esc** and **STOP** work in every plugin page too.
+
+### Helper programs
+
+Some plugins bring a program of their own, for example to train a model. It runs outside the
+frame with the full rights of your user account, and the install page says so. Install such a
+plugin only when you trust who made it. From a file, it is accepted only in **Developer mode**.
+
+### Turning off and removing
+
+Turn a plugin off to keep it without using it. **Remove** deletes its files from this
+computer; the points and programs it wrote stay in your projects. A plugin that the store
+withdraws is turned off, and the panel says why.
+
+To make a plugin, see the [plugin guide](../plugins/README.md).
+
+---
+
+## 18. Elbot pendant
+
+A small touch screen that shows the state of an Elbot and moves it, over Wi-Fi. It talks to the
+app, never to the arm: the computer with the app must be on, with
+[remote access](#the-app-in-a-browser-remote-access) turned on.
+
+1. On the pendant, choose the Wi-Fi network and type its password.
+2. In the app: **Settings → Access → Show a code**. On the pendant tap **Pair** and type the
+   six digits.
+3. A paired pendant is an operator: it shows the state, and it can Home the arm. For more,
+   press the key button next to its name in **Settings → Access** and give it the
+   [extra rights](#the-app-in-a-browser-remote-access) it needs. Connect the pendant again to
+   see a new right.
+
+Things to know:
+
+- **It is not an emergency stop.** Letting go of a jog button asks the arm to stop, over Wi-Fi.
+  Keep the hardware emergency stop within reach.
+- When the pendant says a stop is not confirmed, look at the arm before you go on.
+- It works with one Elbot in the open project. Do not jog from the app at the same time.
+- Lost it? Unpair it in **Settings → Access**: it is refused at once.
+
+Installing its firmware and every page of it: [Elbot pendant](../tools/elbot-pendant/README.md).
+
+---
+
+## 19. Troubleshooting
 
 | What you see | What to try |
 |---|---|

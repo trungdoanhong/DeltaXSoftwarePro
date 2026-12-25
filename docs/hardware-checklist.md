@@ -9,13 +9,22 @@ Viết bằng tiếng Việt vì người chạy thử hiện tại dùng tiến
 
 ## Đã thấy trên máy thật
 
-| Ngày | Thiết bị | Đã thấy |
-|---|---|---|
-| 2026-12-03 | Delta X 2, USB, firmware trước tháng 2/2024 | Kết nối; Home (`G28` → `Ok` sau khoảng 1,8 s, `Position` → `0.00,0.00,-238.00`); một chương trình vẽ hình trên không ở tốc độ thấp. Robot này không trả lời `Infor` và `Emergency:…` |
-| 2026-12-03 | Camera USB "HD USB Camera", macOS | Hình trực tiếp 1280 × 720 trong bước Image |
-| 2026-12-03 | Tờ hiệu chuẩn Delta X 4 × 4 | Một ảnh chụp từ camera trên: đọc 7/8 mã, tìm đủ 9 góc (chạy bằng code, chưa bấm trong app) |
+Bảng này là nơi duy nhất ghi những gì đã thấy trên máy thật. Tài liệu khác chỉ dẫn về đây.
 
-Mọi mục khác trong tài liệu này **chưa được thử**.
+| Ngày | Thiết bị | Đã thấy | Chưa thấy | Nguồn |
+|---|---|---|---|---|
+| 2026-12-03 | Delta X 2, USB, firmware trước tháng 2/2024 | Kết nối; Home (`G28` → `Ok` sau khoảng 1,8 s, `Position` → `0.00,0.00,-238.00`); một chương trình vẽ hình trên không ở tốc độ thấp. Robot này không trả lời `Infor` và `Emergency:…` | Đầu công tác, vào/ra | `2a8e053` |
+| 2026-12-03 | Camera USB "HD USB Camera", macOS; tờ hiệu chuẩn Delta X 4 × 4 | Hình trực tiếp 1280 × 720 trong bước Image. Một ảnh chụp tờ này: đọc 7/8 mã, tìm đủ 9 góc (chạy bằng code) | Bấm hiệu chuẩn trong app với tờ này | bảng cũ của tài liệu này |
+| trước 2026-12-06 | Delta X 2 | Jog, Đi tới một vị trí, dạy điểm; một job Vision tìm vòng tròn màu và đưa robot tới phía trên chúng | Gắp vật | CHANGELOG, 1.0.0-beta.1 |
+| 2026-12-04 | Camera Hikrobot MV-CS016-10GC (GigE Vision), macOS | Hình trực tiếp trong cửa sổ app; camera giữ quyền khoảng 3 s sau khi một chương trình thoát | USB3 Vision, Windows, Linux | `d313e04`, `6f94572` |
+| 2026-12-05 | Camera nhìn một băng tải thật; tờ hiệu chuẩn 8 × 8 | Đo tốc độ băng bằng camera; đọc được tờ hiệu chuẩn chụp nghiêng | Gắp trên băng | `9889ad7`, `db02362` |
+| 2026-12-05 | X Conveyor | Trả lời câu hỏi nhận dạng (suy ra từ lỗi cắm nhầm hai dây USB) | Chạy băng từ app | `0e02e74` |
+| 2026-12-08 | Delta X 3, firmware V1.02 | Home dừng ở Z −291,28 (bộ giả lập: −303,66); jog xuống ngay sau Home bị app từ chối; giữ jog thì robot giật | Hai chỗ sửa cho lỗi trên chưa được thử lại | `d768b4b` |
+| 2026-12-06 và 2026-12-08 | Raspberry Pi 5; Radxa ROCK 5C có màn hình cảm ứng | Cửa sổ app mở được trên cả hai; màn hình của Radxa dùng app trên Mac qua truy cập từ xa | Chạy cell từ hai máy này | `93021a4`, `706055c`, `178c36d` |
+| 2026-12-23 | Elbot, từ tay điều khiển | Giữ Z− ở 1 mm/s: máy chủ ghi lúc bắt đầu và lúc nhả | Tay máy đã đáp lại thế nào; mọi việc khác trên Elbot | [roadmap](roadmap.md#status), dòng 4 |
+
+Không lần nào ở trên là buổi thử khép lại một giai đoạn. Mọi mục khác trong tài liệu này
+**chưa được thử**.
 
 ## Trước mỗi buổi thử
 
@@ -243,6 +252,16 @@ Mở panel **Workspace**, bấm **3D**. Khung 3D chỉ vẽ, không gửi gì t�
 | K8b | Máy này: thẻ **Huấn luyện**, **Xuất gói huấn luyện…** ra USB. Máy có card đồ hoạ: cài Delta X Software Pro và Learn, mở một project trống, **Mở gói huấn luyện…**, huấn luyện, **Lưu mô hình…**. Về máy này: thẻ **Sử dụng**, **Đưa mô hình vào** file `.dxmodel` | Gói mở đủ ảnh và nhãn ở máy kia; mô hình về thành phiên bản mới, giữ mAP và ngưỡng, ghi "đưa vào từ …"; sửa một nhãn trước khi đưa về thì có cảnh báo | |
 | K9 | Plugin có `devices.control` (khi có): bật **Cho phép plugin này điều khiển**, cho nó Home và jog | Thanh trên cùng ghi tên plugin; panel Sản xuất ghi từng lệnh; Esc dừng ngay; tắt công tắc thì lệnh tiếp theo bị từ chối | |
 
+## M. Vị trí và góc sau Home
+
+Chỉ hỏi, không chuyển động thêm. Bộ giả lập lấy câu trả lời từ tài liệu, nên ghi nguyên văn dòng nhận được.
+
+| # | Làm gì | Mong đợi | Kết quả |
+|---|---|---|---|
+| M1 | Mỗi robot, ngay sau Home: gửi `Position` trong **Console** | Vị trí Home. Delta X 3: khoảng Z −291 trên V1.02. Ghi firmware kèm theo | |
+| M2 | Elbot, ngay sau Home: gửi `Position` rồi `Angle` | Sáu góc khớp đều gần 0, và vị trí khớp với góc | |
+| M3 | Elbot: xoay một khớp 5° bằng bảng Điều khiển, rồi gửi `Angle` | Khớp đó đổi đúng 5°, khớp khác giữ nguyên | |
+
 ## L. Dừng khẩn cấp đấu vào module I/O
 
 Chưa thử mục nào trên máy thật. Mạch dừng khẩn cấp cắt nguồn phải có trước; app chỉ đọc một tiếp điểm phụ.
@@ -260,4 +279,4 @@ Gửi lại các file trong `fixtures/transcripts/` cùng ghi chú những mục
 
 - sửa hồ sơ thiết bị (`profiles/`) và bộ giả lập cho khớp máy thật;
 - đóng các mâu thuẫn còn mở trong [reference/devices/README.md](reference/devices/README.md);
-- cập nhật phần "đã thử trên máy thật" trong README và CHANGELOG.
+- thêm một dòng vào bảng [Đã thấy trên máy thật](#đã-thấy-trên-máy-thật), và chỉ ở đó.

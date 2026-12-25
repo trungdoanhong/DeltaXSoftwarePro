@@ -11,7 +11,8 @@ Conventions used in this file:
 - **"not stated"** means the sources read do not say; it does not mean "no".
 - `<x>` = a value, `[ ]` = optional word. Reply text in `code` is the exact text.
 
-Nothing here was tried on a real Elbot. Every line should be checked against a recording.
+What was seen on a real Elbot is in the [hardware checklist](../../hardware-checklist.md). Every
+line here should be checked against a recording.
 
 ## 1. Identity & specs
 

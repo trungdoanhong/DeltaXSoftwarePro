@@ -88,24 +88,25 @@ macOS · Windows · Linux &nbsp;|&nbsp; **Tiếng Việt** · [English](README.m
 | I/O Modbus | xem [cấu hình module](profiles/modbus-io.toml) |
 | Nguồn hàn giả lập | tuỳ chọn để thử lỗi trong Weld, chỉ dùng trên giả lập |
 | Delta X 3 (firmware dưới 2.0) | serial hoặc Ethernet |
-| Delta X S V5 (D400, D600, D800) | serial; chưa chạy thử trên robot thật, một số chi tiết là giả định (xem [`profiles/README.md`](profiles/README.md)) |
+| Delta X S V5 (D400, D600, D800) | serial; một số chi tiết là giả định (xem [`profiles/README.md`](profiles/README.md)) |
 | Bo X Conveyor / X Encoder (firmware 2.1.1), Desktop Conveyor (1.1.3) | serial |
 | Slider X | serial, thêm bằng tay (thiết bị không có lệnh nhận dạng) |
 | Thiết bị khác giao tiếp bằng dòng văn bản | "Generic device": chỉ có console |
 | Camera USB hoặc camera của máy | dùng cho Vision. Tính năng bám điện thoại hoạt động riêng |
-| Camera công nghiệp GigE Vision hoặc USB3 Vision (Hikrobot, Basler …) | dùng cho vision, không cần phần mềm của hãng; mới thử với camera giả lập |
+| Camera công nghiệp GigE Vision hoặc USB3 Vision (Hikrobot, Basler …) | dùng cho vision, không cần phần mềm của hãng |
 
 Mỗi dòng máy là một file dữ liệu trong [`profiles/`](profiles/), viết theo
 <https://docs.deltaxrobot.com>; tài liệu trích ra và các điểm còn cần ghi lại từ máy thật nằm ở
-[`docs/reference/devices/`](docs/reference/devices/README.md).
+[`docs/reference/devices/`](docs/reference/devices/README.md). Những gì đã thử trên máy thật nằm ở
+[checklist phần cứng](docs/hardware-checklist.md).
 
 ### Phạm vi phiên bản
 
-- [Beta.6](CHANGELOG.md) có giả lập Elbot, phát lại 3D và hỗ trợ dạy bằng điện thoại.
+- Giả lập Elbot, phát lại 3D và dạy bằng điện thoại.
   [Weld, Paint và Print](plugins/README.md) được cài riêng. Weld chỉ chạy trên giả lập.
   Công cụ vẽ hỗ trợ SVG và DXF.
-- [Vision Home Recovery](docs/vision-home-recovery/README.md) là thử nghiệm dành
-  cho Elbot giả lập, cần bản build có các thay đổi sau beta.6.
+- [Vision Home Recovery](docs/vision-home-recovery/README.md) là thử nghiệm chỉ
+  dành cho Elbot giả lập.
 
 ## Cài đặt
 

@@ -76,6 +76,9 @@ A capture checklist for the project owner is in `docs/product-brief.md` §7.
 
 ### Observed on real hardware
 
+The record of every contact is the [hardware checklist](../../hardware-checklist.md). This table
+keeps the exact replies that settled a conflict above.
+
 | Date | Device | Link | What it showed |
 |---|---|---|---|
 | 2026-12-03 | Delta X 2 | USB, `/dev/cu.usbserial-…` at 115200 | `IsDelta` → `YesDelta`; `Infor` → no reply (conflict 8); `DeltaState` → `Free`; `Position` → `0.00,0.00,-238.00` before homing — comma form, not the site's lettered form, and the firmware-review home pose (conflict 10). Connect only: no Home, no motion. The simulator's X2 now answers the same (`?position=lettered` for the site's form) |
