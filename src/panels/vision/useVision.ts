@@ -276,12 +276,14 @@ export interface Picture {
 /**
  * The picture of a job. Live: one picture after the other, paused while the panel is not
  * on screen. Not live: one picture whenever `key` changes (`pictureKey`) or `shoot` is called.
+ * `seen`: which of the job's cameras, when it has several.
  */
 export function usePicture(
   job: VisionJob | null,
   live: boolean,
   key: string,
   root: RefObject<HTMLElement | null>,
+  seen: string | null = job?.camera ?? null,
 ): Picture {
   const [frame, setFrame] = useState<VisionFrame | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
@@ -289,7 +291,8 @@ export function usePicture(
   const [nonce, setNonce] = useState(0);
   const visible = useRef(true);
   const id = job?.id ?? null;
-  const camera = job?.camera ?? null;
+  const camera = seen;
+  const other = camera !== (job?.camera ?? null);
 
   useEffect(() => {
     const el = root.current;
@@ -319,7 +322,7 @@ export function usePicture(
         return;
       }
       try {
-        const next = await api.visionFrame(id, { maxWidth: PICTURE_WIDTH });
+        const next = await api.visionFrame(id, { maxWidth: PICTURE_WIDTH, ...(other ? { camera } : {}) });
         if (stopped) return;
         setFrame(next);
         setError(null);
@@ -337,7 +340,7 @@ export function usePicture(
       stopped = true;
       clearTimeout(timer);
     };
-  }, [id, camera, live, key, nonce]);
+  }, [id, camera, other, live, key, nonce]);
 
   const shoot = useCallback(() => setNonce((n) => n + 1), []);
   return { frame, error, waiting, shoot };

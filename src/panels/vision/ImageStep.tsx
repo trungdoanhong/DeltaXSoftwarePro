@@ -9,6 +9,7 @@ import { useT } from "../../i18n";
 import { ui } from "../../store/ui";
 import { CommitNumber } from "../../components/NumberField";
 import { isDepthCamera, standIns, withCamera } from "./model";
+import { cameraName } from "./names";
 import { PracticePartsField } from "./PracticeParts";
 
 const FILE = "__file__";
@@ -46,7 +47,8 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
   const camera = cameras.find((c) => c.id === job.camera);
   const industrial = cameraOf(job.camera ?? "").kind === "industrial";
   const label = (c: CameraInfo) => {
-    const base = c.kind === "usb" ? c.name : `${c.name} · ${t(`vision.image.kind.${c.kind}`)}`;
+    // A practice camera's name says already that it is one.
+    const base = c.kind === "usb" || c.kind === "simulated" ? cameraName(c, t) : `${c.name} · ${t(`vision.image.kind.${c.kind}`)}`;
     if (c.missing) return `${base} · ${t("vision.image.missing.short")}`;
     return c.offNetwork ? `${base} · ${t("vision.image.offNetwork.short")}` : base;
   };
@@ -146,7 +148,7 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
                   .filter((c) => c.kind === "simulated")
                   .map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.name}
+                      {cameraName(c, t)}
                     </option>
                   ))}
               </optgroup>
@@ -297,9 +299,9 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
       {inHall ? (
         <div className="field" title={t("vision.image.hall.hint")}>
           <span className="label">{t("vision.image.hall")}</span>
-          <div className="row">
+          <div className="vis-hall">
             {(["x", "y", "turn"] as const).map((key) => (
-              <span key={key} className="row">
+              <span key={key} className="vis-bin-field">
                 <span className="small">{t(`vision.image.hall.${key}`)}</span>
                 <CommitNumber
                   value={hall ? hall[key] : null}
@@ -307,7 +309,7 @@ export function ImageStep({ job, cameras, frame, drawing, setDrawing, saveJob, r
                   min={key === "turn" ? -360 : -100000}
                   max={key === "turn" ? 360 : 100000}
                   unit={key === "turn" ? "°" : "mm"}
-                  width="90px"
+                  width="100%"
                   placeholder="0"
                   label={t(`vision.image.hall.${key}`)}
                   onCommit={(v) => setHall(key, v)}

@@ -117,6 +117,7 @@ describe("mock vision slice", () => {
     const [u, v] = toPixel(-20, 12);
     const proposal = await api.visionTeach(job.id, { x: u - 80, y: v - 80, width: 160, height: 160 });
     expect(proposal.found).toBe(3);
+    expect(proposal.like?.filter((f) => !f.unclear)).toHaveLength(3);
     expect(proposal.quality).toBe("good");
     expect(proposal.part.finder.kind).toBe("color");
     expect(proposal.part.length / proposal.part.width).toBeCloseTo(32 / 12, 5);
@@ -640,6 +641,9 @@ describe("mock vision slice", () => {
     expect(wide.camera).toBe(SIM_LEFT_CAMERA);
     expect(wide.moreCameras).toEqual([SIM_RIGHT_CAMERA]);
     expect(state.setups.some((s) => s.camera === SIM_RIGHT_CAMERA && s.calibration.fit)).toBe(true);
+    // Each of its cameras can be looked at, and none that is not in the job.
+    expect((await api.visionFrame(wide.id, { camera: SIM_RIGHT_CAMERA })).found.length).toBeGreaterThan(0);
+    expect((await rejection(api.visionFrame(wide.id, { camera: SIM_ARM_CAMERA }))).message).toMatch(/does not use the camera/);
     // Each camera once, never the job's own; not on a belt.
     const same = await api.visionSaveJob({ ...wide, moreCameras: [SIM_LEFT_CAMERA, SIM_RIGHT_CAMERA, SIM_RIGHT_CAMERA, " "] });
     expect(same.moreCameras).toEqual([SIM_RIGHT_CAMERA]);

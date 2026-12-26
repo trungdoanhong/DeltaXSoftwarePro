@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api";
 import { toApiError } from "../../api/errors";
-import type { ApiError, Belt, BeltSensor, Detection, PickOrder, PictureTrigger, VisionJob } from "../../api/types";
+import type { ApiError, Belt, BeltSensor, Detection, FoundPart, PickOrder, PictureTrigger, VisionJob } from "../../api/types";
 import { ErrorNote } from "../../components/ErrorNote";
 import { formatCoord, errorText } from "../../components/format";
 import { useT } from "../../i18n";
@@ -29,9 +29,11 @@ interface Props {
   /** The belt's way the calibration measured (robot coordinates), when it did. */
   beltWay?: [number, number] | null;
   saveJob: (job: VisionJob) => void;
+  /** The parts just listed, to number them on the picture; null when the list is gone. */
+  onListed: (parts: FoundPart[] | null) => void;
 }
 
-export function OutputStep({ job, jobs = [], revision, saveJob, beltWay = null }: Props) {
+export function OutputStep({ job, jobs = [], revision, saveJob, beltWay = null, onListed }: Props) {
   const t = useT();
   const output = job.output;
   const [busy, setBusy] = useState(false);
@@ -57,6 +59,12 @@ export function OutputStep({ job, jobs = [], revision, saveJob, beltWay = null }
     setResult(null);
     setError(null);
   }, [job.id, revision]);
+  const listed = useRef(onListed);
+  listed.current = onListed;
+  useEffect(() => {
+    listed.current(result?.parts ?? null);
+    return () => listed.current(null);
+  }, [result]);
 
   const test = async () => {
     setBusy(true);
@@ -214,7 +222,7 @@ export function OutputStep({ job, jobs = [], revision, saveJob, beltWay = null }
                   : t("vision.output.encoder.noneHint")}
             </p>
             <div className="row vis-wrap">
-              <span className="row small" title={t("vision.output.belt.delayHint")}>
+              <span className="row small">
                 <span>{t("vision.output.belt.delay")}</span>
                 <CommitNumber
                   value={job.belt.pictureDelayMs ?? 0}
@@ -226,7 +234,10 @@ export function OutputStep({ job, jobs = [], revision, saveJob, beltWay = null }
                   onCommit={(v) => saveBelt({ ...job.belt!, pictureDelayMs: Math.max(0, v ?? 0) })}
                 />
               </span>
-              <span className="row small" title={t("vision.output.belt.widthHint")}>
+            </div>
+            <p className="small muted">{t("vision.output.belt.delayHint")}</p>
+            <div className="row vis-wrap">
+              <span className="row small">
                 <span>{t("vision.output.belt.width")}</span>
                 <CommitNumber
                   value={job.belt.width ?? null}
@@ -241,7 +252,7 @@ export function OutputStep({ job, jobs = [], revision, saveJob, beltWay = null }
                 />
               </span>
             </div>
-            <p className="small muted">{t("vision.output.belt.delayHint")}</p>
+            <p className="small muted">{t("vision.output.belt.widthHint")}</p>
             <Pictures
               pictures={job.belt.pictures ?? { kind: "asked" }}
               line={hasTriggerLine(job.camera)}
@@ -303,34 +314,41 @@ export function OutputStep({ job, jobs = [], revision, saveJob, beltWay = null }
           {result.parts.length === 0 ? (
             <p className="vis-note">{t("vision.output.empty")}</p>
           ) : (
+            <>
+            <p className="vis-note">{t(beltMoves(job.belt) ? "vision.output.numbersBelt" : "vision.output.numbers")}</p>
             <div className="vis-table-wrap">
               <table className="vis-table selectable">
                 <thead>
                   <tr>
                     <th>#</th>
-                    <th>{t("vision.output.col.type")}</th>
+                    <th>
+                      {t("vision.output.col.type")}
+                      <span className="vis-table-size">{t("vision.output.col.size")}</span>
+                    </th>
                     <th>X</th>
                     <th>Y</th>
                     <th>{t("vision.output.col.angle")}</th>
-                    <th>{t("vision.output.col.size")}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {result.parts.map((part, i) => (
                     <tr key={i}>
                       <td>{i}</td>
-                      <td className="vis-table-name">{part.name}</td>
+                      <td className="vis-table-name">
+                        {part.name}
+                        <span className="vis-table-size">
+                          {part.widthMm === null || part.lengthMm === null ? "—" : `${part.widthMm.toFixed(1)} × ${part.lengthMm.toFixed(1)}`}
+                        </span>
+                      </td>
                       <td>{part.x === null ? "—" : formatCoord(part.x)}</td>
                       <td>{part.y === null ? "—" : formatCoord(part.y)}</td>
                       <td>{part.angleRobot === null ? "—" : `${part.angleRobot.toFixed(1)}°`}</td>
-                      <td>
-                        {part.widthMm === null || part.lengthMm === null ? "—" : `${part.widthMm.toFixed(1)} × ${part.lengthMm.toFixed(1)}`}
-                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </>
       ) : null}

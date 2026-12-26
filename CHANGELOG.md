@@ -28,6 +28,27 @@ keep their programs. The new cycles were tested on simulators only.
 - **Tray / pallet** opens with the taught corners, name, rows and columns of the
   tray the project already has. Saving the list again is now the main button.
 
+### Vision panel
+
+Checked with the practice cameras only.
+
+- Deleting a job, a part, a check, a kind or a calibration asks first, starting on **Cancel**.
+  Before, one press on the bin deleted a part with everything taught.
+- A part that failed a check is outlined in red, with **Fail** at its own top. The number that
+  passed and failed stands above the picture.
+- Click a part in the picture to read what it is, where and how large, or why it is unclear.
+  This works on a touch screen too.
+- A job with several cameras shows each camera's picture, says which one is not calibrated
+  yet and opens it. Before, the second camera could not be looked at or calibrated in the job.
+- After a sample is boxed, the parts like it are outlined before you add it.
+- The parts listed in step Output are numbered on the picture, and the whole table fits.
+- The practice scenes are open again at any time: press **+**.
+- The lines step Run suggests no longer stop the program when the picture has no part, and
+  using a part that was not found says so instead of asking to teach a point.
+- A picture file or folder that is gone is named, with the way to choose another one.
+- Fine-tuning labels and the practice hall's fields have room again, and the practice cameras
+  are named in Vietnamese.
+
 ### Vision on a belt
 
 Tested on simulators only.

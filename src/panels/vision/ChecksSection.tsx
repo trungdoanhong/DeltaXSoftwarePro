@@ -1,7 +1,6 @@
 // The checks of one part: drawn on its good sample (a part found by its shape) or its size
 // (a part found by colour or brightness), each with its limits and what the picture measured.
 // OWNER: ui-vision.
-import { IconTrash } from "@tabler/icons-react";
 import { useRef, useState, type PointerEvent } from "react";
 import type { CheckKind, FoundPart, PartCheck, VisionPart } from "../../api/types";
 import { Collapsible } from "../../components/Collapsible";
@@ -24,7 +23,7 @@ import {
   type CheckTool,
 } from "./checks";
 import { CommitNumber } from "../../components/NumberField";
-import { CommitText } from "./fields";
+import { CommitText, DeleteButton } from "./fields";
 
 type Xy = [number, number];
 
@@ -155,9 +154,12 @@ function CheckRow(props: {
           onCommit={(name) => onChange({ name })}
         />
         <span className="chip">{t(`vision.checks.kind.${kind.type}`)}</span>
-        <button type="button" className="btn icon ghost" title={t("vision.checks.delete")} aria-label={t("vision.checks.delete")} onClick={onDelete}>
-          <IconTrash size={15} aria-hidden />
-        </button>
+        <DeleteButton
+          label={t("vision.checks.delete")}
+          title={t("vision.checks.delete.title", { name: check.name })}
+          body={t("vision.checks.delete.body")}
+          onDelete={onDelete}
+        />
       </div>
       <div className="vis-tune">
         <span className="label">{t("vision.checks.min")}</span>

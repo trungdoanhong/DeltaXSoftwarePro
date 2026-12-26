@@ -18,6 +18,7 @@ import type {
   ShapeModel,
   TeachBox,
   CodeKind,
+  Unclear,
   VisionJob,
   VisionPart,
 } from "../../api/types";
@@ -106,7 +107,7 @@ export function stepStates(
   const binFit = job.bin ? job.bin.fit : null;
   const cameraFit = job.bin ? null : (setupOf(job, setups)?.calibration.fit ?? null);
   // Every camera of the job gives places: a program is refused while one has no calibration.
-  const others = job.bin || (job.moreCameras ?? []).every((id) => setups.some((s) => s.camera === id && s.calibration.fit));
+  const others = !uncalibrated(job, setups).some((id) => id !== job.camera);
   const fit = binFit ?? cameraFit;
   const poor = binFit ? binFit.rmsMm > 2 : cameraFit ? fitQuality(cameraFit) === "poor" : false;
   const calibration: StepState = !fit || !others ? "todo" : poor ? "warn" : "done";
@@ -374,16 +375,71 @@ export function partAt(found: readonly FoundPart[], part: number, click: Xy): Fo
   return best;
 }
 
-/** How many clear parts of each kind a picture shows, and how many unclear blobs. */
-export function countFound(found: readonly FoundPart[]): { byPart: Map<number, number>; clear: number; unclear: number } {
-  const byPart = new Map<number, number>();
-  let unclear = 0;
-  for (const f of found) {
-    if (f.unclear) unclear++;
-    else byPart.set(f.part, (byPart.get(f.part) ?? 0) + 1);
-  }
-  return { byPart, clear: found.length - unclear, unclear };
+/** Any part, unclear ones too, whose box a click at `click` (frame pixels) is on or nearest to; null when none is near. */
+export function anyPartAt(found: readonly FoundPart[], click: Xy): FoundPart | null {
+  const near = found
+    .map((f) => ({ f, d: Math.hypot(click[0] - middleOf(f)[0], click[1] - middleOf(f)[1]) }))
+    .filter(({ f, d }) => d <= Math.max(Math.hypot(f.length, f.width) / 2, 8))
+    .sort((a, b) => a.d - b.d);
+  return near[0]?.f ?? null;
 }
+
+export interface FoundCounts {
+  byPart: Map<number, number>;
+  clear: number;
+  unclear: number;
+  /** Clear parts whose checks passed and failed; both 0 when nothing is checked. */
+  passed: number;
+  failed: number;
+  /** How many of the unclear ones there are for each reason. */
+  why: Map<Unclear, number>;
+}
+
+/** How many clear parts of each kind a picture shows, how many unclear blobs and why, and what the checks said. */
+export function countFound(found: readonly FoundPart[]): FoundCounts {
+  const counts: FoundCounts = { byPart: new Map(), clear: 0, unclear: 0, passed: 0, failed: 0, why: new Map() };
+  for (const f of found) {
+    if (f.unclear) {
+      counts.unclear++;
+      counts.why.set(f.unclear, (counts.why.get(f.unclear) ?? 0) + 1);
+      continue;
+    }
+    counts.clear++;
+    counts.byPart.set(f.part, (counts.byPart.get(f.part) ?? 0) + 1);
+    if (f.pass != null) counts[f.pass ? "passed" : "failed"]++;
+  }
+  return counts;
+}
+
+/**
+ * The number each part of a picture has in a list made just before, by its place in `found`:
+ * the listed part of its kind that lies where it lies (robot mm). For parts that stay put.
+ */
+export function listNumbers(found: readonly FoundPart[], listed: readonly FoundPart[]): Map<number, number> {
+  const numbers = new Map<number, number>();
+  const taken = new Set<number>();
+  found.forEach((f, at) => {
+    if (f.unclear || f.x === null || f.y === null) return;
+    const reach = Math.max(1, Math.min(f.widthMm ?? 0, f.lengthMm ?? 0) / 4);
+    let [best, bestDistance] = [-1, Infinity];
+    listed.forEach((l, i) => {
+      if (taken.has(i) || l.part !== f.part || l.x === null || l.y === null) return;
+      const d = Math.hypot(l.x - f.x!, l.y - f.y!);
+      if (d <= reach && d < bestDistance) [best, bestDistance] = [i, d];
+    });
+    if (best < 0) return;
+    taken.add(best);
+    numbers.set(at, best);
+  });
+  return numbers;
+}
+
+/** The cameras of a job, its own first. */
+export const camerasOf = (job: VisionJob): string[] => (job.camera ? [job.camera, ...(job.moreCameras ?? [])] : []);
+
+/** The cameras of a job that give no robot positions yet. A bin's depth camera is calibrated in the job. */
+export const uncalibrated = (job: VisionJob, setups: readonly CameraSetup[]): string[] =>
+  job.bin ? [] : camerasOf(job).filter((id) => !setups.some((s) => s.camera === id && s.calibration.fit));
 
 /** The line a program writes to use a job. */
 export function detectLine(job: VisionJob): string {
@@ -420,6 +476,10 @@ export function beltWindow(belt: Belt): { axis: "X" | "Y"; from: number; to: num
   return { axis: alongX ? "X" : "Y", from: -60 * sign, to: 40 * sign };
 }
 
+const indent = (lines: readonly string[]) => lines.map((l) => `    ${l}`);
+/** Lines that use the part read: left out when the picture had none, or the program would stop there. */
+const whenFound = (lines: readonly string[]) => ["IF #VisionItems.P.Found == 1", ...indent(lines), "ENDIF"];
+
 /** The lines that read the first part of a job's list (and follow it, on a belt). */
 export function usageLines(job: VisionJob): string[] {
   const list = job.output.list;
@@ -434,9 +494,7 @@ export function usageLines(job: VisionJob): string[] {
     return [
       detectLine(job),
       `readDetection("${list}", 0, "P")`,
-      ...(hasChecks(job.parts)
-        ? ['logPart("P")', "IF #VisionItems.P.Pass == 1", ...follow.map((l) => `    ${l}`), "ENDIF"]
-        : follow),
+      ...whenFound(hasChecks(job.parts) ? ['logPart("P")', "IF #VisionItems.P.Pass == 1", ...indent(follow), "ENDIF"] : follow),
     ];
   }
   const lines = [detectLine(job), `#Count = #VisionLists.${list}.Count`, `readDetection("${list}", 0, "P")`];
@@ -445,19 +503,15 @@ export function usageLines(job: VisionJob): string[] {
     return [
       detectLine(job),
       `readDetection("${list}", 0, "P")`,
-      "IF #VisionItems.P.Found == 1",
-      "    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]",
-      "    G01 Z[#VisionItems.P.Z + 20]",
-      "    G01 Z[#VisionItems.P.Z]",
-      "ENDIF",
+      ...whenFound(["G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]", "G01 Z[#VisionItems.P.Z + 20]", "G01 Z[#VisionItems.P.Z]"]),
     ];
   // A job that checks its parts picks the good ones; a failed one says which check failed.
   // Each part is written down in the run's journal (its result, values and code).
   if (hasChecks(job.parts))
-    return [...lines, "logPart(\"P\")", "IF #VisionItems.P.Pass == 1", "    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]", "ELSE", "    #Why = #VisionItems.P.Failed", "ENDIF"];
+    return [...lines, ...whenFound(["logPart(\"P\")", "IF #VisionItems.P.Pass == 1", "    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]", "ELSE", "    #Why = #VisionItems.P.Failed", "ENDIF"])];
   // A job that reads codes hands each one's text to the program.
-  if (readsCodes(job.parts)) return [...lines, "logPart(\"P\")", "#Label = #VisionItems.P.Text", "G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]"];
-  return [...lines, "G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]"];
+  if (readsCodes(job.parts)) return [...lines, ...whenFound(["logPart(\"P\")", "#Label = #VisionItems.P.Text", "G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]"])];
+  return [...lines, ...whenFound(["G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]"])];
 }
 
 /** Whether `camera` is a depth camera: the practice bin, a depth picture file, a 3D camera's program. */
@@ -533,6 +587,13 @@ export function outline(found: PictureBox): string {
   )
     .map(([x, y]) => `${(found.u + x * c - y * s).toFixed(1)},${(found.v + x * s + y * c).toFixed(1)}`)
     .join(" ");
+}
+
+/** Half the height a part takes on the picture, turned as it lies: from its middle to its top. */
+export function halfHeight(found: PictureBox): number {
+  if (found.angle === null) return found.length / 2;
+  const a = (found.angle * Math.PI) / 180;
+  return (Math.abs(Math.sin(a)) * found.length + Math.abs(Math.cos(a)) * found.width) / 2;
 }
 
 /** True when a found part is drawn as a circle: round parts have no direction. */

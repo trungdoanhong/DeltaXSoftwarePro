@@ -183,7 +183,7 @@
   border-bottom: 1px solid var(--border);
 }
 .vis-bar .select {
-  max-width: 180px;
+  max-width: 260px;
 }
 .vis-name {
   width: 160px;
@@ -291,6 +291,33 @@
 .vis-status {
   min-height: 20px;
 }
+.vis-told {
+  margin: 0;
+  min-height: 1.5em;
+  color: var(--text-2);
+}
+.vis[data-wide="true"] .vis-told {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vis-failure {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+}
+.vis-note.vis-missing {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--gap-sm);
+  margin-bottom: var(--gap-md);
+}
+.vis-hall {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--gap-sm);
+}
 .vis-side {
   padding: var(--gap-md);
   border-top: 1px solid var(--border);
@@ -319,6 +346,10 @@
 }
 .vis-pic svg {
   touch-action: none;
+}
+/* Nothing to draw: a finger scrolls the page, a tap still tells about a part. */
+.vis-pic[data-mode="none"] svg {
+  touch-action: manipulation;
 }
 .vis-pic[data-mode="box"] svg,
 .vis-pic[data-mode="point"] svg {
@@ -443,11 +474,28 @@
   fill: rgba(74, 222, 128, 0.2);
   stroke: #4ade80;
 }
-.vis-found text.vis-verdict.ok {
+/* A short word on a plate: a part's verdict on its top edge, its number in the list. */
+.vis-tag rect {
   fill: #4ade80;
 }
-.vis-found text.vis-verdict.bad {
-  fill: #f87171;
+.vis-tag.bad rect {
+  fill: #dc2626;
+}
+.vis-tag.number rect {
+  fill: #0f172a;
+}
+.vis-found .vis-tag text {
+  fill: #052e16;
+  stroke: none;
+}
+.vis-found .vis-tag.bad text,
+.vis-found .vis-tag.number text {
+  fill: #ffffff;
+}
+/* The part clicked. */
+.vis-found.picked polygon,
+.vis-found.picked > circle:first-child {
+  stroke-width: 4;
 }
 /* An area of the sample left out of its outline. */
 .vis-left-out,
@@ -648,6 +696,11 @@
 .vis-tune > :nth-child(even) {
   justify-self: end;
 }
+/* A row of choices is wide: under its label, so the labels beside the numbers keep their room. */
+.vis-tune > .ui-segmented {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
 .vis-text-tune {
   display: flex;
   flex-direction: column;
@@ -703,7 +756,8 @@
 }
 .vis-table th,
 .vis-table td {
-  padding: 2px var(--gap-sm);
+  padding: 2px var(--gap-xs);
+  vertical-align: top;
   border-bottom: 1px solid var(--border);
   text-align: right;
   white-space: nowrap;
@@ -717,6 +771,11 @@
 .vis-table th:nth-child(2) {
   font-family: var(--font-ui);
   text-align: left;
+}
+.vis-table-size {
+  display: block;
+  color: var(--text-3);
+  font-weight: 400;
 }
 .vis-checks {
   display: flex;

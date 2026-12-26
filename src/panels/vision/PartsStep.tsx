@@ -1,7 +1,6 @@
 // Step 3 — Parts: teach a part by dragging a box around one sample, then name it and, when
 // needed, fine-tune how it is told apart. Or let an external detector find them: each type of
 // object it reports becomes a part. OWNER: ui-vision.
-import { IconTrash } from "@tabler/icons-react";
 import { useState } from "react";
 import { taskReporter } from "../../workspace/tasks";
 import type { CodeKind, ExternalState, Finder, FoundPart, ShapeModel, TeachBox, TeachBy, TeachProposal, TextReads, VisionFrame, VisionJob, VisionPart } from "../../api/types";
@@ -13,7 +12,7 @@ import { DetectorSamples, DetectorSettings, DetectorStatus, DetectorTypes, Detec
 import { ChecksSection } from "./ChecksSection";
 import { KindsSection } from "./KindsSection";
 import { CommitNumber } from "../../components/NumberField";
-import { CommitText } from "./fields";
+import { CommitText, DeleteButton } from "./fields";
 import { CODE_KINDS, codeReader, detectorFor, detectorTypes, knownChars, needsTeachingAgain, partSize, reteach } from "./model";
 
 interface Props {
@@ -184,15 +183,12 @@ export function PartsStep(props: Props) {
                   onChange={(e) => change(part.id, { color: e.target.value })}
                 />
                 <CommitText className="input grow" value={part.name} label={t("vision.parts.name")} onCommit={(name) => change(part.id, { name })} />
-                <button
-                  type="button"
-                  className="btn icon ghost"
-                  title={t("vision.parts.delete")}
-                  aria-label={t("vision.parts.delete")}
-                  onClick={() => saveJob({ ...job, parts: job.parts.filter((p) => p.id !== part.id) })}
-                >
-                  <IconTrash size={15} aria-hidden />
-                </button>
+                <DeleteButton
+                  label={t("vision.parts.delete")}
+                  title={t("vision.parts.delete.title", { name: part.name })}
+                  body={t("vision.parts.delete.body")}
+                  onDelete={() => saveJob({ ...job, parts: job.parts.filter((p) => p.id !== part.id) })}
+                />
               </div>
               <div className="row vis-part-facts">
                 <span className="chip">{t("vision.parts.type", { id: part.id })}</span>

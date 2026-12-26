@@ -604,9 +604,10 @@ each other, on a plain background, under steady light.
 A **job** holds everything for one task. You set it up in five steps, left to right; each
 step shows a tick when it is done.
 
-**To try it without a camera**, press **Try with the practice camera**: you get a job named
-*Practice* on a drawn table with discs, bars and blocks, already taught and calibrated.
-**Try with the practice belt** gives a job named *Belt practice* instead: the same parts
+**To try it without a camera**, use the **practice scenes**. The panel shows them while the
+project has no job; later, press **+** beside the job's name. Each is a ready-made job,
+taught and calibrated. **Table** gives a job named *Practice*: a drawn table with discs, bars
+and blocks. **Moving belt** gives a job named *Belt practice* instead: the same parts
 riding across the picture on a conveyor at 30 mm/s. Change that under **Belt speed** in step
 Image; the job is not told, so you can practise measuring it in step Output.
 
@@ -659,13 +660,15 @@ exception: see *A camera on the robot's arm* in step 2.
 
 **More cameras.** A table wider than one picture can be watched by two or more cameras side
 by side in one job: under **More cameras**, **Add a camera…** adds one (up to three besides
-the first). Calibrate each camera in its own picture, with the same robot. A picture of the
+the first). Calibrate each camera in its own picture, with the same robot: the buttons
+**Camera 1**, **Camera 2**… above the picture choose the one you look at and say which is not
+calibrated yet. The number found above the picture counts that picture only. A picture of the
 job is then one picture of each camera; the parts of all of them come in one list, and a
 part two cameras both see (where their pictures overlap) is listed once. Use cameras of the
 same kind at the same height: the parts are taught on the first camera's picture, and the
 **search area** applies to that picture only (the others are looked at whole). A job on a
-belt or in a bin keeps one camera: make one job for each camera. **Try a camera on the arm,
-and two cameras** makes *Two cameras practice*: a wide practice table seen by two practice
+belt or in a bin keeps one camera: make one job for each camera. The practice scene **Camera
+on the arm, two cameras** makes *Two cameras practice*: a wide practice table seen by two practice
 cameras, each already calibrated.
 
 ### 2. Calibration
@@ -776,7 +779,7 @@ Afterwards a program takes the picture with the robot standing still at that sam
 0.5 mm), anywhere over the table: each part comes in robot coordinates, moved by as much as
 the robot moved since the calibration. A picture at another height, while the robot moves,
 or before it is homed gives no positions and says why. With several robots connected,
-calibrate with the robot the camera rides on. **Try a camera on the arm, and two cameras**
+calibrate with the robot the camera rides on. The practice scene **Camera on the arm, two cameras**
 makes *Arm practice*: a practice camera that follows a connected simulated robot over a
 table wider than its picture, calibrated with the robot at Z −340.
 
@@ -924,7 +927,7 @@ part unless they are asked: a robot that takes the rejects off a belt asks with 
 On a belt one failed picture is enough to fail a part; three good ones in a row clear it.
 
 The camera list has **Practice checks**: nine metal plates, four good and five each with one
-fault (no hole, a small hole, short, scratched, no mark). **Try checking parts** sets up a
+fault (no hole, a small hole, short, scratched, no mark). The practice scene **Check parts** sets up a
 job that checks them: length, hole, mark and surface. On that camera the length was
 measured to within 0.03 mm and the hole to within 0.01 mm. Checks have not yet been tried on
 a real camera: lighting, focus and a sharp picture matter far more there.
@@ -960,7 +963,7 @@ ENDIF
 ```
 
 The camera list has **Practice look-alikes**: twelve brass discs, alike but for the marks
-pressed into them (blank, dimple, ring, dot, slot). **Try telling look-alike parts apart**
+pressed into them (blank, dimple, ring, dot, slot). The practice scene **Look-alike parts**
 sets up a job with the five kinds already taught; **Lay out other parts** under Kinds lays
 the discs out anew, to see how it does on pictures it has never seen. Kinds have not yet
 been tried on a real camera.
@@ -990,7 +993,7 @@ ENDIF
 ```
 
 The camera list has **Practice codes**: nine labels, QR codes, Data Matrix and barcodes,
-turned every way, some small, one with a blot and one scratched. **Try reading codes** sets
+turned every way, some small, one with a blot and one scratched. The practice scene **Read codes** sets
 up a job that reads them all. The app reads QR codes of every version, up to 177 × 177
 modules, and Data Matrix square (up to 44 × 44) and rectangular (8 × 18 to 16 × 48). On the
 practice camera the smallest square module read was 2.4 pixels and the narrowest bar 1.6
@@ -1033,7 +1036,7 @@ damaged print. `logPart("P")` writes the text in the production journal.
 
 The camera list has **Practice text**: six labels with a lot line and a date line printed in
 dots, three straight and three turned (one upside down), one date scratched and one never
-printed. **Try reading printed text** sets up a job with a part for lots and one for dates.
+printed. The practice scene **Read printed text** sets up a job with a part for lots and one for dates.
 
 Characters are compared as pictures: it works for one printer and one font at a time, as on a
 production line, not for handwriting or for any font. Characters that look alike (`0` and
@@ -1045,7 +1048,12 @@ not shine back off the label, matter most.
 
 Choose the **list name** programs will read, the **order** of the parts (nearest to the
 robot's centre, by X, by Y, or largest first) and, if you want, the most parts to return.
-**Take a picture and list the parts** shows exactly what a program would get.
+**Take a picture and list the parts** shows exactly what a program would get. Parts that lie
+still are numbered on the picture as in the list.
+
+Click a part in the picture, in any step but Calibration, to read what it is, where it lies
+and its size; on an unclear one, why it is not given. A part that failed a check is outlined
+in red, with **Fail** at its own top.
 
 A job whose parts have checks also has **Keep pictures of failed parts**: every part a
 program writes down with `logPart` that failed a check is saved as a picture, the part
@@ -1365,7 +1373,7 @@ options help with what remains. **Light** in step 1 (Image):
   again meanwhile is missed. The camera must take a trigger from software
   (`TriggerSoftware`); if it cannot, the picture fails and says so.
 
-**Try shiny and clear parts** on the Vision tab sets up two jobs: **Glossy practice** (red
+The practice scene **Shiny and clear parts** sets up two jobs: **Glossy practice** (red
 discs and blue bars with reflections, some on their edge, and matte ones to compare,
 taught from the matte ones) and **Clear practice** (clear discs on a backlight, with dark
 bars to leave out). Measured on them: with glare left out, every glossy part found, each
@@ -1471,7 +1479,7 @@ ENDWHILE
 When no part is found but some are unclear, parts are left that cannot be picked now (covered
 or against a wall): shake the bin, or tip it.
 
-**Try picking from a bin** on the Vision tab sets up the **Bin practice** job, calibrated.
+The practice scene **Bin of parts** sets up the **Bin practice** job, calibrated.
 Measured on it: of the fourteen boxes, the eight on top found, each top within 0.5 mm of its
 height and 2° of its turn, three left out as covered or out of reach; picking the highest box
 each time emptied the bin, all fourteen, the worst 0.21 mm from a box's middle and 0.09 mm in

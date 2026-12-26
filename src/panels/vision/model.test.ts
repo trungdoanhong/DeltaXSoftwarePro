@@ -10,6 +10,10 @@ import type {
   VisionPart,
 } from "../../api/types";
 import {
+  anyPartAt,
+  halfHeight,
+  listNumbers,
+  uncalibrated,
   toolPointsDown,
   beltMoves,
   CODE_KINDS,
@@ -217,6 +221,10 @@ describe("vision picture geometry", () => {
     const counts = countFound([found(), found(), found({ part: 2 }), found({ unclear: "tooBig" })]);
     expect(counts.clear).toBe(3);
     expect(counts.unclear).toBe(1);
+    expect([...counts.why]).toEqual([["tooBig", 1]]);
+    expect([counts.passed, counts.failed]).toEqual([0, 0]);
+    const checked = countFound([found({ pass: true }), found({ pass: false }), found({ pass: false }), found({ pass: false, unclear: "atEdge" })]);
+    expect([checked.passed, checked.failed, checked.unclear]).toEqual([1, 2, 1]);
     expect(counts.byPart.get(1)).toBe(2);
     expect(counts.byPart.get(2)).toBe(1);
   });
@@ -335,19 +343,56 @@ describe("vision job helpers", () => {
       'detect("Bolts", "Found")',
       "#Count = #VisionLists.Found.Count",
       'readDetection("Found", 0, "P")',
-      "G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]",
+      "IF #VisionItems.P.Found == 1",
+      "    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]",
+      "ENDIF",
     ]);
     // Parts that are checked: only a good one is picked.
     const part = { ...partForType(job, 0, "bolt"), checks: [{ id: 1, name: "Length", kind: { type: "length" as const }, min: 10, max: 12, enabled: true }] };
     expect(usageLines({ ...job, parts: [part] }).slice(3)).toEqual([
-      'logPart("P")',
-      "IF #VisionItems.P.Pass == 1",
-      "    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]",
-      "ELSE",
-      "    #Why = #VisionItems.P.Failed",
+      "IF #VisionItems.P.Found == 1",
+      '    logPart("P")',
+      "    IF #VisionItems.P.Pass == 1",
+      "        G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]",
+      "    ELSE",
+      "        #Why = #VisionItems.P.Failed",
+      "    ENDIF",
       "ENDIF",
     ]);
-    expect(usageLines({ ...job, parts: [{ ...part, checks: [{ ...part.checks[0], enabled: false }] }] })[3]).toBe("G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]");
+    expect(usageLines({ ...job, parts: [{ ...part, checks: [{ ...part.checks[0], enabled: false }] }] })[4]).toBe("    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]");
+  });
+});
+
+describe("what the picture tells", () => {
+  it("a click finds the part under it, an unclear one too", () => {
+    const [a, b] = [found({ u: 100, v: 100 }), found({ u: 200, v: 100, unclear: "covered" })];
+    expect(anyPartAt([a, b], [196, 102])).toBe(b);
+    expect(anyPartAt([a, b], [104, 100])).toBe(a);
+    expect(anyPartAt([a, b], [400, 400])).toBeNull();
+  });
+
+  it("numbers the parts as the list made just before has them, each once", () => {
+    const at = (x: number, y: number, more: Partial<FoundPart> = {}) => found({ x, y, widthMm: 20, lengthMm: 20, ...more });
+    const listed = [at(50, 0), at(0, 0), at(0, 0, { part: 2 })];
+    expect([...listNumbers([at(0.4, 0), at(50, 0.2), at(90, 0), at(0, 0, { unclear: "tooBig" })], listed)]).toEqual([[0, 1], [1, 0]]);
+    // A part that moved on since is not given another one's number.
+    expect(listNumbers([at(20, 0)], listed).size).toBe(0);
+  });
+
+  it("the top of a part is that of its box as it lies", () => {
+    const box = { u: 0, v: 0, width: 20, length: 60 };
+    expect(halfHeight({ ...box, angle: 0 })).toBeCloseTo(10);
+    expect(halfHeight({ ...box, angle: 90 })).toBeCloseTo(30);
+    expect(halfHeight({ ...box, width: 60, angle: null })).toBe(30);
+  });
+
+  it("names the cameras of a job that still need calibrating", () => {
+    const job = { ...emptyJob("Wide"), camera: "usb:a", moreCameras: ["usb:b"] };
+    const fit = { kind: "homography" } as unknown as CalibrationFit;
+    const done = { camera: "usb:a", calibration: { ...emptyCalibration(), fit } };
+    expect(uncalibrated(job, [])).toEqual(["usb:a", "usb:b"]);
+    expect(uncalibrated(job, [done])).toEqual(["usb:b"]);
+    expect(stepStates(job, [done], false).calibration).toBe("todo");
   });
 });
 
@@ -362,7 +407,7 @@ describe("reading codes", () => {
     // The program it suggests keeps each code's text.
     expect(readsCodes([first])).toBe(true);
     expect(readsCodes([{ ...first, enabled: false }])).toBe(false);
-    expect(usageLines({ ...job, parts: [first] })).toContain("#Label = #VisionItems.P.Text");
+    expect(usageLines({ ...job, parts: [first] })).toContain("    #Label = #VisionItems.P.Text");
   });
 });
 
@@ -384,15 +429,17 @@ describe("vision on a belt", () => {
     expect(usageLines(job)).toEqual([
       'detect("Belt", "Parts")',
       'readDetection("Parts", 0, "P")',
-      'waitForPart("P", "X", -60, 40)',
-      "SYNC #VisionItems.P.Belt AT #VisionItems.P.Time",
-      "G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]",
-      "SYNC OFF",
+      "IF #VisionItems.P.Found == 1",
+      '    waitForPart("P", "X", -60, 40)',
+      "    SYNC #VisionItems.P.Belt AT #VisionItems.P.Time",
+      "    G01 X[#VisionItems.P.X] Y[#VisionItems.P.Y]",
+      "    SYNC OFF",
+      "ENDIF",
     ]);
     // Parts that are checked: a failed one is not followed.
     const checks = [{ id: 1, name: "Length", kind: { type: "length" as const }, min: 10, max: null, enabled: true }];
     const checked = usageLines({ ...job, parts: [{ ...part(), checks }] });
-    expect(checked[3]).toBe("IF #VisionItems.P.Pass == 1");
+    expect(checked[4]).toBe("    IF #VisionItems.P.Pass == 1");
     expect(checked[checked.length - 1]).toBe("ENDIF");
     // A belt that does not move yet reads like a table.
     expect(usageLines({ ...job, belt: { velocity: [0, 0] as [number, number], encoder: null, encoderScale: 1 } })[1]).toBe("#Count = #VisionLists.Parts.Count");

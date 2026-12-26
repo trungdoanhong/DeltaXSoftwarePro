@@ -1,7 +1,7 @@
-// What the Vision panel shows while the project has no job: a new job on the user's own
+// What the Vision panel shows while the project has no job, and on "+": a new job on the user's own
 // camera first, then the ready-made practice scenes, grouped by what they teach, each with
 // a picture of its scene. OWNER: ui-vision.
-import { IconEye, IconPlus } from "@tabler/icons-react";
+import { IconArrowLeft, IconEye, IconPlus } from "@tabler/icons-react";
 import { useT } from "../../i18n";
 import belt from "./practice/belt.jpg";
 import bin from "./practice/bin.jpg";
@@ -30,14 +30,25 @@ export function PracticeStart({
   busy,
   onNew,
   onPractice,
+  onBack,
 }: {
   busy: boolean;
+  /** Back to the jobs the project has; absent when it has none. */
+  onBack?: () => void;
   onNew(): void;
   onPractice(kind: PracticeKind): void;
 }) {
   const t = useT();
   return (
     <div className="vis vis-start">
+      {onBack ? (
+        <div className="row">
+          <button type="button" className="btn sm" onClick={onBack}>
+            <IconArrowLeft size={15} aria-hidden />
+            {t("vision.empty.back")}
+          </button>
+        </div>
+      ) : null}
       <header className="vis-start-head">
         <IconEye size={30} stroke={1.4} aria-hidden />
         <h2>{t("vision.empty.title")}</h2>

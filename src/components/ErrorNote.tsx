@@ -9,14 +9,16 @@ import "./components.css";
 
 interface Props {
   error: ApiError;
+  /** Say it in these words, where the place knows better than the error's code what is missing. */
+  text?: string;
   /** Extra controls on the right (Retry, Dismiss…). */
   actions?: ReactNode;
 }
 
-export function ErrorNote({ error, actions }: Props) {
+export function ErrorNote({ error, text: said, actions }: Props) {
   const t = useT();
   const [open, setOpen] = useState(false);
-  const text = errorText(error, t);
+  const text = said ?? errorText(error, t);
   const hasDetail = error.message && error.message !== text;
   return (
     <div className="ui-error" role="alert">

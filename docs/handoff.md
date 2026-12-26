@@ -21,6 +21,27 @@ to refresh the comparison. Keep the local launch configuration, untracked media,
 app data, plugin installations and backups intact. The dated checks below record
 individual sessions. This snapshot supersedes their branch and release status.
 
+## Vision panel, 2026-12-26
+
+The owner asked for a review of the Vision panel on the Dev app, then to fix everything it
+named. The [changelog](../CHANGELOG.md) lists it under *Vision panel*. Not pushed; the Dev
+bundle above does not have it.
+
+- **In the core:** `FrameOptions.camera` takes the picture of any camera of a job and refuses
+  one the job does not use; `TeachProposal.like` gives the parts like a sample. Reading a part
+  that was not found names `Found` in the error.
+- **In the panel:** every deletion goes through `DeleteButton` in
+  [fields.tsx](../src/panels/vision/fields.tsx). Practice cameras and jobs get their
+  Vietnamese names from [names.ts](../src/panels/vision/names.ts); a job keeps its English
+  name, because programs and the Academy call it by that name.
+- **Left as it is:** parts on a moving belt are not numbered on the picture, since they have
+  moved on by the next one.
+- **Checked** on the mock (both languages, light and dark, wide and 390 px) and on the real
+  core without a window, with practice cameras: two cameras and the list of both, checks,
+  teaching, a picture file taken away, and programs on a part that was not there, one of them
+  with a simulated Delta X 3.
+- **Not checked:** the installed app's own window, a real camera, any real machine.
+
 ## Consolidation, 2026-12-26
 
 The owner asked whether the design holds together, then to fix what the answer named.

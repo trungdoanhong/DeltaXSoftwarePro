@@ -4,7 +4,7 @@
 import { useRef, useState, type PointerEvent, type ReactNode } from "react";
 import type { CalibrationPoint, CheckResult, FoundPart, IgnoredObject, TeachBox, VisionFrame, VisionPart, VisionRegion } from "../../api/types";
 import { useT } from "../../i18n";
-import { boxOf, isBox, isRound, middleOf, outline, toFramePoint, type PictureBox } from "./model";
+import { boxOf, halfHeight, isBox, isRound, middleOf, outline, toFramePoint, type PictureBox } from "./model";
 
 /** A calibration mark drawn on the picture; numbered by its place unless it has a label. */
 export type Marker = CalibrationPoint & { label?: string };
@@ -41,6 +41,12 @@ interface Props {
   mode: "box" | "point" | "none";
   onBox?: (box: TeachBox) => void;
   onPoint?: (point: [number, number]) => void;
+  /** A click that neither draws nor sets a point: on a found part, or beside them. */
+  onPick?: (point: [number, number]) => void;
+  /** The found part clicked, drawn bolder. */
+  picked?: FoundPart | null;
+  /** The number each found part has in the list just made, by its place in `found`. */
+  numbers?: ReadonlyMap<number, number>;
   /** Size on screen, CSS pixels. */
   size: { width: number; height: number };
   /** Shown over the picture (a note while there is nothing to see yet). */
@@ -48,7 +54,7 @@ interface Props {
 }
 
 export function Picture(props: Props) {
-  const { frame, parts, found, ignored = [], confidence = false, region, markers, pending, corners = [], mode, onBox, onPoint, size, children } = props;
+  const { frame, parts, found, ignored = [], confidence = false, region, markers, pending, corners = [], mode, onBox, onPoint, onPick, picked = null, numbers, size, children } = props;
   const { outline: edges = [], leftOut = [], leaving = false, pick = null, held = null } = props;
   const t = useT();
   const svg = useRef<SVGSVGElement>(null);
@@ -60,7 +66,7 @@ export function Picture(props: Props) {
     toFramePoint(e.clientX, e.clientY, svg.current!.getBoundingClientRect(), frame);
 
   const down = (e: PointerEvent<SVGSVGElement>) => {
-    if (mode === "none" || e.button !== 0) return;
+    if (e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const p = at(e);
     setDrag({ from: p, to: p });
@@ -75,6 +81,10 @@ export function Picture(props: Props) {
     if (mode === "box") {
       const box = boxOf(drag.from, to);
       if (isBox(box)) onBox?.(box);
+      else onPick?.(to);
+    } else if (mode === "none") {
+      // A finger or a mouse that moved was no click.
+      if (!isBox(boxOf(drag.from, to))) onPick?.(to);
     } else if (mode === "point") {
       onPoint?.([Math.round(to[0] * 10) / 10, Math.round(to[1] * 10) / 10]);
     }
@@ -83,8 +93,9 @@ export function Picture(props: Props) {
   const colorOf = (id: number) => parts.find((p) => p.id === id)?.color ?? "var(--accent)";
   const text = 11 * zoom;
   const shape = (b: PictureBox) => (isRound(b) ? <circle cx={b.u} cy={b.v} r={b.length / 2} /> : <polygon points={outline(b)} />);
-  // Above the box, clear of a turned box's corners.
-  const labelY = (b: PictureBox) => b.v - Math.hypot(b.width, b.length) / 2 - 3 * zoom;
+  // Just above the part as it lies, and never off the picture.
+  const labelY = (b: PictureBox) => Math.max(text, b.v - halfHeight(b) - 3 * zoom);
+  const underY = (b: PictureBox) => Math.min(frame.height - 3 * zoom, b.v + halfHeight(b) + text);
   const draft = drag && mode === "box" ? boxOf(drag.from, drag.to) : null;
   // A cross where a part is picked off the middle of its box.
   const cross = ([u, v]: [number, number]) => `M${u - 6 * zoom} ${v}h${12 * zoom}M${u} ${v - 6 * zoom}v${12 * zoom}`;
@@ -123,11 +134,12 @@ export function Picture(props: Props) {
         ))}
 
         {found.map((f, i) => {
-          const color = f.unclear ? "var(--warning)" : colorOf(f.part);
+          const color = f.unclear ? "var(--warning)" : f.pass === false ? "#f87171" : colorOf(f.part);
+          const number = numbers?.get(i);
           const [u, v] = middleOf(f);
           const box = { ...f, u, v };
           return (
-            <g key={i} className={f.unclear ? "vis-found unclear" : "vis-found"} style={{ color }}>
+            <g key={i} className={`vis-found${f.unclear ? " unclear" : ""}${f === picked ? " picked" : ""}`} style={{ color }}>
               {/* A printed line shows its own text: only a code's text is written by it. */}
               {f.corners ? <CodeMark corners={f.corners} text={f.code ? (f.text ?? "") : ""} size={text} /> : shape(box)}
               {f.corners && !f.code && f.text ? <title>{f.text}</title> : null}
@@ -139,14 +151,20 @@ export function Picture(props: Props) {
                 </text>
               ) : null}
               {f.checks?.map((c) => <CheckMark key={c.check} result={c} zoom={zoom} />)}
+              {/* Under the part's own top, so it cannot be read as its neighbour's. */}
               {f.pass != null ? (
-                <text className={f.pass ? "vis-verdict ok" : "vis-verdict bad"} x={u - f.length / 2} y={labelY(box)} fontSize={text * 1.1}>
-                  {f.pass ? t("vision.checks.pass") : t("vision.checks.fail")}
-                </text>
+                <Tag tone={f.pass ? "ok" : "bad"} u={u} v={v - halfHeight(box) + 0.7 * text} size={text} frame={frame}>
+                  {t(f.pass ? "vision.checks.pass" : "vision.checks.fail")}
+                </Tag>
+              ) : null}
+              {number !== undefined ? (
+                <Tag tone="number" u={f.u} v={f.v + 1.3 * text} size={text} frame={frame}>
+                  {`${number}`}
+                </Tag>
               ) : null}
               {/* The kind it was sorted into, under it (its checks' verdict is above). */}
               {f.kind ? (
-                <text className="vis-kind" x={u - f.length / 2} y={v + Math.hypot(f.width, f.length) / 2 + text} fontSize={text}>
+                <text className="vis-kind" x={u - f.length / 2} y={underY(box)} fontSize={text}>
                   {f.kind}
                 </text>
               ) : null}
@@ -198,6 +216,22 @@ export function Picture(props: Props) {
       </svg>
       {children ? <div className="vis-pic-note">{children}</div> : null}
     </div>
+  );
+}
+
+/** A short word on a filled plate, its middle at `u`, `v`, kept inside the picture. */
+function Tag(props: { tone: "ok" | "bad" | "number"; u: number; v: number; size: number; frame: { width: number; height: number }; children: string }) {
+  const { tone, u, v, size, frame, children } = props;
+  const [w, h] = [children.length * 0.62 * size + 0.9 * size, 1.45 * size];
+  const inside = (at: number, half: number, all: number) => Math.min(Math.max(at, half), Math.max(half, all - half));
+  const [x, y] = [inside(u, w / 2, frame.width), inside(v, h / 2, frame.height)];
+  return (
+    <g className={`vis-tag ${tone}`}>
+      <rect x={x - w / 2} y={y - h / 2} width={w} height={h} rx={h / 4} />
+      <text x={x} y={y + 0.35 * size} textAnchor="middle" fontSize={size}>
+        {children}
+      </text>
+    </g>
   );
 }
 

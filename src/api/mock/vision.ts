@@ -1365,8 +1365,9 @@ function teach(job: VisionJob, box: TeachBox): TeachProposal {
     sizeMm: calibrated(cameraOf(job)) ? [size.width * SCENE.mmPerPx, size.length * SCENE.mmPerPx] : null,
     taughtAt: { u: inside.at[0] / scale, v: inside.at[1] / scale, angle: 0 },
   };
-  const found = find({ ...job, parts: [part] }).filter((f) => !f.unclear).length;
-  return { part, found, quality: found > 0 ? "good" : "poor" };
+  const like = find({ ...job, parts: [part] });
+  const found = like.filter((f) => !f.unclear).length;
+  return { part, found, quality: found > 0 ? "good" : "poor", like };
 }
 
 /** The sample taught by its outline, as the core does it, with a grey picture of it where there is a canvas. */
@@ -1404,8 +1405,9 @@ function teachShape(
     taughtAt: { u: at[0] / scale, v: at[1] / scale, angle },
     model,
   };
-  const found = find({ ...job, parts: [part] }).filter((f) => !f.unclear).length;
-  return { part, found, quality: found === 0 ? "poor" : edges.length >= 60 ? "good" : "fair", edges };
+  const like = find({ ...job, parts: [part] });
+  const found = like.filter((f) => !f.unclear).length;
+  return { part, found, quality: found === 0 ? "poor" : edges.length >= 60 ? "good" : "fair", edges, like };
 }
 
 function practice(belt: boolean): VisionJob {
@@ -1834,15 +1836,19 @@ export const visionMock: VisionApi = {
   },
   visionFrame: async (name, options) => {
     await delay(15);
-    const job = jobOf(name);
-    const camera = cameraOf(job);
+    const own = jobOf(name);
+    const camera = options?.camera ?? cameraOf(own);
+    if (camera !== own.camera && !own.moreCameras?.includes(camera))
+      fail("invalidArgument", `Vision job "${own.name}" does not use the camera ${camera}. Add it in step Image.`);
+    // From one of its other cameras the whole picture counts, as in the core.
+    const job = camera === own.camera ? own : { ...own, camera, region: null };
     const away = industrial.find((c) => c.id === camera && c.offNetwork);
     if (away)
       fail(
         "notConnected",
         `Camera ${away.name} has address ${away.address}, outside this computer's network ${away.offNetwork}. Give it an address in the camera list (Vision, step Image).`,
       );
-    if (!job.imageSize) job.imageSize = [SCENE.width, SCENE.height];
+    if (!own.imageSize) own.imageSize = [SCENE.width, SCENE.height];
     const calibrated = job.bin ? job.bin.fit !== null : Boolean(store().setups.find((s) => s.camera === camera)?.calibration.fit);
     const at = now();
     const board = practiceBoard && practiceCamera(camera);

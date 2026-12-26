@@ -235,7 +235,7 @@ export interface VisionSource {
   list: string;
 }
 
-/** The job Vision makes with "Try with the practice camera". */
+/** The job Vision makes from its practice scene "Table". */
 export const PRACTICE_VISION: VisionSource = { job: "Practice", list: "Parts" };
 
 /**
@@ -297,7 +297,7 @@ export interface BeltWindow {
   to: number;
 }
 
-/** The job Vision makes with "Try with the practice belt", and its window. */
+/** The job Vision makes from its practice scene "Moving belt", and its window. */
 export const PRACTICE_BELT: VisionSource & { window: BeltWindow } = {
   job: "Belt practice",
   list: "BeltParts",

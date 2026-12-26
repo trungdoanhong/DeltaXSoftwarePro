@@ -1,11 +1,10 @@
 // The kinds of one part: parts that look alike, all found as this part, told apart by
 // examples named on the picture, then trained. OWNER: ui-vision.
-import { IconTrash } from "@tabler/icons-react";
 import { useState } from "react";
 import type { FoundPart, PartKinds, VisionPart } from "../../api/types";
 import { Collapsible } from "../../components/Collapsible";
 import { useT } from "../../i18n";
-import { CommitText } from "./fields";
+import { CommitText, DeleteButton } from "./fields";
 
 interface Props {
   jobId: string;
@@ -90,9 +89,12 @@ export function KindsSection({ jobId, part, found, naming, setNaming, onChange, 
                 >
                   {t("vision.kinds.nameOn")}
                 </button>
-                <button type="button" className="btn icon ghost" title={t("vision.kinds.remove")} aria-label={t("vision.kinds.remove")} onClick={() => remove(name)}>
-                  <IconTrash size={15} aria-hidden />
-                </button>
+                <DeleteButton
+                  label={t("vision.kinds.remove")}
+                  title={t("vision.kinds.remove.title", { name })}
+                  body={t("vision.kinds.remove.body")}
+                  onDelete={() => remove(name)}
+                />
               </li>
             ))}
           </ul>

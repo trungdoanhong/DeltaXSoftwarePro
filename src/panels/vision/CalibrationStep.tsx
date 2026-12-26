@@ -26,6 +26,7 @@ import { Segmented } from "../../components/Segmented";
 import { formatCoord } from "../../components/format";
 import { CommitNumber, NumberField } from "../../components/NumberField";
 import { useT } from "../../i18n";
+import { DeleteButton } from "./fields";
 import { beltMoves, emptyCalibration, fitPointCount, fitQuality, pointsNeeded, toolPointsDown, waitingMark } from "./model";
 import { ToolCard } from "./ToolCard";
 
@@ -95,7 +96,6 @@ export function CalibrationStep(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pending?.[0], pending?.[1]]);
 
-  const [sure, setSure] = useState(false);
   const change = (points: CalibrationPoint[], patch: Partial<Calibration> = {}) => save({ ...cal, ...patch, points });
   const edit = (index: number, patch: Partial<CalibrationPoint>) =>
     change(cal.points.map((p, i) => (i === index ? { ...p, ...patch } : p)));
@@ -445,18 +445,13 @@ export function CalibrationStep(props: Props) {
 
       {cal.points.length > 0 || cal.board || cal.tool ? (
         <div className="row">
-          <button
-            type="button"
-            className={sure ? "btn sm danger" : "btn sm ghost"}
-            onBlur={() => setSure(false)}
-            onClick={() => {
-              if (!sure) return setSure(true);
-              setSure(false);
-              change([], { mirrored: false, board: null, again: null, tool: null });
-            }}
-          >
-            {sure ? t("vision.calib.clearSure") : t(cal.board ? "vision.calib.clearAll" : "vision.calib.clear")}
-          </button>
+          <DeleteButton
+            text={t(cal.board ? "vision.calib.clearAll" : "vision.calib.clear")}
+            label={t(cal.board ? "vision.calib.clearAll" : "vision.calib.clear")}
+            title={t("vision.calib.clear.title")}
+            body={t("vision.calib.clear.body")}
+            onDelete={() => change([], { mirrored: false, board: null, again: null, tool: null })}
+          />
         </div>
       ) : null}
     </div>

@@ -2010,6 +2010,8 @@ export interface FrameOptions {
   image?: boolean;
   /** Scale the returned picture down to this width; coordinates stay in frame pixels. */
   maxWidth?: number | null;
+  /** Which of the job's cameras takes the picture (`moreCameras`); absent: its first one. */
+  camera?: string | null;
 }
 
 export interface VisionFrame {
@@ -2084,6 +2086,8 @@ export interface TeachProposal {
   quality: TeachQuality;
   /** For a part found by its shape: points of the outline taught, frame pixels. */
   edges?: [number, number][];
+  /** The parts like the sample on that picture, the unclear ones too. Absent for a line of text. */
+  like?: FoundPart[];
 }
 
 export interface Detection {
