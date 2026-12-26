@@ -1475,6 +1475,49 @@ async fn script_output_is_published_with_its_line() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn named_moves_use_complete_tool_angles_only_on_the_selected_absolute_elbot() {
+    let rig = Rig::new();
+    for (id, profile, absolute) in [
+        ("robot0", "elbot", true),
+        ("robot1", "elbot", false),
+        ("robot2", "delta", true),
+    ] {
+        rig.gateway.add_device(id, DeviceKind::Robot);
+        rig.gateway.update_device(id, |info| {
+            info.config.profile = profile.into();
+            info.state.robot = Some(RobotState {
+                absolute,
+                ..RobotState::default()
+            });
+        });
+    }
+    let mut p = Point3::at(1.0, 2.0, 3.0);
+    rig.vars.set("Flat", VarValue::Point3(p), true).unwrap();
+    p.w = Some(-150.25);
+    p.u = Some(0.0);
+    rig.vars.set("Partial", VarValue::Point3(p), true).unwrap();
+    p.v = Some(88.75);
+    rig.vars.set("Pose", VarValue::Point3(p), true).unwrap();
+    rig.run_ok(
+        "poses",
+        "#Speed = 75\nMOVE #Pose F[#Speed]\nMOVETO #Pose\nMOVE #Flat\nMOVE #Partial\n\
+         SELECT robot1\nMOVE #Pose\nSELECT robot2\nMOVE #Pose\n",
+    )
+    .await;
+    assert_eq!(
+        rig.sent(),
+        vec![
+            "robot0:G01 X1.000 Y2.000 Z3.000 W-150.250 U0.000 V88.750 F75.000",
+            "robot0:G01 X1.000 Y2.000 Z3.000 W-150.250 U0.000 V88.750",
+            "robot0:G01 X1.000 Y2.000 Z3.000",
+            "robot0:G01 X1.000 Y2.000 Z3.000",
+            "robot1:G01 X1.000 Y2.000 Z3.000",
+            "robot2:G01 X1.000 Y2.000 Z3.000",
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn live_device_state_reads_as_variables() {
     let rig = Rig::new();
     rig.gateway.add_device("robot0", DeviceKind::Robot);

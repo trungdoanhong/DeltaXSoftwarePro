@@ -1794,11 +1794,21 @@ impl Interp {
 
     /// `MOVE #Point [F<feed>]`: the G-code line, when the point resolves.
     async fn move_shortcut(&mut self, point: &str, rest: &[String]) -> Res<Option<String>> {
-        let target = if point.starts_with('#') {
+        let (target, turn) = if point.starts_with('#') {
             let name = point.trim_start_matches('#').trim();
-            self.read_value(name).as_ref().and_then(to_vector)
+            let value = self.read_value(name);
+            let turn = match &value {
+                Some(VarValue::Point3(Point3 {
+                    w: Some(w),
+                    u: Some(u),
+                    v: Some(v),
+                    ..
+                })) => Some([*w, *u, *v]),
+                _ => None,
+            };
+            (value.as_ref().and_then(to_vector), turn)
         } else {
-            parse_vector_text(point)
+            (parse_vector_text(point), None)
         };
         let Some([x, y, z]) = target else {
             return Ok(None);
@@ -1831,6 +1841,16 @@ impl Interp {
         }
         let (x, y, z) = (x as f32, y as f32, z as f32);
         let mut gcode = format!("G01 X{x:.3} Y{y:.3} Z{z:.3}");
+        // A taught tool orientation is absolute. Never send it as a G91 increment
+        // or interpret it as extra axes on other robot families.
+        if let Some([w, u, v]) = turn {
+            let device = self.routing.route("G01");
+            if self.ctx.devices.device(&device).is_ok_and(|info| {
+                info.config.profile == "elbot" && info.state.robot.is_some_and(|r| r.absolute)
+            }) {
+                gcode.push_str(&format!(" W{w:.3} U{u:.3} V{v:.3}"));
+            }
+        }
         if feed > 0.0 {
             gcode.push_str(&format!(" F{feed:.3}"));
         }
