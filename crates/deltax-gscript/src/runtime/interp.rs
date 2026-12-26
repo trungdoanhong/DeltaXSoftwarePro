@@ -728,6 +728,16 @@ impl Interp {
                 });
             }
         }
+        // A part read from a list that had none there (`readDetection`, `waitForPart`…).
+        if let Some((item, _)) = name.rsplit_once('.') {
+            let found = self.read_variant(&format!("{item}.Found"));
+            if found.is_some_and(|v| parse_number(&to_text(&v)) == Some(0.0)) {
+                return Some(format!(
+                    "#{name} has no value: no part was found for {item}. Use it only when \
+                     #{item}.Found is 1: IF #{item}.Found == 1 … ENDIF."
+                ));
+            }
+        }
         if let Some((point, axis)) = name.rsplit_once('.') {
             if !point.is_empty() && ["X", "Y", "Z"].iter().any(|a| a.eq_ignore_ascii_case(axis)) {
                 return Some(format!(

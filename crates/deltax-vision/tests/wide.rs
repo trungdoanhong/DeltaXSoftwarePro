@@ -2,7 +2,7 @@
 //! really is wherever the robot takes the picture from (at the height it was calibrated
 //! at), and two cameras side by side list every part once. Practice cameras; no hardware.
 
-use deltax_contract::{Error, ErrorCode, FoundPart, VisionJob};
+use deltax_contract::{Error, ErrorCode, FoundPart, FrameOptions, VisionJob};
 use deltax_vision::scene::SceneItem;
 use deltax_vision::{
     VisionService, ARM_MOUNT, ARM_PRACTICE_JOB, PRACTICE_ARM_AT, SIM_ARM_CAMERA, SIM_LEFT_CAMERA,
@@ -47,6 +47,31 @@ fn two_cameras_side_by_side_list_every_part_once() {
     let found = matched(items, &detection.parts, 0.5);
     assert_eq!(found.len(), items.len(), "{:#?}", detection.parts);
     assert_eq!(detection.unclear, 0);
+    // The panel shows each camera's own picture, placed with that camera's calibration.
+    let picture = |camera: &str| {
+        let options = FrameOptions {
+            image: false,
+            camera: Some(camera.to_string()),
+            ..FrameOptions::default()
+        };
+        vision.frame(WIDE_PRACTICE_JOB, options, None)
+    };
+    let right = picture(&job.more_cameras[0]).unwrap();
+    assert_eq!(right.camera, job.more_cameras[0]);
+    assert!(right.calibrated);
+    let clear: Vec<FoundPart> = right
+        .found
+        .into_iter()
+        .filter(|f| f.unclear.is_none())
+        .collect();
+    let seen = matched(items, &clear, 0.5).len();
+    assert!(
+        seen >= 6 && seen < items.len(),
+        "the right camera sees {seen}"
+    );
+    assert_eq!(picture(SIM_LEFT_CAMERA).unwrap().camera, SIM_LEFT_CAMERA);
+    let other = picture(SIM_ARM_CAMERA).expect_err("not a camera of this job");
+    assert!(other.message.contains("does not use"), "{other:?}");
     // Each camera alone sees only part of the table.
     let mut alone = job.clone();
     alone.id = String::new();

@@ -26,7 +26,10 @@ impl VisionService {
         options: FrameOptions,
         tool: Option<[f64; 2]>,
     ) -> Result<(VisionFrame, tokio::time::Instant)> {
-        let (job, camera, shot) = self.shoot(job, tool)?;
+        let (job, camera, shot) = match &options.camera {
+            Some(camera) => self.shoot_with(job, camera, tool)?,
+            None => self.shoot(job, tool)?,
+        };
         let started = Instant::now();
         let mut problem = None;
         // The picture still shows when a camera on the arm does not know where the robot is.

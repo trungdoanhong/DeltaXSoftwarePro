@@ -62,7 +62,9 @@ fn a_gige_camera_is_found_set_up_and_gives_pictures() {
         image: true,
         ..FrameOptions::default()
     };
-    let first = vision.frame(&job.id, options, None).expect("a picture");
+    let first = vision
+        .frame(&job.id, options.clone(), None)
+        .expect("a picture");
     assert_eq!((first.width, first.height), (320, 240));
     assert!(!first.jpeg.is_empty());
     // The camera stays open: the next picture is a newer one.

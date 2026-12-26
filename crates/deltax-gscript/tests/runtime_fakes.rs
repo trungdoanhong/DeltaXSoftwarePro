@@ -2300,6 +2300,17 @@ async fn a_point_not_taught_is_named_in_the_error_and_nothing_is_sent() {
         .run_failed("untaught_copy", "#BX = #Bin1.X\nrobot0 G01 X[#BX]\n")
         .await;
     assert!(error.contains("#Bin1.X has no value"), "{error}");
+    // A part read from a list that had none: not a point to teach.
+    let error = rig
+        .run_failed(
+            "no_part",
+            "#Items.P.Found = 0\nrobot0 G01 X[#Items.P.X] Y[#Items.P.Y]\n",
+        )
+        .await;
+    assert!(
+        error.contains("no part was found for Items.P") && !error.contains("Taught points"),
+        "{error}"
+    );
     // A plain variable never set.
     let error = rig.run_failed("unset", "robot0 G01 X[#Speedy]\n").await;
     assert!(error.contains("#Speedy has no value"), "{error}");

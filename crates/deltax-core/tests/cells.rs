@@ -3118,6 +3118,7 @@ async fn a_packing_cell_puts_good_parts_into_cartons_on_a_second_belt() {
                 detect: true,
                 image: false,
                 max_width: None,
+                camera: None,
             },
         )
         .await

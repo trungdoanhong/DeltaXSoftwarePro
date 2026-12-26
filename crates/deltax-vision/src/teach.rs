@@ -7,8 +7,8 @@ use crate::detect::{blobs, find_part, find_shape, job_scale, mask, matches, Blob
 use crate::frame::{hsv, luma, Frame};
 use crate::{ocr, shape};
 use deltax_contract::{
-    Error, Finder, PartShape, Result, TaughtAt, TeachBox, TeachBy, TeachProposal, TeachQuality,
-    VisionJob, VisionPart,
+    clear_count, Error, Finder, PartShape, Result, TaughtAt, TeachBox, TeachBy, TeachProposal,
+    TeachQuality, VisionJob, VisionPart,
 };
 
 /// Outline colours of new parts, in turn.
@@ -73,10 +73,8 @@ fn propose_shape(frame: &Frame, job: &VisionJob, sample: &TeachBox) -> Result<Te
     });
     part.model = Some(model);
     let window = Window::of(frame, job.region.as_ref(), scale);
-    let found = find_shape(frame, &part, window, scale, MIN_SCORE, None)
-        .iter()
-        .filter(|f| f.unclear.is_none())
-        .count() as u32;
+    let like = find_shape(frame, &part, window, scale, MIN_SCORE, None);
+    let found = clear_count(&like);
     // An outline of a few dozen points places a part well; fewer is a faint or tiny one.
     let quality = match (found, taught.edges.len()) {
         (0, _) => TeachQuality::Poor,
@@ -88,6 +86,7 @@ fn propose_shape(frame: &Frame, job: &VisionJob, sample: &TeachBox) -> Result<Te
         found,
         quality,
         edges: taught.edges,
+        like,
     })
 }
 
@@ -153,6 +152,7 @@ fn propose_text(frame: &Frame, job: &VisionJob, sample: &TeachBox) -> Result<Tea
         found,
         quality,
         edges: Vec::new(),
+        like: Vec::new(),
     })
 }
 
@@ -252,10 +252,8 @@ fn propose_look(frame: &Frame, job: &VisionJob, sample: &TeachBox) -> Result<Tea
         ..new_part(job)
     };
     let window = Window::of(frame, job.region.as_ref(), scale);
-    let found = find_part(frame, &part, window, scale, None, job.light.backlight)
-        .iter()
-        .filter(|f| f.unclear.is_none())
-        .count() as u32;
+    let like = find_part(frame, &part, window, scale, None, job.light.backlight);
+    let found = clear_count(&like);
     let quality = match (&blob, found) {
         (None, _) | (_, 0) => TeachQuality::Poor,
         _ if separation >= 0.85 => TeachQuality::Good,
@@ -267,6 +265,7 @@ fn propose_look(frame: &Frame, job: &VisionJob, sample: &TeachBox) -> Result<Tea
         found,
         quality,
         edges: Vec::new(),
+        like,
     })
 }
 

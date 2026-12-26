@@ -182,6 +182,8 @@ fn a_picture_shows_parts_and_gets_robot_positions_once_calibrated() {
     let proposal = vision.teach(&made.id, sample, None).unwrap();
     assert_eq!(proposal.found, 4, "{proposal:?}");
     assert_eq!(proposal.quality, TeachQuality::Good);
+    // The parts it counted are handed over, to show on the picture.
+    assert_eq!(clear_count(&proposal.like), 4);
     let mut with_part = vision.job(&made.id).unwrap();
     with_part.parts.push(proposal.part);
     vision.save_job(with_part).unwrap();

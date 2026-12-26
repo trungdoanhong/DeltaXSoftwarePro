@@ -61,6 +61,7 @@ async fn every_practice_card_has_a_picture_of_its_scene() {
                     detect: false,
                     image: true,
                     max_width: Some(WIDTH),
+                    camera: None,
                 },
             )
             .await

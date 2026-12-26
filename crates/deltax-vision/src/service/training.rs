@@ -51,17 +51,15 @@ impl VisionService {
                 return Ok(proposal);
             }
             let window = detect::Window::of(&shot.frame, job.region.as_ref(), scale);
-            proposal.found = detect::find_part(
+            proposal.like = detect::find_part(
                 &detect::prepared(&shot.frame, &job, scale, None),
                 &proposal.part,
                 window,
                 scale,
                 Some(&mapping),
                 job.light.backlight,
-            )
-            .iter()
-            .filter(|f| f.unclear.is_none())
-            .count() as u32;
+            );
+            proposal.found = clear_count(&proposal.like);
             if proposal.found == 0 {
                 proposal.quality = TeachQuality::Poor;
             }

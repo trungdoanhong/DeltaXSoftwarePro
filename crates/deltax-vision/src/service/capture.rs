@@ -207,6 +207,39 @@ impl VisionService {
         Ok((job, camera, shot))
     }
 
+    /// A new picture of `camera`, one of `job`'s own, for the panel to show: from one of its
+    /// other cameras the whole picture counts, as for a program (the search area is drawn on
+    /// the first camera's picture).
+    pub(super) fn shoot_with(
+        &self,
+        job: &str,
+        camera: &str,
+        tool: Option<[f64; 2]>,
+    ) -> Result<(VisionJob, String, Arc<Shot>)> {
+        let found = self.job(job)?;
+        if found.camera.as_deref() == Some(camera) {
+            return self.shoot(job, tool);
+        }
+        if !found.more_cameras.iter().any(|c| c == camera) {
+            return Err(Error::invalid(format!(
+                "Vision job \"{}\" does not use the camera {camera}. Add it in step Image.",
+                found.name
+            )));
+        }
+        if self.practice_only() && !self.is_simulated_camera(camera) {
+            return Err(Error::unsupported(format!(
+                "A dry run takes no pictures with a real camera: vision job \"{}\" uses {camera}. Try it with a practice camera or a picture file.",
+                found.name
+            )));
+        }
+        let shot = self.shot_from(camera, &found, tool)?;
+        let whole = VisionJob {
+            region: None,
+            ..found
+        };
+        Ok((whole, camera.to_string(), shot))
+    }
+
     /// A new picture of `camera` for `job`, kept as the camera's last.
     pub(super) fn shot_from(
         &self,

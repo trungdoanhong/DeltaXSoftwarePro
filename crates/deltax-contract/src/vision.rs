@@ -1448,7 +1448,7 @@ pub struct FoundPart {
     pub kind_score: Option<f64>,
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct FrameOptions {
     /// Look for the job's parts.
@@ -1460,6 +1460,10 @@ pub struct FrameOptions {
     /// Scale the returned picture down to this width; coordinates stay in frame pixels.
     #[serde(default)]
     pub max_width: Option<u32>,
+    /// Which of the job's cameras takes the picture (`VisionJob::more_cameras`); `None`: its
+    /// first one.
+    #[serde(default)]
+    pub camera: Option<String>,
 }
 
 impl Default for FrameOptions {
@@ -1468,6 +1472,7 @@ impl Default for FrameOptions {
             detect: true,
             image: true,
             max_width: None,
+            camera: None,
         }
     }
 }
@@ -1636,6 +1641,15 @@ pub struct TeachProposal {
     /// few hundred), to show which edges it is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub edges: Vec<[f64; 2]>,
+    /// The parts like the sample on that picture, frame pixels, the unclear ones too: what
+    /// `found` counted, to show on the picture. Empty for a line of text.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub like: Vec<FoundPart>,
+}
+
+/// How many of the parts like a sample are clear.
+pub fn clear_count(like: &[FoundPart]) -> u32 {
+    like.iter().filter(|f| f.unclear.is_none()).count() as u32
 }
 
 /// What a program gets from one `detect`: the parts that may be picked, in pick order.

@@ -242,6 +242,7 @@ async fn learn_the_practice_parts_and_find_them_with_the_model() {
         detect: true,
         image: false,
         max_width: None,
+        camera: None,
     };
     let (mut found_total, mut expected_total) = (0, 0);
     for _ in 0..5 {

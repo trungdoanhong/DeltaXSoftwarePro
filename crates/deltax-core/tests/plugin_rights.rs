@@ -755,6 +755,7 @@ HTTPServer(("127.0.0.1", port), H).serve_forever()
         detect: true,
         image: false,
         max_width: None,
+        camera: None,
     };
 
     // Until the helper answers.
