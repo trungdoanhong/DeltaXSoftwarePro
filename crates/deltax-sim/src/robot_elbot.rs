@@ -117,6 +117,34 @@ struct Path {
 }
 
 impl Path {
+    /// Joint angles are linear in path distance between samples. Bound the peak
+    /// speed there by the cruise speed and both ramps (v² = v0² + 2 a s).
+    /// Check even the first interval and a straight wrist where J4/J6 can swing.
+    fn speed_error(&self, limits: &[f64; 6]) -> Option<String> {
+        let p = &self.profile;
+        let count = self.samples.len().checked_sub(1)?;
+        if count == 0 || p.dist <= 0.0 {
+            return None;
+        }
+        let step = p.dist / count as f64;
+        for (i, pair) in self.samples.windows(2).enumerate() {
+            let accelerating = (p.vs * p.vs + 2.0 * p.a * step * (i + 1) as f64).sqrt();
+            let braking = (p.ve * p.ve + 2.0 * p.a * step * (count - i) as f64).sqrt();
+            let peak = p.vp.min(accelerating).min(braking);
+            for (axis, &limit) in limits.iter().enumerate() {
+                let speed = (pair[1][axis] - pair[0][axis]).abs() * peak / step;
+                if speed > limit + 1e-6 {
+                    return Some(format!(
+                        "Unknown:Estimated J{} speed {speed:.2} deg/s exceeds {limit:.2} deg/s near {:.2}% of the move",
+                        axis + 1,
+                        100.0 * i as f64 / count as f64,
+                    ));
+                }
+            }
+        }
+        None
+    }
+
     fn joints_at(&self, seconds: f64) -> [f64; 6] {
         let last = self.samples.len() - 1;
         let k = if self.profile.dist > 0.0 {
@@ -207,6 +235,7 @@ struct Counters {
 }
 
 pub(crate) struct Elbot {
+    dry_run: bool,
     saved: Settings,
     s: Settings,
 
@@ -275,9 +304,10 @@ fn pose_of(q: [f64; 6]) -> ([f64; 3], [f64; 3]) {
 }
 
 impl Elbot {
-    pub fn new() -> Elbot {
+    pub fn new(dry_run: bool) -> Elbot {
         let s = Settings::factory();
         Elbot {
+            dry_run,
             saved: s.clone(),
             s,
             // ASSUMPTION: at power-on the arm stands at its home angles with its drives on;
@@ -368,6 +398,16 @@ impl Elbot {
         self.motion_stop = false;
     }
 
+    fn start_move(&mut self, t: Micros, cmd: &Queued, path: Path, out: &mut Outbox) {
+        if self.dry_run {
+            if let Some(error) = path.speed_error(&self.ebuf.dynamics.max_velocity) {
+                return self.error(cmd, out, &error);
+            }
+        }
+        let seconds = path.profile.duration();
+        self.start(t, cmd, Work::Move(path), seconds);
+    }
+
     fn start(&mut self, t: Micros, cmd: &Queued, work: Work, seconds: f64) {
         self.active = Some(Active {
             seq: cmd.seq,
@@ -399,7 +439,12 @@ impl Elbot {
         let travel = (0..6)
             .map(|i| (to[i] - self.q[i]).abs())
             .fold(0.0, f64::max);
-        let profile = Profile::plan(travel, m.f.min(MAX_JOINT_SPEED), m.a, m.s, m.e);
+        let feed = if self.dry_run {
+            m.f
+        } else {
+            m.f.min(MAX_JOINT_SPEED)
+        };
+        let profile = Profile::plan(travel, feed, m.a, m.s, m.e);
         Path {
             samples: vec![self.q, to],
             profile,
@@ -446,7 +491,7 @@ impl Elbot {
             .sum::<f64>();
         let mut profile = Profile::plan(length, m.f, m.a, m.s, m.e);
         let fastest = joint_travel / profile.duration().max(1e-9);
-        if fastest > MAX_JOINT_SPEED {
+        if !self.dry_run && fastest > MAX_JOINT_SPEED {
             profile = profile.slowed(fastest / MAX_JOINT_SPEED);
         }
         Ok(Path { samples, profile })
@@ -490,8 +535,7 @@ impl Elbot {
             m,
         ) {
             Ok(path) => {
-                let seconds = path.profile.duration();
-                self.start(t, cmd, Work::Move(path), seconds);
+                self.start_move(t, cmd, path, out);
             }
             Err(text) => self.error(cmd, out, text),
         }
@@ -564,8 +608,7 @@ impl Elbot {
         };
         match self.cartesian_path(&target, length, steps, at, m) {
             Ok(path) => {
-                let seconds = path.profile.duration();
-                self.start(t, cmd, Work::Move(path), seconds);
+                self.start_move(t, cmd, path, out);
             }
             Err(text) => self.error(cmd, out, text),
         }
@@ -639,8 +682,7 @@ impl Elbot {
                         // Arrive at exactly the angles asked for.
                         let last = path.samples.len() - 1;
                         path.samples[last] = to;
-                        let seconds = path.profile.duration();
-                        self.start(t, cmd, Work::Move(path), seconds);
+                        self.start_move(t, cmd, path, out);
                     }
                     Err(text) => self.error(cmd, out, text),
                 }
@@ -662,13 +704,11 @@ impl Elbot {
                 }
                 // ASSUMPTION: F of a joint move is degrees/s of the joint that turns most.
                 let path = self.joint_path(to, m);
-                let seconds = path.profile.duration();
-                self.start(t, cmd, Work::Move(path), seconds);
+                self.start_move(t, cmd, path, out);
             }
             28 => {
                 let path = self.joint_path([0.0; 6], self.s.home);
-                let seconds = path.profile.duration();
-                self.start(t, cmd, Work::Move(path), seconds);
+                self.start_move(t, cmd, path, out);
             }
             90 => {
                 self.absolute = true;
@@ -894,7 +934,7 @@ impl Elbot {
             self.rebooting_until = None;
             let saved = self.saved.clone();
             let q = self.q;
-            *self = Elbot::new();
+            *self = Elbot::new(self.dry_run);
             self.saved = saved.clone();
             self.s = saved;
             self.q = q;

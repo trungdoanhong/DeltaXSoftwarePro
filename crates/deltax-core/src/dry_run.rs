@@ -396,7 +396,7 @@ impl LinkOpener for TwinLinks {
                 Ok(deltax_link::modbus::open_simulated())
             }
             LinkConfig::Simulated { model } => {
-                let sim = Simulator::spawn(
+                let sim = Simulator::spawn_for_dry_run(
                     model,
                     SimOptions {
                         time_scale: 1.0,

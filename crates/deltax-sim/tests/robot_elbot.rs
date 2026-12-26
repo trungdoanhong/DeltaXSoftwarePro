@@ -20,6 +20,38 @@ fn flag(state: &str, key: &str) -> bool {
 }
 
 #[tokio::test(start_paused = true)]
+async fn dry_run_detects_a_fast_wrist_at_the_start_and_accepts_the_ready_approach() {
+    let sim = deltax_sim::Simulator::spawn_for_dry_run("elbot", Default::default()).unwrap();
+    let mut host = Host::new(sim.connect());
+    // Close to a straight wrist, the first few mm need a large turn of J4.
+    host.exchange("G07 X0.35 Y-0.04 Z0.09 W-0.13 U-0.39 R0.18 F20", "Ok")
+        .await;
+    let before = host.ask("Position").await;
+    let line = "G01 X-719 Y-291 Z937 W-162 U-3.84 V-178 F400";
+    let error = host.ask(line).await;
+    assert!(
+        error.contains("J4") && error.contains("250.00 deg/s"),
+        "{error}"
+    );
+    assert_eq!(host.ask("Position").await, before);
+    host.exchange("G07 X0 Y0 Z0 W0 U-90 R0 F20", "Ok").await;
+    host.exchange(line, "Ok").await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn dry_run_checks_joint_moves_before_clamping_and_respects_short_ramps() {
+    let sim = deltax_sim::Simulator::spawn_for_dry_run("elbot", Default::default()).unwrap();
+    let mut host = Host::new(sim.connect());
+    host.exchange("G07 X1 F300 A100", "Ok").await;
+    let error = host.ask("G07 X150 F300 A4000").await;
+    assert!(
+        error.contains("J1") && error.contains("180.00 deg/s"),
+        "{error}"
+    );
+    host.exchange("G07 R150 F300 A4000", "Ok").await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn it_answers_the_handshake_and_names_itself() {
     let (_simulator, mut host) = start("elbot", false);
     host.exchange("IsElbot", "YesElbot").await;

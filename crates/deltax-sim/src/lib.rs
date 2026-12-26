@@ -136,13 +136,22 @@ impl Simulator {
     ///
     /// `invalidArgument` for an unknown option or a `time_scale` that is not a positive number.
     pub fn spawn(model: &str, options: SimOptions) -> Result<Simulator> {
+        Self::start(model, options, false)
+    }
+
+    /// A program preview checks Elbot joint speeds before any simulated slowdown.
+    pub fn spawn_for_dry_run(model: &str, options: SimOptions) -> Result<Simulator> {
+        Self::start(model, options, true)
+    }
+
+    fn start(model: &str, options: SimOptions, dry_run: bool) -> Result<Simulator> {
         if !(options.time_scale.is_finite() && options.time_scale > 0.0) {
             return Err(Error::invalid(format!(
                 "time_scale must be a positive number, not {}",
                 options.time_scale
             )));
         }
-        let (id, device) = build(model, &options)?;
+        let (id, device) = build(model, &options, dry_run)?;
         let shared = engine::Shared::start(id.to_string(), device, options.time_scale)?;
         Ok(Simulator {
             inner: Arc::new(Handle { shared }),
@@ -215,7 +224,11 @@ pub fn open_link(model: &str, options: SimOptions) -> Result<OpenLink> {
 }
 
 /// Build the device for `<id>` or `<id>?key=value&key=value`.
-fn build(spec: &str, options: &SimOptions) -> Result<(&'static str, Box<dyn device::Device>)> {
+fn build(
+    spec: &str,
+    options: &SimOptions,
+    dry_run: bool,
+) -> Result<(&'static str, Box<dyn device::Device>)> {
     let (id, query) = match spec.split_once('?') {
         Some((id, query)) => (id, query),
         None => (spec, ""),
@@ -272,7 +285,7 @@ fn build(spec: &str, options: &SimOptions) -> Result<(&'static str, Box<dyn devi
         "x-encoder" => plain(Box::new(conveyor::Conveyor::new(
             conveyor::Persona::Encoder,
         )))?,
-        "elbot" => plain(Box::new(robot_elbot::Elbot::new()))?,
+        "elbot" => plain(Box::new(robot_elbot::Elbot::new(dry_run)))?,
         _ => plain(Box::new(slider::Slider::new(options.start_homed)))?,
     };
     Ok((id, device))
