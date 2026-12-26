@@ -1,7 +1,7 @@
 // The six-joint layout owns presentation and transient choices only. Device state,
 // motion guards, jog leases, project points and the 3D renderer are shared with Control.
-import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
-import { IconActivity, IconAdjustments, IconCircuitSwitchOpen, IconMapPin, IconTool } from "@tabler/icons-react";
+import { lazy, Suspense, useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { IconActivity, IconAdjustments, IconChevronDown, IconChevronUp, IconCircuitSwitchOpen, IconMapPin, IconTool } from "@tabler/icons-react";
 import { frameAxes, toolTipOf } from "../../api/armPose";
 import type { DeviceInfo, ProfileInfo, RobotState, Settings } from "../../api/types";
 import { Segmented } from "../../components/Segmented";
@@ -64,6 +64,9 @@ export function ArmWorkspace({ device, profile, robot, settings, actions, positi
   useEffect(() => { if (showPoints) setTab("teach"); }, [showPoints]);
   const [mode, setMode] = useState<"cartesian" | "joint">("cartesian");
   const joint = mode === "joint";
+  const modelId = useId();
+  const [showJogModel, setShowJogModel] = useState(false);
+  const folded = tab === "jog" && !showJogModel;
   const [user, setUser] = useState("");
   const frames = options.frames ?? [];
   const work = frames.find(f => f.name === user);
@@ -98,9 +101,17 @@ export function ArmWorkspace({ device, profile, robot, settings, actions, positi
   const trail = useTcpTrail(id, pos, toolTipOf(options.toolLength, options.toolOffset));
   const teaching = useTeaching(device, points, tab === "teach" && !!pos && !robot.moving && !warning && !moveReason);
   const { preview, sample, played } = teaching;
-  const select = (next: Tab) => { jog.cancel(); setTab(next); };
+  const select = (next: Tab) => {
+    jog.cancel();
+    if (next === "jog") {
+      setShowJogModel(false);
+      rootRef.current?.closest(".ctl-scroll")?.scrollTo({ top: 0 });
+      rootRef.current?.querySelector(".arm-side")?.scrollTo({ top: 0 });
+    }
+    setTab(next);
+  };
 
-  return <div className="arm-control" ref={rootRef}>
+  return <div className="arm-control" data-jog={tab === "jog"} ref={rootRef}>
     <div className="arm-status">
       {position}
       {!preview && home}
@@ -109,13 +120,14 @@ export function ArmWorkspace({ device, profile, robot, settings, actions, positi
       {(Object.keys(tabs) as Tab[]).map(key => {
         const Icon = tabs[key];
         return <button type="button" key={key} className="btn ghost" aria-pressed={tab === key}
+          title={t("arm." + key)} aria-label={t("arm." + key)}
           data-alert={key === "health" && !!(warning || edge)} onClick={() => select(key)}>
-          <Icon size={16} aria-hidden />{t("arm." + key)}
+          <Icon size={16} aria-hidden /><span>{t("arm." + key)}</span>
         </button>;
       })}
     </nav>
     <div className="arm-layout">
-      <section className="arm-scene">
+      <section className="arm-scene" data-folded={folded}>
         <div className="arm-bar">
           <span className={preview || !pos ? "chip warn" : "chip accent"}>
             {t(preview ? "arm.preview" : !pos ? "control.positionUnverified" :
@@ -123,18 +135,27 @@ export function ArmWorkspace({ device, profile, robot, settings, actions, positi
           </span>
           <span>{options.toolName ?? t("arm.tcp")} · {toolSet ? (options.toolLength ?? 0) + " mm" : t("arm.flange")}</span>
           {!preview && <label><input type="checkbox" checked={!!trail} onChange={e => trailUi.setOn(e.target.checked)} /> {t("arm.trail")}</label>}
+          {tab === "jog" && (
+            <button type="button" className="btn sm arm-model-toggle" aria-expanded={showJogModel}
+              aria-controls={modelId} onClick={() => { jog.cancel(); setShowJogModel(!showJogModel); }}>
+              {t(showJogModel ? "arm.hide3d" : "arm.show3d")}
+              {showJogModel ? <IconChevronUp size={16} aria-hidden /> : <IconChevronDown size={16} aria-hidden />}
+            </button>
+          )}
         </div>
-        <Suspense fallback={<Spinner />}>
-          <Robot3DView controlView profile={device.config.profile} profileName={profile.name}
-            geometry={profile.geometry ?? null} pos={sample ?? pos}
-            joints={sample ? sample.joints : pos ? robot.joints : null} moving={!preview && robot.moving}
-            ws={profile.workspace} points={points} axes={profile.axes}
-            cell={cell} effector={options.endEffector} toolLength={options.toolLength}
-            toolOffset={options.toolOffset} toolOn={sample ? sample.tool : robot.endEffector.on}
-            tcpAxes={tool && !joint && tab === "jog" ? "tool" : "robot"}
-            jogDirection={joint ? null : target}
-            jogBasis={joint || tab !== "jog" ? null : basis} trail={preview ? null : trail} playback={played} />
-        </Suspense>
+        <div className="arm-model" id={modelId}>
+          <Suspense fallback={<Spinner />}>
+            <Robot3DView controlView profile={device.config.profile} profileName={profile.name}
+              geometry={profile.geometry ?? null} pos={sample ?? pos}
+              joints={sample ? sample.joints : pos ? robot.joints : null} moving={!preview && robot.moving}
+              ws={profile.workspace} points={points} axes={profile.axes}
+              cell={cell} effector={options.endEffector} toolLength={options.toolLength}
+              toolOffset={options.toolOffset} toolOn={sample ? sample.tool : robot.endEffector.on}
+              tcpAxes={tool && !joint && tab === "jog" ? "tool" : "robot"}
+              jogDirection={joint ? null : target}
+              jogBasis={joint || tab !== "jog" ? null : basis} trail={preview ? null : trail} playback={played} />
+          </Suspense>
+        </div>
         <div className="arm-bar arm-scene-footer">
           <span className="arm-legend"><b>X</b> <b>Y</b> <b>Z</b></span>
           {tab === "jog" && <span className="arm-direction chip accent mono">{target && jogLabel(target)}</span>}
@@ -145,24 +166,26 @@ export function ArmWorkspace({ device, profile, robot, settings, actions, positi
       </section>
       <div className="arm-side scroll" key={tab}>
         {tab === "jog" && <>
-          <Segmented label={t("control.jog.title")} value={mode} onChange={setMode}
-            options={[{ value: "cartesian", label: t("arm.cartesian") }, { value: "joint", label: t("control.joints.title") }]} />
-          {!joint && <div className="arm-choice">
-            <span className="label">{t("control.jog.frame")}</span>
-            <select className="select" aria-label={t("control.jog.frame")} value={user ? "user:" + user : frame}
-              onChange={e => {
-                const value = e.target.value;
-                ui.setToolFrameJog(id, value === "tool");
-                setUser(value.startsWith("user:") ? value.slice(5) : "");
-              }}>
-              <option value="base">{t("control.jog.frame.base")}</option>
-              <option disabled={!toolSet} value="tool">{t("control.jog.frame.tool")} · TCP</option>
-              {!frames.length && <option disabled>{t("arm.user")}</option>}
-              {user && !work && <option value={"user:" + user}>{t("arm.frameMissing")}</option>}
-              {frames.map(f => <option key={f.name} value={"user:" + f.name}>{t("arm.user")} · {f.name}</option>)}
-            </select>
-            <button className="btn ghost sm" onClick={() => select("setup")}>{t("arm.setup")}</button>
-          </div>}
+          <div className="arm-jog-prefs">
+            <Segmented label={t("control.jog.title")} value={mode} onChange={setMode}
+              options={[{ value: "cartesian", label: t("arm.cartesian") }, { value: "joint", label: t("control.joints.title") }]} />
+            {!joint && <div className="arm-choice">
+              <span className="label">{t("control.jog.frame")}</span>
+              <select className="select" aria-label={t("control.jog.frame")} value={user ? "user:" + user : frame}
+                onChange={e => {
+                  const value = e.target.value;
+                  ui.setToolFrameJog(id, value === "tool");
+                  setUser(value.startsWith("user:") ? value.slice(5) : "");
+                }}>
+                <option value="base">{t("control.jog.frame.base")}</option>
+                <option disabled={!toolSet} value="tool">{t("control.jog.frame.tool")} · TCP</option>
+                {!frames.length && <option disabled>{t("arm.user")}</option>}
+                {user && !work && <option value={"user:" + user}>{t("arm.frameMissing")}</option>}
+                {frames.map(f => <option key={f.name} value={"user:" + f.name}>{t("arm.user")} · {f.name}</option>)}
+              </select>
+              <button className="btn ghost sm" onClick={() => select("setup")}>{t("arm.setup")}</button>
+            </div>}
+          </div>
           {joint ? <JointPad limits={limits} angles={robot.joints ?? null} jog={jog} reason={blocked} /> :
             <JogPad axes={profile.axes} jog={jog} reason={blocked} />}
           {jog.outOfReach && <p className="ctl-note" role="alert">{t("control.ready.outOfReach")}</p>}

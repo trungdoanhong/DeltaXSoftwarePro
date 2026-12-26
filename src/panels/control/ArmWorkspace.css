@@ -142,3 +142,90 @@
   .arm-tabs .btn { padding-inline: var(--gap-sm); }
   .arm-side .arm-range { flex-wrap: wrap; justify-content: center; }
 }
+
+/* Only fold the model where it would otherwise sit above the jog pad. */
+.arm-model { display: contents; }
+.arm-scene .arm-model-toggle { display: none; }
+@container ctl (max-width: 780px) {
+  .arm-scene .arm-model-toggle { display: inline-flex; min-height: 44px; }
+  .arm-scene[data-folded="true"] {
+    padding-block: var(--gap-xs);
+    gap: var(--gap-xs);
+  }
+  .arm-scene[data-folded="true"] .arm-model,
+  .arm-scene[data-folded="true"] .arm-bar label,
+  .arm-scene[data-folded="true"] .arm-scene-footer:not(:has(button)) { display: none; }
+  .arm-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .arm-tabs .btn { flex: none; }
+  .arm-side { gap: var(--gap-sm); padding-block: var(--gap-sm); }
+  .arm-side .ctl-jog-btn.flat { min-height: 44px; }
+}
+
+.arm-jog-prefs { display: contents; }
+@container ctl (max-width: 580px) {
+  .arm-tabs { justify-content: space-between; padding-inline: var(--gap-xs); }
+  .arm-tabs .btn { min-width: 44px; min-height: 44px; }
+  .arm-tabs .btn[aria-pressed="false"] span { display: none; }
+  .arm-side { padding-inline: var(--gap-xs); }
+  .arm-side .ctl-jog { gap: var(--gap-xs); }
+  .arm-side .ctl-jog-extra .ctl-jog-btn { width: clamp(44px, 50cqi - 118px, 58px); }
+  .arm-side .ctl-jog-extra .ctl-jog-axis { width: 1.3ch; }
+}
+@container ctl (max-width: 780px) {
+  .arm-jog-prefs {
+    display: flex;
+    align-items: center;
+    gap: var(--gap-sm);
+    flex-wrap: wrap;
+  }
+  .arm-jog-prefs .arm-choice { flex: 1; justify-content: flex-end; }
+  .arm-jog-prefs .select { flex: 1; min-width: 85px; max-width: 180px; }
+  .arm-jog-prefs .arm-choice button { display: none; }
+}
+@container ctl (max-width: 400px) {
+  .arm-jog-prefs .label { display: none; }
+  .arm-jog-prefs .ui-segmented button { padding-inline: var(--gap-sm); }
+}
+
+/* Landscape phones have room for two columns, but very little height. */
+@media (max-height: 540px) {
+  @container ctl (min-width: 600px) {
+    .arm-control[data-jog="true"] {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) clamp(335px, 55%, 400px);
+      grid-template-rows: auto auto 1fr;
+      flex: none;
+      min-height: auto;
+    }
+    .arm-control[data-jog="true"] .arm-layout { display: contents; }
+    .arm-control[data-jog="true"] .arm-side {
+      grid-column: 2;
+      grid-row: 1 / 4;
+      padding: var(--gap-xs);
+      gap: var(--gap-xs);
+      border-left: 1px solid var(--border);
+    }
+    .arm-control[data-jog="true"] .arm-tabs {
+      padding-inline: var(--gap-xs);
+      flex-wrap: nowrap;
+      overflow-x: auto;
+    }
+    .arm-control[data-jog="true"] .arm-tabs .btn { min-width: 44px; padding-inline: var(--gap-sm); }
+    .arm-control[data-jog="true"] .arm-tabs .btn[aria-pressed="false"] span { display: none; }
+    .arm-control[data-jog="true"] .arm-jog-prefs { display: flex; gap: var(--gap-xs); }
+    .arm-jog-prefs .arm-choice { flex: 1; min-width: 0; }
+    .arm-jog-prefs .arm-choice :is(button, .label) { display: none; }
+    .arm-jog-prefs .arm-choice select { min-width: 0; max-width: 100%; width: 100%; }
+    .arm-side .ctl-jog-extra .ctl-jog-btn { width: 46px; min-height: 44px; }
+    .arm-side .ctl-jog { gap: var(--gap-xs); }
+  }
+}
+@container ctl (max-width: 350px) {
+  .ctl-head:has(~ .ctl-scroll .arm-control) { padding-inline: var(--gap-xs); }
+  .arm-status, .arm-tabs, .arm-status .ctl-position { padding-block: 0; }
+  .arm-status { gap: var(--gap-xs); }
+  .arm-side { gap: var(--gap-xs); padding-top: var(--gap-xs); }
+}

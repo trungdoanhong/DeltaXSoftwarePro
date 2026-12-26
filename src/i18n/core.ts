@@ -6,6 +6,8 @@ export const core: Dicts = {
   en: {
     "arm.controls": "Arm controls",
     "arm.jog": "Jog",
+    "arm.show3d": "Show 3D",
+    "arm.hide3d": "Hide 3D",
     "arm.teach": "Teach",
     "arm.io": "I/O",
     "arm.setup": "Tool & frames",
@@ -639,6 +641,8 @@ export const core: Dicts = {
   vi: {
     "arm.controls": "Điều khiển tay máy",
     "arm.jog": "Di chuyển",
+    "arm.show3d": "Hiện 3D",
+    "arm.hide3d": "Ẩn 3D",
     "arm.teach": "Dạy điểm",
     "arm.io": "I/O",
     "arm.setup": "Dụng cụ và hệ trục",
