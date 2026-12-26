@@ -1,7 +1,7 @@
 // The API through the remote door: the same interface in the browser of a phone or laptop
 // on the cell's network. Calls go to `POST /api/call`, events come as server-sent events.
-// A browser must be paired once (a code shown at the app); it then is an operator, and an
-// engineer after the engineer password.
+// Browsers pair once or use an explicitly enabled LAN Operator session.
+// Engineer access still requires the password.
 // OWNER: lead (contract).
 import { makeApi, type Api, type Invoke } from "./commands";
 import type { AccessStatus, ApiError, CommandRecord, CoreEvent, DeviceId } from "./types";
@@ -14,7 +14,7 @@ export const isRemoteDoor =
 /** What a browser at the remote door does before and beside the API. */
 export interface RemoteSession {
   /** Is the app there, and is this browser paired with it? */
-  hello(): Promise<{ version: string; paired: boolean }>;
+  hello(): Promise<{ version: string; paired: boolean; directOperator?: boolean }>;
   /** Pair with the code shown at the app. Rejects with `permissionDenied` when it is wrong. */
   pair(code: string, name: string): Promise<AccessStatus>;
   /** Unpair this browser. */
@@ -102,7 +102,7 @@ function waitForTheApp() {
     remoteSession
       .hello()
       .then((hello) => {
-        if (!hello.paired) onUnpaired();
+        if (!hello.paired && !hello.directOperator) onUnpaired();
         else window.location.reload();
       })
       .catch(() => setTimeout(ask, RETRY_MS));
@@ -166,7 +166,14 @@ export const remoteApi: Api = makeApi({
 });
 
 export const remoteSession: RemoteSession = {
-  hello: () => request("/api/hello"),
+  async hello() {
+    const info = await request<{ version: string; paired: boolean; lanOperator?: boolean }>("/api/hello");
+    if (!info.paired && info.lanOperator && !new URLSearchParams(location.search).has("pair")) {
+      await request("/api/lan-operator", {});
+      return { ...info, directOperator: true };
+    }
+    return info;
+  },
   pair: (code, name) => request("/api/pair", { code, name }),
   forget: async () => {
     await request("/api/forget", {});

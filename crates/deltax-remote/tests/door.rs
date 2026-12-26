@@ -20,6 +20,10 @@ struct Cell {
 
 /// An engine without a window, its door open on a free port, with a tiny interface.
 async fn cell() -> Cell {
+    cell_with_lan(false).await
+}
+
+async fn cell_with_lan(lan: bool) -> Cell {
     let dir = tempfile::tempdir().expect("temp dir");
     let ui = dir.path().join("ui");
     std::fs::create_dir_all(ui.join("assets")).unwrap();
@@ -36,6 +40,9 @@ async fn cell() -> Cell {
         r#"{"safety":{"autoProbePorts":false}}"#,
     )
     .unwrap();
+    if lan {
+        std::fs::write(data.join("lan-operator.json"), r#""127.0.0.1""#).unwrap();
+    }
     let engine = Engine::with_dirs(data, dir.path().join("projects"))
         .await
         .expect("engine starts");
@@ -104,6 +111,9 @@ impl Browser {
             .post(format!("{}{path}", self.base))
             .header("content-type", "application/json")
             .body(body.to_string());
+        if path == "/api/lan-operator" {
+            request = request.header("origin", &self.base);
+        }
         if let Some(cookie) = &self.cookie {
             request = request.header("cookie", cookie);
         }
@@ -172,9 +182,77 @@ impl Browser {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn lan_operators_are_separate_temporary_browsers_without_pendant_grants() {
+    let cell = cell_with_lan(true).await;
+    let mut first = Browser::new(&cell);
+    let mut other = Browser::new(&cell);
+    for phone in [&mut first, &mut other] {
+        assert_eq!(phone.call("access_status", json!({})).await.0, 401);
+        let hello: Value =
+            serde_json::from_str(&phone.get("/api/hello").await.text().await.unwrap()).unwrap();
+        assert_eq!(hello["paired"], false);
+        assert_eq!(hello["lanOperator"], true);
+        let path = "/api/lan-operator";
+        let bad = phone
+            .client
+            .post(format!("{}{path}", phone.base))
+            .header("origin", "http://unrelated.example")
+            .send()
+            .await
+            .unwrap();
+        assert!(!bad.status().is_success());
+        assert_eq!(phone.post(path, json!({})).await.0, 200);
+        assert!(phone.cookie.is_some());
+        assert_eq!(
+            phone.ok("access_status", json!({})).await["role"],
+            "operator"
+        );
+        phone.ok("stop_all", json!({})).await;
+        assert_eq!(phone.get("/api/events").await.status(), 200);
+        for name in [
+            "remote_status",
+            "create_program",
+            "send_command",
+            "access_set_password",
+        ] {
+            assert_eq!(phone.refused(name, json!({})).await.0, 403);
+        }
+        assert_ne!(phone.call("pendant_output", json!({})).await.0, 200);
+    }
+    assert_ne!(first.cookie, other.cookie);
+    assert!(cell.door.status().await.devices.is_empty());
+    cell.engine
+        .access_set_password(None, Some("local-test-only"), manual())
+        .unwrap();
+    assert_eq!(
+        first
+            .ok("access_unlock", json!({"password":"local-test-only"}))
+            .await["role"],
+        "engineer"
+    );
+    assert_eq!(
+        other.ok("access_status", json!({})).await["role"],
+        "operator"
+    );
+    let stale = first.cookie.clone();
+    assert_eq!(first.post("/api/forget", json!({})).await.0, 200);
+    first.cookie = stale;
+    assert_eq!(first.call("access_status", json!({})).await.0, 401);
+    other.pair(&cell, "Panel").await;
+    assert_eq!(
+        other.ok("access_status", json!({})).await["device"],
+        "Panel"
+    );
+    assert_eq!(cell.door.status().await.devices.len(), 1);
+    cell.door.shutdown().await;
+    cell.engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn without_pairing_nothing_but_the_interface_is_answered() {
     let cell = cell().await;
     let mut stranger = Browser::new(&cell);
+    assert_eq!(stranger.post("/api/lan-operator", json!({})).await.0, 401);
 
     // The interface's files are there, and the page says it is behind the remote door.
     let page = stranger.get("/").await;

@@ -8,6 +8,7 @@ export async function start() {
   if (remoteSession) {
     remoteSession.onLink((connected) => useAccess.setState({ offline: !connected }));
     const hello = await remoteSession.hello();
+    if (hello.directOperator) return bootstrap({ directOperator: true });
     if (!hello.paired) {
       useAccess.setState({ needsPairing: true });
       return;

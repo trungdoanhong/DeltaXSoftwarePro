@@ -649,6 +649,10 @@ impl Engine {
         origin: CommandOrigin,
     ) -> Result<Vec<DeviceReconnect>> {
         self.ensure_control_allowed(&origin)?;
+        // A maintenance restart can leave links closed until a manual Connect.
+        if std::env::var_os("DELTAX_MAINTENANCE_NO_AUTO_CONNECT").is_some() {
+            return Ok(Vec::new());
+        }
         // "Check new ports automatically" is off: a port nobody knows is not opened.
         let known_only = !self.settings.get().safety.auto_probe_ports;
         let all = self.devices.devices();

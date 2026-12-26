@@ -4,9 +4,10 @@
 //! |---|---|---|
 //! | `GET /api/hello` | anyone | the app's name and version, and whether this browser is paired |
 //! | `POST /api/pair` `{code, name}` | anyone with the code | pairs the browser: sets its cookie |
-//! | `POST /api/call` `{name, args}` | paired | one call of the frontend contract |
-//! | `GET /api/events` | paired | the core's events, in batches (server-sent events) |
-//! | `POST /api/forget` | paired | unpairs this browser |
+//! | `POST /api/lan-operator` | configured local network | opens an in-memory browser session |
+//! | `POST /api/call` `{name, args}` | paired or LAN session | one call of the frontend contract |
+//! | `GET /api/events` | paired or LAN session | the core's events, in batches (server-sent events) |
+//! | `POST /api/forget` | paired or LAN session | forgets this browser |
 //! | `GET /phone` | anyone | the page a phone's page opens to connect (stage 39) |
 //! | `GET /phone/sheet.svg?square=` | anyone | the Delta X sheet to print, at true size |
 //! | `POST /api/phone/offer?code=` | anyone with the phone link's code | a phone's WebRTC offer |
@@ -25,13 +26,14 @@
 //! What it does not do: encrypt. Anyone who can listen on the network can read the traffic,
 //! the password included. The door is for a network you trust, not for the internet.
 
+mod lan;
 mod pendant;
 
 use crate::dispatch::{self, arg, reply};
 use crate::store::Store;
 use crate::{Asset, Assets};
 use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, State};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
@@ -84,6 +86,7 @@ struct ElbotConfirmation {
 pub(crate) struct Door {
     pub engine: Arc<Engine>,
     pub store: Store,
+    lan: lan::Lan,
     pub assets: Assets,
     pub headless: bool,
     /// Paired browser id → authenticated engineer session.
@@ -102,10 +105,12 @@ pub(crate) struct Door {
 impl Door {
     pub fn new(engine: Arc<Engine>, assets: Assets, headless: bool) -> Self {
         let store = Store::load(engine.data_dir());
+        let lan = lan::Lan::load(engine.data_dir(), headless);
         store.take_over_right_files();
         Self {
             engine,
             store,
+            lan,
             assets,
             headless,
             engineers: Mutex::new(HashMap::new()),
@@ -281,6 +286,7 @@ impl Drop for Server {
 pub(crate) fn router(door: Arc<Door>, cancel: CancellationToken) -> axum::Router {
     axum::Router::new()
         .route("/api/hello", get(hello))
+        .route("/api/lan-operator", post(lan::enter))
         .route("/api/pair", post(pair))
         .route("/api/call", post(call))
         .route("/api/events", get(events))
@@ -310,9 +316,12 @@ pub(crate) async fn serve(door: Arc<Door>, port: u16) -> std::io::Result<Server>
     let app = router(door, cancel.clone());
     let stop = cancel.clone();
     let task = tokio::spawn(async move {
-        let served = axum::serve(listener, app)
-            .with_graceful_shutdown(async move { stop.cancelled().await })
-            .await;
+        let served = axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(async move { stop.cancelled().await })
+        .await;
         if let Err(e) = served {
             tracing::warn!("remote door ended: {e}");
         }
@@ -502,7 +511,11 @@ fn session_cookie(token: &str, max_age: u64) -> HeaderValue {
 
 // ───────────────────────────── handlers ─────────────────────────────
 
-async fn hello(State(shared): Ctx, headers: HeaderMap) -> Response {
+async fn hello(
+    State(shared): Ctx,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
     let info = shared.door.engine.app_info();
     json_response(
         StatusCode::OK,
@@ -510,6 +523,7 @@ async fn hello(State(shared): Ctx, headers: HeaderMap) -> Response {
             "app": "Delta X Software Pro",
             "version": info.version,
             "paired": paired(&shared.door, &headers).is_some(),
+            "lanOperator": shared.door.lan_peer(peer, &headers).is_some(),
         }),
     )
 }
@@ -545,14 +559,18 @@ async fn pair(State(shared): Ctx, headers: HeaderMap, body: Bytes) -> Response {
     }
 }
 
-async fn forget(State(shared): Ctx, headers: HeaderMap) -> Response {
+async fn forget(
+    State(shared): Ctx,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
     if !same_origin(&headers) {
         return cross_origin();
     }
-    let Some(device) = paired(&shared.door, &headers) else {
+    let Some(device) = shared.door.browser(peer, &headers) else {
         return not_paired();
     };
-    if let Err(error) = shared.door.remove_device(&device.id) {
+    if let Err(error) = shared.door.forget_browser(&device.id) {
         return refused(&error);
     }
     tracing::info!(device = %device.name, "a browser unpaired itself");
@@ -563,12 +581,17 @@ async fn forget(State(shared): Ctx, headers: HeaderMap) -> Response {
     response
 }
 
-async fn call(State(shared): Ctx, headers: HeaderMap, body: Bytes) -> Response {
+async fn call(
+    State(shared): Ctx,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
     if !same_origin(&headers) {
         return cross_origin();
     }
     let door = &shared.door;
-    let Some(device) = paired(door, &headers) else {
+    let Some(device) = door.browser(peer, &headers) else {
         return not_paired();
     };
     let outcome = async {
@@ -809,8 +832,12 @@ async fn answer(
     }
 }
 
-async fn events(State(shared): Ctx, headers: HeaderMap) -> Response {
-    let Some(device) = paired(&shared.door, &headers) else {
+async fn events(
+    State(shared): Ctx,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(device) = shared.door.browser(peer, &headers) else {
         return not_paired();
     };
     let (tx, rx) = mpsc::channel::<std::result::Result<Event, Infallible>>(16);
@@ -909,7 +936,7 @@ async fn forward(
                 Err(e) => tracing::error!(error = %e, "resync failed"),
             }
         }
-        if !door.store.is_paired(&device) {
+        if !door.store.is_paired(&device) && !door.lan.active(&device) {
             return;
         }
         for event in &batch {

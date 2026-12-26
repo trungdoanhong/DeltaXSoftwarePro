@@ -81,7 +81,7 @@ function onBatch(batch: CoreEvent[]) {
   else if (operatorChanged) void api.operatorSetup().then((operator) => useApp.setState({ operator }), ui.toastError);
 }
 
-export async function bootstrap() {
+export async function bootstrap({ directOperator = false } = {}) {
   // The window opens while the core is still starting (macOS may be asking for access to
   // Documents): the loading screen stays until it is up.
   await api.waitUntilReady();
@@ -124,5 +124,6 @@ export async function bootstrap() {
   if (who.door === "remote") watchRemoteRole();
   useApp.setState({ ready: true });
   // The devices of the project connect again (the window is already usable meanwhile).
-  void connectProjectDevices();
+  // Opening a LAN link must not reconnect devices the operator disconnected.
+  if (!directOperator) void connectProjectDevices();
 }

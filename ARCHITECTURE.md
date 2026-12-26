@@ -281,6 +281,15 @@ dry-runs the ones that move a robot on a simulated Delta X 3.
     of the doors, allowing a detector's command). `deltax-core/tests/policy.rs` reads
     `commands.ts` and the methods of `Engine`, and fails when one has no row or does not take
     its caller. An operator's `device_action` is `home` only.
+  - **Direct Operator access** is off by default. For a trusted headless installation,
+    `<data dir>/lan-operator.json` may contain the server's private IPv4 address as a JSON
+    string. Restart to apply or remove the file and restart to disable. Browsers using
+    that address and port from the same /24 can start a 12-hour in-memory session with
+    `POST /api/lan-operator`. Everyone on that network (including clients behind a local
+    NAT) can Home and Run. Sessions are tied to the peer address and browser cookie.
+    Engineer still needs the password. Use `/?pair=1` for permanent pairing.
+    `DELTAX_MAINTENANCE_NO_AUTO_CONNECT=1` suppresses automatic device connections
+    during a maintenance restart without changing project settings.
   - **Extra rights** (`PairedDevice.grants`: `jog`, `outputs`, `motors`, `teach`, `link`,
     `programs`) let an Elbot pendant do more without the password. They are kept with the
     pairing in `remote.json`, given by an engineer in Settings → Access, and one device at a
