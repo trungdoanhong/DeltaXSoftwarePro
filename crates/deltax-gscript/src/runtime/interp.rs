@@ -1792,9 +1792,9 @@ impl Interp {
         .await
     }
 
-    /// `MOVE #Point [F<feed>]`: the G-code line, when the point resolves.
+    /// `MOVE #Point [XYZ] [F<feed>]`: the G-code line, when the point resolves.
     async fn move_shortcut(&mut self, point: &str, rest: &[String]) -> Res<Option<String>> {
-        let (target, turn) = if point.starts_with('#') {
+        let (target, mut turn) = if point.starts_with('#') {
             let name = point.trim_start_matches('#').trim();
             let value = self.read_value(name);
             let turn = match &value {
@@ -1820,6 +1820,12 @@ impl Interp {
             index += 1;
             if token.starts_with(';') {
                 break;
+            }
+            // XYZ applies to this move only. Omit W/U/V so the controller
+            // retains the current orientation without a pose readback.
+            if token.eq_ignore_ascii_case("XYZ") {
+                turn = None;
+                continue;
             }
             let Some(mut text) = strip_keyword(token, "F").map(str::to_string) else {
                 continue;

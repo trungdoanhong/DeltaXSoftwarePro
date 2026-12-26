@@ -225,11 +225,50 @@ async fn plugin_example_needs_its_plugin() {
     assert!(rig.sent().is_empty());
 }
 
+// Extend the tour without modifying the examples from the legacy application.
+const NAMED_MOVES: &str = "MOVE #A0 XYZ F100\n\
+                           MOVE #A0 ; XYZ in a comment has no effect\n\
+                           #Speed = 55\n\
+                           MOVETO #A0 xyz F[#Speed]\n\
+                           MOVE #A0 XYZ\n\
+                           MOVE #A0 F100\n";
+
+#[tokio::test(start_paused = true)]
+async fn xyz_keeps_the_current_tool_orientation_for_one_move_only() {
+    let rig = Rig::new();
+    rig.gateway.add_device("robot0", DeviceKind::Robot);
+    rig.gateway.update_device("robot0", |info| {
+        info.config.profile = "elbot".into();
+        info.state.robot = Some(RobotState {
+            absolute: true,
+            ..RobotState::default()
+        });
+    });
+    let pose = Point3 {
+        w: Some(-150.0),
+        u: Some(0.0),
+        v: Some(90.0),
+        ..Point3::at(10.0, 600.0, 350.0)
+    };
+    rig.vars.set("A0", VarValue::Point3(pose), true).unwrap();
+    rig.run_ok("named_moves", NAMED_MOVES).await;
+    assert_eq!(
+        rig.sent(),
+        vec![
+            "robot0:G01 X10.000 Y600.000 Z350.000 F100.000",
+            "robot0:G01 X10.000 Y600.000 Z350.000 W-150.000 U0.000 V90.000",
+            "robot0:G01 X10.000 Y600.000 Z350.000 F55.000",
+            "robot0:G01 X10.000 Y600.000 Z350.000",
+            "robot0:G01 X10.000 Y600.000 Z350.000 W-150.000 U0.000 V90.000 F100.000",
+        ]
+    );
+}
+
 /// The tour is the inventory of the language: every keyword, function and primitive the
 /// reference lists has an example there.
 #[test]
 fn command_tour_covers_the_reference() {
-    let mut examples = String::new();
+    let mut examples = String::from(NAMED_MOVES);
     for (name, source) in programs() {
         if !name.starts_with("gscript-command-tour/") {
             continue;
@@ -289,7 +328,7 @@ fn command_tour_covers_the_reference() {
         assert!(!item.signature.is_empty() && !item.summary.is_empty());
         assert!(item.example.is_some(), "{} has no example", item.name);
     }
-    assert_eq!((keywords, functions, primitives), (31, 43, 26));
+    assert_eq!((keywords, functions, primitives), (32, 43, 26));
 }
 
 // ───────────────────────────── Command tour ─────────────────────────────

@@ -4,7 +4,7 @@ use crate::syntax::{PrimitiveKind, PRIMITIVES};
 use deltax_contract::{ReferenceCategory, ReferenceItem};
 
 /// name, signature, summary, example
-const KEYWORDS: [(&str, &str, &str, &str); 31] = [
+const KEYWORDS: [(&str, &str, &str, &str); 32] = [
     (
         "IF",
         "IF condition [THEN statement]",
@@ -166,6 +166,12 @@ const KEYWORDS: [(&str, &str, &str, &str); 31] = [
         "SELECT deviceId",
         "Make a device the target of the lines without a device prefix that follow, and the default of its family. A line with a device prefix (conveyor0 M311 50) does the same: plain G-code after it goes to that device until another prefix or SELECT, so write SELECT robot0 (or robot0 G01 ...) to send moves to the robot again. M-codes of a family go to that family's default: M310-M315 conveyor, M316-M319 and M422 encoder, M320-M323 slider.",
         "conveyor0 M311 50\nSELECT robot0\nG28",
+    ),
+    (
+        "MOVE",
+        "MOVE #Point [XYZ] [F<feed>]",
+        "Move in a straight line to a named point in G90. Elbot uses the taught tool orientation when W, U and V are all present. Add XYZ to keep the current orientation for this move. In G91 the coordinates are relative offsets.",
+        "MOVE #A0 XYZ F100",
     ),
     (
         "SYNC",
@@ -492,7 +498,7 @@ mod tests {
         let items = items();
         let count =
             |category: ReferenceCategory| items.iter().filter(|i| i.category == category).count();
-        assert_eq!(count(ReferenceCategory::Keyword), 31);
+        assert_eq!(count(ReferenceCategory::Keyword), 32);
         assert_eq!(count(ReferenceCategory::Primitive), 26);
         assert_eq!(count(ReferenceCategory::Function), 16 + 25 + 2);
         let mut names = HashSet::new();
