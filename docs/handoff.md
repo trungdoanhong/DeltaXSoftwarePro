@@ -11,8 +11,8 @@ unless the owner explicitly authorizes a push.
 | Snapshot at handoff | What it contains |
 | --- | --- |
 | Published [1.0.0-beta.8](https://github.com/trungdoanhong/DeltaXSoftwarePro/releases/tag/v1.0.0-beta.8) | GitHub Latest on 2026-12-23. Tag `v1.0.0-beta.8` and remote `main` both resolved to `8a4f761` at handoff. |
-| Local application code | `c050e5f`, `14e0b65`, the packing wizard change, its guide and the consolidation below follow the tag on local `main`. All still report beta.8. A fresh clone of GitHub misses these changes and this handoff update. |
-| Local Dev bundle | Rebuilt offline from `ec5b82c` on 2026-12-26; reports beta.8 and holds the consolidation. Verified the ad hoc signature, version and embedded frontend, and that it serves its interface without a window from an empty data folder. Its window was not opened. The copy it replaced is beside it, marked `2026-12-26 06h57, before consolidation` (built from `387902e`). |
+| Local application code | `c050e5f`, `14e0b65`, the packing wizard change, its guide and the consolidation below follow the tag; `origin/main` is at `043541a` and has them. The Vision panel work (`ea9c686`, `441cc12`) and this handoff update are on local `main` only. All still report beta.8. |
+| Local Dev bundle | Rebuilt offline from `441cc12` on 2026-12-26; reports beta.8 and holds the consolidation and the Vision panel work. Verified the ad hoc signature, version and embedded frontend, and that it serves its interface without a window from an empty data folder. Its window was not opened. The copy it replaced is beside it, marked `2026-12-26 16h43, before vision fixes` (built from `ec5b82c`). |
 | Plugin source | Weld 0.4.5, Paint 0.1.2 and Print 0.1.2 in their manifests. Installed copies and store versions need separate verification. |
 
 Continue in the existing checkout to retain local work. Run `git status -sb`,
@@ -25,7 +25,7 @@ individual sessions. This snapshot supersedes their branch and release status.
 
 The owner asked for a review of the Vision panel on the Dev app, then to fix everything it
 named. The [changelog](../CHANGELOG.md) lists it under *Vision panel*. Not pushed; the Dev
-bundle above does not have it.
+bundle above has it.
 
 - **In the core:** `FrameOptions.camera` takes the picture of any camera of a job and refuses
   one the job does not use; `TeachProposal.like` gives the parts like a sample. Reading a part
@@ -47,7 +47,7 @@ bundle above does not have it.
 The owner asked whether the design holds together, then to fix what the answer named.
 `git log 5de798a..HEAD` has one commit for each group, with its reason. The
 [changelog](../CHANGELOG.md) says what users notice and the
-[decisions](engineering/decisions.md) 07 to 14 say why. Nothing is pushed.
+[decisions](engineering/decisions.md) 07 to 14 say why. Pushed to `origin/main`.
 
 - **One place for each rule.** Who may do what:
   [policy.rs](../crates/deltax-core/src/policy.rs). Whether anything may move:
@@ -117,7 +117,7 @@ The owner asked whether the design holds together, then to fix what the answer n
   panel with `staysBeside` is not covered by Vision, which otherwise takes the
   whole dock. The guide says that the cycle was tested on simulators only: change
   that line after the hardware session. The Structured Text example was not run on
-  a PLC. The local Dev bundle above does not contain the guide yet.
+  a PLC. The local Dev bundle above contains the guide.
 
 ### Reproduce the checks
 
