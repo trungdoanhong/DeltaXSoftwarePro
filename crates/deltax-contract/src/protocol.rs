@@ -7,8 +7,8 @@
 //! received line ─────on_line──▶ LineClass (ack / data / error / unsolicited) + state update
 //! ```
 
-use crate::error::Error;
 use crate::error::Result;
+use crate::error::{Error, ErrorCode};
 use crate::types::{
     Axis, CommandOrigin, DeviceAction, DeviceIdentity, DeviceKind, DeviceOptions, DeviceState,
     FollowSegment, FollowTarget, ProfileInfo, ReferenceItem, SafetySettings,
@@ -182,6 +182,14 @@ pub trait Protocol: Send + Sync {
     fn encode_hold_end(&self, start: &DeviceState, ctx: &EncodeCtx<'_>) -> Result<Vec<Outgoing>> {
         let _ = (start, ctx);
         Ok(Vec::new())
+    }
+
+    /// What a refusal ([`LineClass::Error`]) means, from the device's own words: a robot that
+    /// answers "I cannot get there" is `outOfWorkspace`, as when the app sees it first.
+    /// The default: `deviceRejected`.
+    fn refusal(&self, message: &str) -> ErrorCode {
+        let _ = message;
+        ErrorCode::DeviceRejected
     }
 
     /// A line written again and again while `line` is in flight, and how often (ms): the

@@ -120,6 +120,25 @@ fn moves_carry_the_six_axes_and_their_motion() {
 }
 
 #[test]
+fn only_a_pose_the_arm_cannot_get_to_is_out_of_reach() {
+    let rig = homed();
+    for (reply, code) in [
+        (
+            "Unknown:DesiredPoint is outside the moving area!",
+            ErrorCode::OutOfWorkspace,
+        ),
+        (
+            "Unknown:Linear move is unreachable or discontinuous!",
+            ErrorCode::OutOfWorkspace,
+        ),
+        ("Unknown:Motors disabled", ErrorCode::DeviceRejected),
+        ("Unknown:Gcode!", ErrorCode::DeviceRejected),
+    ] {
+        assert_eq!(rig.protocol.refusal(reply), code, "{reply}");
+    }
+}
+
+#[test]
 fn motors_off_and_the_stored_settings_are_the_operators() {
     let rig = homed();
     let off = DeviceAction::SetMotors { enabled: false };

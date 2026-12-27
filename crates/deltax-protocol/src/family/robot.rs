@@ -185,6 +185,12 @@ pub(crate) trait Dialect: Send + Sync {
     fn reports_drives(&self) -> bool {
         false
     }
+
+    /// The robot's words for "I cannot get there from here".
+    fn refuses_reach(&self, message: &str) -> bool {
+        let _ = message;
+        false
+    }
 }
 
 mod buffer;
@@ -2176,6 +2182,14 @@ impl Protocol for Robot {
     /// speed. The working values go back at the end ([`Protocol::encode_hold_end`]).
     fn firmware_jog_heartbeat_ms(&self) -> Option<u64> {
         self.def.jog.as_ref().map(|jog| jog.every_ms)
+    }
+
+    fn refusal(&self, message: &str) -> ErrorCode {
+        if self.dialect.refuses_reach(message) {
+            ErrorCode::OutOfWorkspace
+        } else {
+            ErrorCode::DeviceRejected
+        }
     }
 
     fn keep_alive(&self, line: &str) -> Option<(String, u64)> {

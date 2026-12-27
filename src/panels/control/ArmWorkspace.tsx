@@ -17,7 +17,7 @@ import { jogLabel } from "./jog";
 import { JogPad, JointPad } from "./JogPad";
 import { ArmHealth } from "./ArmHealth";
 import { ArmTeaching, useTeaching } from "./ArmTeaching";
-import { armWarning, nearLimit } from "./armControl";
+import { armWarning, nearLimit, wristStraight } from "./armControl";
 import { taughtPoints } from "./points";
 import { useJog, useJogKeys } from "./useJog";
 import type { DeviceActions } from "./useDeviceActions";
@@ -189,7 +189,7 @@ export function ArmWorkspace({ device, profile, robot, settings, actions, positi
           </div>
           {joint ? <JointPad limits={limits} angles={robot.joints ?? null} jog={jog} reason={blocked} /> :
             <JogPad axes={profile.axes} jog={jog} reason={blocked} />}
-          {jog.outOfReach && <p className="ctl-note" role="alert">{t("control.ready.outOfReach")}</p>}
+          {jog.outOfReach && <p className="ctl-note" role="alert">{t(!joint && wristStraight(robot.joints) ? "control.ready.straight" : "control.ready.outOfReach")}</p>}
           <div className="arm-options" data-task="jog">
             {!joint && <Choice label={t("control.jog.step")} values={values([0.2, 1, 5, 10], step)} value={step} change={setStep} unit="mm" />}
             <Choice label={t("control.jog.step")} values={[0.2, 1, 5, 10]} value={angle} change={setAngle} unit="°" />

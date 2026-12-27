@@ -43,6 +43,11 @@ project. Local only, in no bundle yet.
   above the panels ([TaskStrip.tsx](../src/components/TaskStrip.tsx),
   [corners.ts](../src/features/paths/corners.ts)), not a dialog, so Esc is STOP there. Checked the
   same way: three corners taught by jogging the simulated Elbot, the program saved, Esc.
+- **An arm's "I cannot get there" is `outOfWorkspace`:** `Protocol::refusal` gives a refusal its
+  code from the robot's own words, so a step reads like a hold. `refusedMove` in
+  [armControl.ts](../src/panels/control/armControl.ts) names Ready pose when joint 5 is within
+  10° of straight. The simulator refuses X and V at Home, and V up to 6°; the real arm's limits
+  are not known.
 - **Left as it is:** installed plugins do not run in a browser.
 
 ## Vision panel, 2026-12-26

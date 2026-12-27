@@ -361,7 +361,8 @@ function complete(device: DeviceId, job: Job) {
   rt.inFlight = null;
   if (result.rejected) {
     const error: ApiError = {
-      code: "deviceRejected",
+      // An arm's "I cannot get there" is the core's outOfWorkspace.
+      code: result.replies.at(-1)?.includes("outside the moving area") ? "outOfWorkspace" : "deviceRejected",
       message: `${device} answered "${result.replies.at(-1) ?? ""}" to "${job.record.text}"`,
     };
     saveRecord(job, { state: "failed", replies: result.replies, error, finishedAt: now() });

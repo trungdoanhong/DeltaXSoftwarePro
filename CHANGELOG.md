@@ -54,6 +54,9 @@ robot.
   row above the panels: jog in Control, press **Here** for each corner, then go back to the dialog
   with everything as it was. The same on a computer. **Here** now waits until the robot is homed
   and stands still.
+- After Home the Elbot's wrist is straight and it refuses moves along X and turns V. A step, **Go to**
+  or a taught point refused there now says to press **Ready pose** first, instead of "The device
+  rejected the command". Any other place the arm cannot get to is reported as out of reach.
 - The operator screen in a browser says how an engineer gets in, also when nothing is set to run,
   and its top fits one line on a phone.
 - After a reload, the list of panels names each plugin again instead of "Plugins".

@@ -43,4 +43,11 @@ impl Dialect for Elbot {
     fn reports_drives(&self) -> bool {
         true
     }
+
+    /// Outside the reach or a joint limit, or a straight line the joints cannot follow
+    /// (Home's straight wrist). Nothing has moved.
+    fn refuses_reach(&self, message: &str) -> bool {
+        message.contains("DesiredPoint is outside the moving area")
+            || message.contains("Linear move is unreachable or discontinuous")
+    }
 }

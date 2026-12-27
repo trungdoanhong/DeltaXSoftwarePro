@@ -310,6 +310,7 @@ export const core: Dicts = {
     "control.ready": "Ready pose",
     "control.ready.hint": "Tool straight down, ready to work: every joint goes to its angle ({angles}°). Moves along X Y Z and turns of the tool go smoothly from here, not from Home's straight wrist.",
     "control.ready.outOfReach": "The arm cannot go that way from this pose. Press Ready pose, then try again.",
+    "control.ready.straight": "The wrist is straight, as after Home, so the arm cannot make this move. Press Ready pose first, then move.",
     "control.joints.title": "Joints",
     "control.joints.hint":
       "Click for one step (G07). Hold to turn at the selected speed. Release to stop.",
@@ -951,6 +952,7 @@ export const core: Dicts = {
     "control.ready": "Tư thế làm việc",
     "control.ready.hint": "Dụng cụ chúc thẳng xuống, sẵn sàng làm việc: mọi khớp về góc của nó ({angles}°). Từ đây di chuyển theo X Y Z và xoay dụng cụ đều trơn tru, khác với cổ tay thẳng ở tư thế gốc.",
     "control.ready.outOfReach": "Cánh tay không đi được hướng đó từ tư thế này. Bấm Tư thế làm việc rồi thử lại.",
+    "control.ready.straight": "Cổ tay đang duỗi thẳng như sau khi về gốc nên cánh tay không đi được như vậy. Hãy bấm Tư thế làm việc trước, rồi di chuyển.",
     "control.joints.title": "Khớp",
     "control.joints.hint":
       "Bấm để quay một bước (G07). Giữ để quay với tốc độ đã chọn. Nhả nút để dừng.",

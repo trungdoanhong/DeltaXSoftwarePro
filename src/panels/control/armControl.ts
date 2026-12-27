@@ -1,10 +1,23 @@
 import type { AxisRange, RobotState } from "../../api/types";
+import { hasCode } from "../../api/errors";
 import { hasTurn, type TaughtPoint } from "./points";
 
 export function nearLimit(limit: AxisRange, angle?: number) {
   if (angle == null) return false;
   const margin = (limit.max - limit.min) * 0.05;
   return angle <= limit.min + margin || angle >= limit.max - margin;
+}
+
+/** Joint 5 this near 0 (degrees): a straight wrist, as after Home, from which the arm refuses some straight moves. */
+const STRAIGHT_WRIST = 10;
+
+export function wristStraight(joints?: readonly number[] | null) {
+  return joints?.length === 6 && Math.abs(joints[4]) < STRAIGHT_WRIST;
+}
+
+/** What to do about a move the robot refused because it cannot get there, when the arm's pose is why. */
+export function refusedMove(error: unknown, robot?: Pick<RobotState, "joints"> | null) {
+  return hasCode(error, "outOfWorkspace") && wristStraight(robot?.joints) ? "control.ready.straight" : null;
 }
 
 export function driveStatus(word?: number | null) {

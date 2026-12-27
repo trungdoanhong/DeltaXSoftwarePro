@@ -4,7 +4,11 @@ import { taskReporter } from "../../workspace/tasks";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 import type { DeviceAction, DeviceId } from "../../api/types";
+import { toApiError } from "../../api/errors";
+import { t } from "../../i18n";
+import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
+import { refusedMove } from "./armControl";
 
 export interface DeviceActions {
   /** Send an action; resolves to false when the core rejected it (already shown as a toast). */
@@ -32,7 +36,9 @@ export function useDeviceActions(device: DeviceId): DeviceActions {
       if (key === "ready" || key === "home") record(key, device);
       return true;
     } catch (e) {
-      ui.toastError(e);
+      const why = refusedMove(e, useApp.getState().devices[device]?.state.robot);
+      if (why) ui.toast("error", t(why), toApiError(e).message);
+      else ui.toastError(e);
       return false;
     } finally {
       if (mounted.current) {

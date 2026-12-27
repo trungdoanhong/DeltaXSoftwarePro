@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RobotState } from "../../api/types";
-import { armWarning, driveStatus, nearLimit, teachingSource } from "./armControl";
+import { armWarning, driveStatus, nearLimit, refusedMove, teachingSource } from "./armControl";
 
 describe("arm controls", () => {
   const point = { x: 1, y: 2, z: 3, w: 180, u: 0, v: -10 };
@@ -25,6 +25,17 @@ describe("arm controls", () => {
     const limit = { min: -85, max: 135 };
     expect([undefined, -74, -73, 0, 123, 124].map(q => nearLimit(limit, q)))
       .toEqual([false, true, false, false, false, true]);
+  });
+
+  it("sends a refused move to the ready pose only when the straight wrist is why", () => {
+    const refused = { code: "outOfWorkspace", message: "" };
+    const at = (j5: number) => ({ joints: [0, 0, 0, 0, j5, 0] });
+    expect(refusedMove(refused, at(0))).toBe("control.ready.straight");
+    expect(refusedMove(refused, at(-6))).toBe("control.ready.straight");
+    expect(refusedMove(refused, at(-90))).toBeNull();
+    expect(refusedMove(refused, { joints: null })).toBeNull();
+    expect(refusedMove(refused, { joints: [0, 0, 0] })).toBeNull();
+    expect(refusedMove({ code: "timeout", message: "" }, at(0))).toBeNull();
   });
 
   it("does not infer a trustworthy reference from Home alone", () => {

@@ -659,10 +659,12 @@ async fn from_the_ready_pose_every_axis_jogs_and_the_tool_turns_past_half_a_turn
         distance,
         feed: None,
     };
-    assert!(engine
+    // The step says so with the same code as the hold below, not "rejected".
+    let step = engine
         .device_action(&id, jog(Axis::X, 5.0), manual())
         .await
-        .is_err());
+        .unwrap_err();
+    assert_eq!(step.code, ErrorCode::OutOfWorkspace, "{step:?}");
     // Held, X+ is ended by the arm at once; the next pulse says why instead of nothing.
     let lease = engine
         .jog_start(
