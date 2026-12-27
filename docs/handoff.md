@@ -48,6 +48,9 @@ project. Local only, in no bundle yet.
   [armControl.ts](../src/panels/control/armControl.ts) names Ready pose when joint 5 is within
   10° of straight. The simulator refuses X and V at Home, and V up to 6°; the real arm's limits
   are not known.
+- **A phone pairs by scanning:** `PairingCode.links` has a QR code for each address
+  (`pairing_links` in the remote door's server). The code is after the `#`, so it is in no request;
+  the page takes it out of the address before it uses it.
 - **Left as it is:** installed plugins do not run in a browser.
 
 ## Vision panel, 2026-12-26

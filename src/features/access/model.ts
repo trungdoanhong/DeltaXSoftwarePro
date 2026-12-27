@@ -31,6 +31,19 @@ export function codeInGroups(code: string): string {
 /** Digits in a pairing code. */
 export const CODE_DIGITS = 6;
 
+/** The code in the link a scanned picture opens (`/?pair#pair=123456`), or null. */
+export function codeInLink(hash: string): string | null {
+  return /^#pair=(\d{6})$/.exec(hash)?.[1] ?? null;
+}
+
+/** The page's address without what the scanned link added, so that a bookmark of it stays good. */
+export function withoutPairing(href: string): string {
+  const url = new URL(href);
+  url.searchParams.delete("pair");
+  if (codeInLink(url.hash)) url.hash = "";
+  return url.pathname + url.search + url.hash;
+}
+
 /** A key of the pairing screen's own number pad: a digit, the last digit off, or all off. */
 export type PadKey = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "back" | "clear";
 

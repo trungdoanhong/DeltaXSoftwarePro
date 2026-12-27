@@ -7,6 +7,7 @@ import type { Api } from "../commands";
 import type { RemoteSession } from "../remote";
 import type { AccessStatus, PairedDevice, RemoteStatus, Role } from "../types";
 import { DEVICE_GRANTS } from "../../features/access/model";
+import { fakeQr } from "./phone";
 import { db, delay, emit, fail, now } from "./state";
 
 type Slice = Pick<
@@ -162,7 +163,8 @@ export const accessMock: Slice = {
   },
   remoteStartPairing: async () => {
     engineerOnly();
-    pairing = { code: MOCK_PAIRING_CODE, expiresAt: now() + PAIRING_MS };
+    pairing = { code: MOCK_PAIRING_CODE, expiresAt: now() + PAIRING_MS, links: [] };
+    pairing.links = remote().urls.map((url) => ({ url, qrSvg: fakeQr(`${url}/?pair#pair=${MOCK_PAIRING_CODE}`) }));
     return remote();
   },
   remoteCancelPairing: async () => {

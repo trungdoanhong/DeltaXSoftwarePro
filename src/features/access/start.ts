@@ -3,6 +3,10 @@
 import { remoteSession } from "../../api";
 import { bootstrap } from "../../store/eventLoop";
 import { useAccess } from "./accessStore";
+import { withoutPairing } from "./model";
+
+/** A link that was scanned has done its work: only the plain address stays. */
+const cleanAddress = () => history.replaceState(history.state, "", withoutPairing(location.href));
 
 export async function start() {
   if (remoteSession) {
@@ -13,12 +17,14 @@ export async function start() {
       useAccess.setState({ needsPairing: true });
       return;
     }
+    cleanAddress();
   }
   await bootstrap();
 }
 
 /** After pairing: load the interface. */
 export async function startPaired() {
+  cleanAddress();
   useAccess.setState({ needsPairing: false });
   await bootstrap();
 }

@@ -214,7 +214,11 @@ impl Store {
             tries_left: PAIRING_TRIES,
         });
         self.write(&inner.stored)?;
-        Ok(PairingCode { code, expires_at })
+        Ok(PairingCode {
+            code,
+            expires_at,
+            links: Vec::new(),
+        })
     }
 
     pub fn cancel_pairing(&self) -> Result<()> {

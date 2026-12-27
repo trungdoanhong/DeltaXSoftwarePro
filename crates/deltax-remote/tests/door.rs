@@ -288,15 +288,14 @@ async fn without_pairing_nothing_but_the_interface_is_answered() {
     assert_eq!(stranger.call("list_devices", json!({})).await.0, 401);
     stranger.cookie = None;
 
-    // A wrong code does not pair, and five of them use the code up.
-    let code = cell
-        .door
-        .start_pairing()
-        .await
-        .unwrap()
-        .pairing
-        .unwrap()
-        .code;
+    // A wrong code does not pair, and five of them use the code up. The picture for a phone's
+    // camera is there for every address, in the order they are listed.
+    let shown = cell.door.start_pairing().await.unwrap();
+    let pairing = shown.pairing.unwrap();
+    let pictured: Vec<_> = pairing.links.iter().map(|link| link.url.clone()).collect();
+    assert_eq!(pictured, shown.urls);
+    assert!(pairing.links.iter().all(|l| l.qr_svg.starts_with("<svg")));
+    let code = pairing.code;
     let wrong = if code == "000000" { "111111" } else { "000000" };
     let (status, body) = stranger
         .post("/api/pair", json!({ "code": wrong, "name": "x" }))

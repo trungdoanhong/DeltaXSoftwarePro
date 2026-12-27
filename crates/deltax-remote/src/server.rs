@@ -41,7 +41,7 @@ use axum::routing::{get, post};
 use deltax_core::policy::{self, needs_engineer, Caller};
 use deltax_core::{
     now_ms, AccessDoor, AccessStatus, CoreEvent, DeviceGrant, Engine, Error, ErrorCode,
-    PairedDevice, PairingCode, RemoteStatus, Result, Role,
+    PairedDevice, PairingCode, PairingLink, RemoteStatus, Result, Role,
 };
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
@@ -141,18 +141,23 @@ impl Door {
             // Used, cancelled, too old, or replaced by another process.
             *shown = None;
         }
+        let urls = if listening.is_some() {
+            addresses(port)
+        } else {
+            Vec::new()
+        };
+        let pairing = shown.clone().filter(|_| with_code).map(|mut waiting| {
+            waiting.links = pairing_links(&urls, &waiting.code);
+            waiting
+        });
         RemoteStatus {
             enabled: self.headless || settings.enabled,
             running: listening.is_some(),
             port,
-            urls: if listening.is_some() {
-                addresses(port)
-            } else {
-                Vec::new()
-            },
+            urls,
             last_error: self.last_error.lock().clone(),
             devices: self.store.devices(),
-            pairing: if with_code { shown.clone() } else { None },
+            pairing,
             headless: self.headless,
         }
     }
@@ -225,7 +230,41 @@ impl Door {
     }
 }
 
-/// `http://<address>:<port>` for every network this computer is on.
+/// The link in a pairing picture. The code is after the `#`, which a browser keeps to itself:
+/// it is in no request, so in no log. `?pair` asks for the pairing screen where a browser on
+/// this network would become an operator without it.
+fn pairing_links(urls: &[String], code: &str) -> Vec<PairingLink> {
+    urls.iter()
+        .filter_map(|url| {
+            Some(PairingLink {
+                qr_svg: deltax_core::phone::qr_svg(&format!("{url}/?pair#pair={code}"))?,
+                url: url.clone(),
+            })
+        })
+        .collect()
+}
+
+/// The address this computer uses towards other networks. Nothing is sent: connecting a UDP
+/// socket only picks the route.
+fn route_address() -> Option<Ipv4Addr> {
+    let socket = std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
+    match socket.local_addr().ok()?.ip() {
+        std::net::IpAddr::V4(ip) => Some(ip),
+        std::net::IpAddr::V6(_) => None,
+    }
+}
+
+/// The address a phone in the same room most likely reaches first: the network this computer
+/// goes out by, then the others, and last those of a VPN (100.64.0.0/10), which need the VPN
+/// on the phone too.
+fn likeliest_first(found: &mut Vec<Ipv4Addr>, route: Option<Ipv4Addr>) {
+    let vpn = |ip: &Ipv4Addr| ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 64;
+    found.sort_by_key(|ip| (vpn(ip), Some(*ip) != route, *ip));
+    found.dedup();
+}
+
+/// `http://<address>:<port>` for every network this computer is on, the likeliest first.
 fn addresses(port: u16) -> Vec<String> {
     let mut found: Vec<Ipv4Addr> = if_addrs::get_if_addrs()
         .unwrap_or_default()
@@ -236,8 +275,7 @@ fn addresses(port: u16) -> Vec<String> {
             _ => None,
         })
         .collect();
-    found.sort();
-    found.dedup();
+    likeliest_first(&mut found, route_address());
     found
         .into_iter()
         .map(|ip| format!("http://{ip}:{port}"))
@@ -1049,6 +1087,34 @@ fn mark_page(bytes: Vec<u8>) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_first_address_is_the_one_a_phone_in_the_room_reaches() {
+        let ip = |text: &str| text.parse::<Ipv4Addr>().unwrap();
+        let sorted = |route: Option<&str>| {
+            let mut found = vec![
+                ip("192.168.50.140"),
+                ip("100.107.96.75"),
+                ip("172.17.0.1"),
+                ip("192.168.50.140"),
+            ];
+            likeliest_first(&mut found, route.map(ip));
+            found.iter().map(ToString::to_string).collect::<Vec<_>>()
+        };
+        let wifi_first = ["192.168.50.140", "172.17.0.1", "100.107.96.75"];
+        assert_eq!(sorted(Some("192.168.50.140")), wifi_first);
+        // A VPN that takes all the traffic is still last; so it is without a way out.
+        for route in [Some("100.107.96.75"), None] {
+            assert_eq!(
+                sorted(route),
+                ["172.17.0.1", "192.168.50.140", "100.107.96.75"]
+            );
+        }
+        // Not every 100.x is a VPN's.
+        let mut found = vec![ip("192.168.1.2"), ip("100.20.0.1")];
+        likeliest_first(&mut found, None);
+        assert_eq!(found[0], ip("100.20.0.1"));
+    }
 
     fn headers(pairs: &[(&str, &str)]) -> HeaderMap {
         let mut map = HeaderMap::new();

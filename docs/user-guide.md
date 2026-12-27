@@ -2159,10 +2159,15 @@ browser: nothing is installed on it. Remote access is off until you turn it on.
 1. At the computer: **Settings → Access → Remote access**, turn on **Open the app in a browser
    on this network** and confirm. The page then shows the **address**, for example
    `http://192.168.1.43:8787`.
-2. Still there, press **Show a code**: six digits, valid for 5 minutes, usable once.
-3. On the phone: type the address into the browser, then the code and a name for the device
-   ("Phone at line 2"). Pairing is done once; the browser then opens the operator screen
-   every time.
+2. Still there, press **Show a code**: a QR code and six digits, valid for 5 minutes, usable
+   once.
+3. On the phone: point the camera at the QR code and open the link it offers. The phone is
+   paired and opens the operator screen. The phone must be on the same network. When the page
+   does not open, choose another address next to the QR code and scan again.
+
+Without a camera, type the address into the browser, then the six digits and a name for the
+device ("Phone at line 2"). Pairing is done once; the browser then opens the operator screen
+every time. Add the page to the phone's home screen to open it with one tap.
 
 **Paired browsers** lists every browser that was paired, when it was last seen, and a button
 to unpair it. An unpaired browser is refused at once, also while its page is open. Up to 20

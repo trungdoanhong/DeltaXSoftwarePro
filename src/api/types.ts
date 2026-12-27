@@ -127,9 +127,19 @@ export interface PairedDevice {
   grants: DeviceGrant[];
 }
 
+/** One address of the door with the code, as a picture for a phone's camera. */
+export interface PairingLink {
+  /** The address, as in `RemoteStatus.urls`. */
+  url: string;
+  /** The QR code of the link that opens the address and pairs. */
+  qrSvg: string;
+}
+
 export interface PairingCode {
   code: string;
   expiresAt: number;
+  /** One for each address, the likeliest first. */
+  links: PairingLink[];
 }
 
 export interface RemoteStatus {

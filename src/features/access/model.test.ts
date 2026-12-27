@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { access as dict } from "../../i18n/access";
 import { leaveBy } from "./accessStore";
-import { DEVICE_GRANTS, codeInGroups, passwordProblem, pressPadKey, timeLeft, whenText } from "./model";
+import { DEVICE_GRANTS, codeInGroups, codeInLink, passwordProblem, pressPadKey, timeLeft, whenText, withoutPairing } from "./model";
 import { guessDeviceName } from "./PairScreen";
 
 const t = (key: string, vars?: Record<string, string | number>) => `${key}${vars ? `:${vars.n}` : ""}`;
@@ -89,5 +89,15 @@ describe("the access dictionary", () => {
     const known = new Set(Object.keys(dict.en));
     expect([...used].filter((key) => !known.has(key)).sort()).toEqual([]);
     expect([...known].filter((key) => !used.has(key)).sort()).toEqual([]);
+  });
+});
+
+describe("a scanned link", () => {
+  it("brings the code, and leaves the plain address behind", () => {
+    expect(codeInLink("#pair=015144")).toBe("015144");
+    for (const other of ["", "#pair=", "#pair=12345", "#pair=1234567", "#pair=12a456", "#x"]) expect(codeInLink(other)).toBeNull();
+    expect(withoutPairing("http://192.168.1.20:8787/?pair#pair=015144")).toBe("/");
+    expect(withoutPairing("http://192.168.1.20:8787/?door=remote&pair#pair=015144")).toBe("/?door=remote");
+    expect(withoutPairing("http://192.168.1.20:8787/#other")).toBe("/#other");
   });
 });

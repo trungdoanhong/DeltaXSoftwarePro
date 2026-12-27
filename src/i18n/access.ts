@@ -81,8 +81,11 @@ export const access: Dicts = {
 
     // ── pairing ──
     "access.pairing": "Pair a browser",
-    "access.pairing.hint": "Open the address in the browser, then type the code shown here. A code works once.",
+    "access.pairing.hint": "Scan the code with the phone's camera, or open the address in its browser and type the digits. A code works once.",
     "access.pairing.start": "Show a code",
+    "access.pairing.scan": "Point the phone's camera at the picture and open the link. The phone must be on this network, not on mobile data.",
+    "access.pairing.qr": "QR code that opens {url} and pairs",
+    "access.pairing.net": "The page does not open? Try another address",
     "access.pairing.left": "valid for {time}",
     "access.devices": "Paired browsers",
     "access.devices.none": "No browser is paired.",
@@ -119,7 +122,7 @@ export const access: Dicts = {
     // ── the pairing screen (in the browser) ──
     "access.pair.title": "Pair this browser",
     "access.pair.body":
-      "At the computer that runs the app, open Settings → Access and choose “Show a code”. Type the six digits here.",
+      "At the computer that runs the app, open Settings → Access and choose “Show a code”. Type the six digits here, or scan the picture shown there.",
     "access.pair.code": "Code",
     "access.pair.name": "Name of this device",
     "access.pair.go": "Pair",
@@ -220,8 +223,11 @@ export const access: Dicts = {
 
     // ── pairing ──
     "access.pairing": "Ghép đôi một trình duyệt",
-    "access.pairing.hint": "Mở địa chỉ trong trình duyệt, rồi gõ mã hiện ở đây. Mỗi mã chỉ dùng một lần.",
+    "access.pairing.hint": "Quét mã bằng camera điện thoại, hoặc mở địa chỉ trong trình duyệt rồi gõ các chữ số. Mỗi mã chỉ dùng một lần.",
     "access.pairing.start": "Hiện mã",
+    "access.pairing.scan": "Hướng camera điện thoại vào hình rồi mở đường dẫn hiện ra. Điện thoại phải dùng mạng này, không dùng dữ liệu di động.",
+    "access.pairing.qr": "Mã QR mở {url} và ghép đôi",
+    "access.pairing.net": "Không mở được trang? Thử địa chỉ khác",
     "access.pairing.left": "còn hiệu lực {time}",
     "access.devices": "Trình duyệt đã ghép đôi",
     "access.devices.none": "Chưa có trình duyệt nào được ghép đôi.",
@@ -258,7 +264,7 @@ export const access: Dicts = {
     // ── the pairing screen (in the browser) ──
     "access.pair.title": "Ghép đôi trình duyệt này",
     "access.pair.body":
-      "Tại máy tính chạy phần mềm, mở Cài đặt → Quyền truy cập và chọn “Hiện mã”. Gõ sáu chữ số vào đây.",
+      "Tại máy tính chạy phần mềm, mở Cài đặt → Quyền truy cập và chọn “Hiện mã”. Gõ sáu chữ số vào đây, hoặc quét hình hiện ở đó.",
     "access.pair.code": "Mã",
     "access.pair.name": "Tên thiết bị này",
     "access.pair.go": "Ghép đôi",

@@ -7,7 +7,7 @@ import { errorText } from "../../components/format";
 import { IconAlertTriangle, IconDeviceMobile, IconKey, IconShieldLock, IconTrash } from "@tabler/icons-react";
 import { api, remoteSession } from "../../api";
 import { hasCode, toApiError } from "../../api/errors";
-import type { DeviceGrant, PairedDevice, RemoteStatus } from "../../api/types";
+import type { DeviceGrant, PairedDevice, PairingCode, RemoteStatus } from "../../api/types";
 import { useT } from "../../i18n";
 import { ui } from "../../store/ui";
 import { CopyButton, Group, Row } from "../settings/parts";
@@ -192,6 +192,36 @@ function PasswordGroup() {
 
 // ───────────── the remote door ─────────────
 
+/** The code that waits: a picture for the phone's camera, and the digits to type without one. */
+function PairingCard({ pairing, now }: { pairing: PairingCode; now: number }) {
+  const t = useT();
+  const id = useId();
+  const [chosen, setChosen] = useState<string | null>(null);
+  const card = useRef<HTMLDivElement>(null);
+  useEffect(() => card.current?.scrollIntoView({ block: "nearest" }), []);
+  const link = pairing.links.find((l) => l.url === chosen) ?? pairing.links[0];
+  return (
+    <div className="acc-code" ref={card}>
+      {link && <img className="acc-code-qr" alt={t("access.pairing.qr", { url: link.url })} src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(link.qrSvg)}`} />}
+      <div className="acc-code-text">
+        {link && <div>{t("access.pairing.scan")}</div>}
+        {pairing.links.length > 1 && (
+          <div className="acc-code-net">
+            <label className="set-row-hint" htmlFor={id}>{t("access.pairing.net")}</label>
+            <select id={id} className="select" value={link.url} onChange={(e) => setChosen(e.target.value)}>
+              {pairing.links.map((l) => <option key={l.url} value={l.url}>{l.url}</option>)}
+            </select>
+          </div>
+        )}
+        <div role="status">
+          <span className="acc-code-digits selectable">{codeInGroups(pairing.code)}</span>
+        </div>
+        <span className="acc-code-left">{t("access.pairing.left", { time: timeLeft(pairing.expiresAt - now) })}</span>
+      </div>
+    </div>
+  );
+}
+
 function DoorGroup() {
   const t = useT();
   const here = useAccess((s) => s.status);
@@ -317,12 +347,7 @@ function DoorGroup() {
                 </button>
               )}
             </div>
-            {pairing && (
-              <div className="acc-code" role="status">
-                <span className="acc-code-digits selectable">{codeInGroups(pairing.code)}</span>
-                <span className="acc-code-left">{t("access.pairing.left", { time: timeLeft(pairing.expiresAt - now) })}</span>
-              </div>
-            )}
+            {pairing && <PairingCard pairing={pairing} now={now} />}
           </div>
         </>
       ) : (

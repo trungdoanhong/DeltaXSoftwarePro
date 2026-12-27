@@ -274,12 +274,25 @@ pub struct PairedDevice {
     pub grants: Vec<DeviceGrant>,
 }
 
+/// One address of the door with the code, as a picture for a phone's camera.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PairingLink {
+    /// The address, as in [`RemoteStatus::urls`].
+    pub url: String,
+    /// The QR code of the link that opens the address and pairs.
+    pub qr_svg: String,
+}
+
 /// A pairing code that is waiting to be typed into a browser.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PairingCode {
     pub code: String,
     pub expires_at: u64,
+    /// One for each address, the likeliest first.
+    #[serde(default)]
+    pub links: Vec<PairingLink>,
 }
 
 /// The remote door as it is now.

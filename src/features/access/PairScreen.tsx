@@ -1,14 +1,14 @@
 // The first thing a browser at the remote door shows: type the code shown at the app.
-// Nothing of the cell is reachable before.
+// Nothing of the cell is reachable before. A picture scanned there brings the code along.
 // OWNER: ui-access.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IconBackspace, IconDeviceMobile, IconRobot } from "@tabler/icons-react";
 import { remoteSession } from "../../api";
 import { hasCode } from "../../api/errors";
 import { setLanguage, t } from "../../i18n";
 import { ui } from "../../store/ui";
 import { access } from "./accessStore";
-import { CODE_DIGITS, pressPadKey, type PadKey } from "./model";
+import { CODE_DIGITS, codeInLink, pressPadKey, type PadKey } from "./model";
 import { startPaired } from "./start";
 import "./access.css";
 
@@ -52,7 +52,8 @@ function NumberPad({ disabled, onKey }: { disabled: boolean; onKey: (key: PadKey
 }
 
 export function PairScreen() {
-  const [code, setCode] = useState("");
+  const [scanned] = useState(() => codeInLink(location.hash));
+  const [code, setCode] = useState(scanned ?? "");
   const [name, setName] = useState(() => guessDeviceName(navigator.userAgent));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -66,7 +67,7 @@ export function PairScreen() {
   // A phone's own keyboard would cover the pad: the code field takes focus only with a mouse.
   const [focusCode] = useState(() => !window.matchMedia?.("(pointer: coarse)").matches);
 
-  const pair = async () => {
+  const pair = async (code: string) => {
     if (busy || code.length !== CODE_DIGITS || !remoteSession) return;
     setBusy(true);
     setError(null);
@@ -83,13 +84,29 @@ export function PairScreen() {
     }
   };
 
+  // Scanned: the code is known, and works once. Out of the address before it is used.
+  const tried = useRef(false);
+  useEffect(() => {
+    if (!scanned || tried.current) return;
+    tried.current = true;
+    history.replaceState(history.state, "", location.pathname + location.search);
+    void pair(scanned);
+  });
+
+  // Scanned again while this page is open: only the end of the address changes.
+  useEffect(() => {
+    const again = () => { if (codeInLink(location.hash)) location.reload(); };
+    window.addEventListener("hashchange", again);
+    return () => window.removeEventListener("hashchange", again);
+  }, []);
+
   return (
     <div className="acc-pair">
       <form
         className="acc-pair-card"
         onSubmit={(e) => {
           e.preventDefault();
-          void pair();
+          void pair(code);
         }}
       >
         <div className="acc-pair-brand">

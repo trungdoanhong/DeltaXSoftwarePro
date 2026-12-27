@@ -57,6 +57,9 @@ robot.
 - After Home the Elbot's wrist is straight and it refuses moves along X and turns V. A step, **Go to**
   or a taught point refused there now says to press **Ready pose** first, instead of "The device
   rejected the command". Any other place the arm cannot get to is reported as out of reach.
+- **Show a code** (Settings → Access) also shows a QR code: scan it with the phone's camera and the
+  phone opens the app and is paired, with nothing to type. When the computer is on several
+  networks, the address a phone most likely reaches comes first and another can be chosen.
 - The operator screen in a browser says how an engineer gets in, also when nothing is set to run,
   and its top fits one line on a phone.
 - After a reload, the list of panels names each plugin again instead of "Plugins".

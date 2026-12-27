@@ -9,7 +9,7 @@ const PAGE = "https://trungdoanhong.github.io/DeltaXSoftwarePro/phone/";
 let cameras: PhoneCamera[] = [];
 
 /** A picture that looks like a QR code (it is not one: the mock has no encoder). */
-function fakeQr(text: string): string {
+export function fakeQr(text: string): string {
   let seed = 0;
   for (const c of text) seed = (seed * 31 + c.charCodeAt(0)) >>> 0;
   const n = 29;
