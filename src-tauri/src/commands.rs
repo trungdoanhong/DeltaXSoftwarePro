@@ -21,10 +21,10 @@ use deltax_core::{
     ActionOutcome, AppInfo, CellState, CommandId, CommandOrigin, CommandRecord, CoreEvent,
     DetectedDevice, DeviceAction, DeviceConfig, DeviceId, DeviceInfo, DeviceReconnect, Engine,
     Error, FollowRequest, FollowTarget, JogHoldRequest, JogLease, LinkConfig, LogPage, LogQuery,
-    McpStatus, NewDevice, OperatorSetup, PortInfo, ProbeResult, ProductionPart, ProductionReport,
-    ProductionSetup, ProductionTable, ProfileInfo, ProgramDoc, ProgramId, ProgramMeta, ProjectInfo,
-    RecentProject, ReferenceItem, RunOptions, Settings, ValidateResult, VarEntry, VarValue,
-    WorkerInfo,
+    McpStatus, NewDevice, OperatorSetup, Point3, PortInfo, ProbeResult, ProductionPart,
+    ProductionReport, ProductionSetup, ProductionTable, ProfileInfo, ProgramDoc, ProgramId,
+    ProgramMeta, ProjectInfo, RecentProject, ReferenceItem, RunOptions, Settings, ValidateResult,
+    VarEntry, VarValue, WorkerInfo,
 };
 use deltax_core::{
     BeltMeasurement, BoardCalibration, BoardSpec, Calibration, CameraSettings, CellLayout,

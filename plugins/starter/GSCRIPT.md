@@ -360,6 +360,16 @@ SELECT robot0
 G28
 ```
 
+### MOVE
+
+`MOVE #Point [XYZ] [F<feed>]`
+
+Move in a straight line to a named point in G90. Elbot uses the taught tool orientation when W, U and V are all present. Add XYZ to keep the current orientation for this move. In G91 the coordinates are relative offsets.
+
+```gscript
+MOVE #A0 XYZ F100
+```
+
 ### SYNC
 
 `SYNC [robotId] (vx, vy, vz) [AT t] | SYNC [robotId] OFF`

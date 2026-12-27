@@ -944,6 +944,24 @@ fn every_command_accepts_the_arguments_the_ui_sends() {
         shell.rejected("delete_var", json!({ "name": "count" })),
         "notFound"
     );
+    // A point changes its name; an edit made from an older copy of it is refused.
+    let place = json!({ "x": 1.0, "y": 2.0, "z": 3.0 });
+    shell.ok(
+        "set_var",
+        json!({ "name": "D1", "value": { "type": "point3", "value": place }, "persistent": true, "robot": null }),
+    );
+    let vars = shell.ok("list_vars", json!({ "prefix": "D1" }));
+    let taught = vars[0]["updatedAt"].as_u64().expect("when it was taught");
+    shell.rejected(
+        "rename_point",
+        json!({ "old": "D1", "new": "Bin", "updatedAt": taught + 1, "point": place }),
+    );
+    let changed = shell.ok(
+        "rename_point",
+        json!({ "old": "D1", "new": "Bin", "updatedAt": taught, "point": place }),
+    );
+    assert!(changed.is_u64(), "{changed}");
+    shell.ok("delete_var", json!({ "name": "Bin" }));
 
     // ── project ──
     let project = shell.ok("project_info", json!({}));
