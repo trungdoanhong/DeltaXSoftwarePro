@@ -41,16 +41,21 @@ import { Menu, type MenuEntry } from "../../components/Menu";
 import { clockTime, modShortcut } from "../../components/platform";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
-import { ui } from "../../store/ui";
+import { ui, useUi } from "../../store/ui";
 import { listPanels } from "../../workspace/panels";
 import { programName } from "../../api/programState";
 import { openPanel, resetDockLayout, useDock } from "../../workspace/dockHost";
 import { panelTitle } from "../../workspace/panelTitle";
+import { isQuarantined } from "../../api/motionReadiness";
+import { DeviceIcon } from "../../components/DeviceIcon";
+import { deviceTone } from "./deviceText";
+import { usePhone } from "./useNarrow";
 import { readinessHint } from "./readiness";
 import { RunProjectButton } from "./RunProject";
 
-export function TopBar() {
+export function TopBar({ devicesOpen, onDevices }: { devicesOpen: boolean; onDevices(): void }) {
   const t = useT();
+  const phone = usePhone();
   return (
     <header className="wb-top">
       <button type="button" className="ws-icon-btn" onClick={ui.showStart} aria-label={t("wb.back")} title={t("wb.back")}>
@@ -59,6 +64,7 @@ export function TopBar() {
       <ProjectButton />
       <CellChip />
       <div className="wb-top-space" />
+      {phone && <DevicesButton open={devicesOpen} onClick={onDevices} />}
       <AiChip />
       <PluginControlChip />
       <AddPanelButton />
@@ -82,6 +88,26 @@ export function TopBar() {
       <RunProjectButton />
       <StopButton />
     </header>
+  );
+}
+
+// ── devices (a phone has no room for the rail) ──
+
+function DevicesButton({ open, onClick }: { open: boolean; onClick(): void }) {
+  const t = useT();
+  const id = useUi((s) => s.activeDevice);
+  const device = useApp((s) => (id ? s.devices[id] : undefined));
+  const held = useApp((s) => device !== undefined && isQuarantined(device, s.cell));
+  const name = device?.config.name ?? t("rail.title");
+  return (
+    <button type="button" className="wb-top-btn wb-devices" aria-expanded={open} aria-controls="wb-rail" title={t("rail.title")} onClick={onClick}>
+      <span className="wb-device-icon" aria-hidden>
+        <DeviceIcon kind={device?.config.kind ?? "robot"} />
+        {device && <span className={`wb-device-dot is-${deviceTone(device, held)}`} />}
+      </span>
+      <span className="wb-devices-name">{name}</span>
+      <IconChevronDown size={13} aria-hidden />
+    </button>
   );
 }
 

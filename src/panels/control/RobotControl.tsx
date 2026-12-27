@@ -289,7 +289,7 @@ function DeltaJog({ id, profile, settings, counts, setAxisCount, moveReason, hom
       </div>
       <p className="ctl-hint">
         <IconKeyboard size={14} aria-hidden />
-        <span>{t("control.jog.hint")}</span>
+        <span>{t("control.jog.hint")} <span className="keys-only">{t("control.jog.keys")}</span></span>
       </p>    </section>
   );
 }

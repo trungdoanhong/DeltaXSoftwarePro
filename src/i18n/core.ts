@@ -304,8 +304,9 @@ export const core: Dicts = {
     "control.axes.hint":
       "How many axes this robot has fitted: the app shows only those, here and in 3D. Nothing is sent to the robot: an axis is enabled on the robot itself.",
     "control.axes.option": "{count} axes: {axes}",
-    "control.jog.hint":
-      "Click for one step, hold to keep moving. With this panel selected, the keys work too: ← → for X, ↑ ↓ for Y, Page Up and Page Down for Z.",
+    "control.jog.hint": "Press for one step, hold to keep moving.",
+    "control.jog.keys":
+      "With this panel selected, the keys work too: ← → for X, ↑ ↓ for Y, Page Up and Page Down for Z.",
     "control.ready": "Ready pose",
     "control.ready.hint": "Tool straight down, ready to work: every joint goes to its angle ({angles}°). Moves along X Y Z and turns of the tool go smoothly from here, not from Home's straight wrist.",
     "control.ready.outOfReach": "The arm cannot go that way from this pose. Press Ready pose, then try again.",
@@ -944,8 +945,9 @@ export const core: Dicts = {
     "control.axes.hint":
       "Robot này đang lắp bao nhiêu trục: app chỉ hiện những trục đó, ở đây và trên hình 3D. Không gửi gì tới robot: trục được bật trên chính robot.",
     "control.axes.option": "{count} trục: {axes}",
-    "control.jog.hint":
-      "Bấm để đi một bước, giữ để chạy liên tục. Khi bảng này đang được chọn, có thể dùng phím: ← → cho trục X, ↑ ↓ cho trục Y, Page Up và Page Down cho trục Z.",
+    "control.jog.hint": "Bấm để đi một bước, giữ để chạy liên tục.",
+    "control.jog.keys":
+      "Khi bảng này đang được chọn, có thể dùng phím: ← → cho trục X, ↑ ↓ cho trục Y, Page Up và Page Down cho trục Z.",
     "control.ready": "Tư thế làm việc",
     "control.ready.hint": "Dụng cụ chúc thẳng xuống, sẵn sàng làm việc: mọi khớp về góc của nó ({angles}°). Từ đây di chuyển theo X Y Z và xoay dụng cụ đều trơn tru, khác với cổ tay thẳng ở tư thế gốc.",
     "control.ready.outOfReach": "Cánh tay không đi được hướng đó từ tư thế này. Bấm Tư thế làm việc rồi thử lại.",

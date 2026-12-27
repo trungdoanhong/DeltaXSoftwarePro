@@ -3,7 +3,7 @@
 // plugin, that plugin's page.
 // OWNER: ui-plugins.
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { ErrorNote } from "../../components/ErrorNote";
 import { IconBan, IconCode, IconExternalLink, IconPackageImport, IconPlugConnected, IconRefresh } from "@tabler/icons-react";
 import { isRemoteDoor } from "../../api/remote";
@@ -292,32 +292,36 @@ function RemotePlugins({ id }: { id: string | null }) {
   const preview = previews.find(p => p.plugin.manifest.id === id);
   if (preview) return (
     <div className="plg-preview">
-      <div className="small">{t("plugins.previewOnly")}</div>
+      <div className="small">{t(preview.live ? "plugins.previewLive" : "plugins.previewOnly")}</div>
       <PluginFrame key={id} plugin={preview.plugin} preview={preview} />
     </div>
   );
   return (
     <div className="plg scroll">
-      <strong className="plg-name">{t("plugins.previewTitle")}</strong>
-      <p className="plg-lead muted">{t("plugins.previewOnly")}</p>
-      <div className="plg-list">
-        {previews.map(({ plugin }) => {
-          const m = plugin.manifest;
-          return (
-            <div key={m.id} className="card plg-card">
-              <div className="row plg-head">
-                <Icon icon={plugin.icon} />
-                <div className="col grow plg-title">
-                  <strong className="plg-name">{localText(m.name, lang)}</strong>
-                  <span className="small muted">{m.version}</span>
+      {[true, false].map((live) => (
+        <Fragment key={String(live)}>
+          <strong className="plg-name">{t(live ? "plugins.liveTitle" : "plugins.previewTitle")}</strong>
+          <p className="plg-lead muted">{t(live ? "plugins.previewLive" : "plugins.previewOnly")}</p>
+          <div className="plg-list">
+            {previews.filter((p) => p.live === live).map(({ plugin }) => {
+              const m = plugin.manifest;
+              return (
+                <div key={m.id} className="card plg-card">
+                  <div className="row plg-head">
+                    <Icon icon={plugin.icon} />
+                    <div className="col grow plg-title">
+                      <strong className="plg-name">{localText(m.name, lang)}</strong>
+                      <span className="small muted">{m.version}</span>
+                    </div>
+                    <button className={live ? "btn primary sm" : "btn sm"} onClick={() => openPlugin(plugin, lang)}>{t("plugins.open")}</button>
+                  </div>
+                  <p className="plg-desc muted">{localText(m.description, lang)}</p>
                 </div>
-                <button className="btn primary sm" onClick={() => openPlugin(plugin, lang)}>{t("plugins.open")}</button>
-              </div>
-              <p className="plg-desc muted">{localText(m.description, lang)}</p>
-            </div>
-          );
-        })}
-      </div>
+              );
+            })}
+          </div>
+        </Fragment>
+      ))}
     </div>
   );
 }

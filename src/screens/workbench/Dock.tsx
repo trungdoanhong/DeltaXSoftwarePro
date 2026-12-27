@@ -151,6 +151,8 @@ function PanelShortcut({ containerApi: dock, activePanel, narrow }: IDockviewHea
     return () => { layout.dispose(); size.dispose(); };
   }, [dock, id, main, companion, narrow]);
   if (!pair || !automatic || !activePanel || !action) return null;
+  // The list of panels beside it opens the console too; only the way back is worth the room.
+  if (narrow && action !== "back") return null;
   if (id !== (action === "back" ? pair.companion : pair.main)) return null;
   const target = getPanel(action === "back" ? pair.main : pair.companion);
   if (!target) return null;
@@ -191,7 +193,8 @@ function PanelSwitcher(props: IDockviewHeaderActionsProps) {
       <option value="" disabled>{t("dock.switch")}</option>
       {ids.map((id) => {
         const def = getPanel(panelKindOf(id));
-        const title = containerApi.getPanel(id)?.api.getParameters()?.title;
+        // `api.getParameters()` is empty until the tab was shown once: a restored layout has it here.
+        const title = containerApi.getPanel(id)?.params?.title;
         return <option key={id} value={id}>{typeof title === "string" ? title : def ? panelTitle(def) : id}</option>;
       })}
     </select>}

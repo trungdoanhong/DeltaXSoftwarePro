@@ -56,6 +56,13 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.ws-stop,
+:root[data-touch] .ws-esc {
+  display: none;
+}
+:root[data-touch] .ws-stop {
+  display: inline-flex;
+}
 .ws-esc {
   display: inline-flex;
   align-items: center;

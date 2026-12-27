@@ -36,7 +36,8 @@ import { useNarrow } from "./useNarrow";
 
 type DeviceDialog = { type: "rename" | "link" | "model" | "remove"; id: string } | null;
 
-export function DeviceRail() {
+/** `drawer`: on a phone, whether the rail is open over the panels; null where it always shows. */
+export function DeviceRail({ drawer = null, onClose }: { drawer?: boolean | null; onClose?(): void }) {
   const t = useT();
   const devices = useDevices();
   const active = useUi((s) => s.activeDevice);
@@ -44,7 +45,8 @@ export function DeviceRail() {
   const profiles = useApp((s) => s.profiles);
   const byHand = useLayout((s) => s.railCollapsed);
   const narrow = useNarrow();
-  const collapsed = byHand || narrow;
+  const inDrawer = drawer !== null;
+  const collapsed = !inDrawer && (byHand || narrow);
   const adding = useUi((s) => s.addDeviceOpen);
   const [dialog, setDialog] = useState<DeviceDialog>(null);
   const [menu, setMenu] = useState<{ id: string; anchor: HTMLElement } | null>(null);
@@ -137,7 +139,14 @@ export function DeviceRail() {
   const openMenu = (id: string, anchor: HTMLElement) => setMenu((m) => (m?.id === id ? null : { id, anchor }));
 
   return (
-    <aside className={`wb-rail${collapsed ? " is-collapsed" : ""}`} aria-label={t("rail.title")}>
+    <>
+    {drawer && <div className="wb-rail-shade" onClick={onClose} />}
+    <aside
+      id="wb-rail"
+      className={`wb-rail${collapsed ? " is-collapsed" : ""}${inDrawer ? " is-drawer" : ""}`}
+      hidden={drawer === false}
+      aria-label={t("rail.title")}
+    >
       <div className="wb-rail-head">
         {!collapsed && <span className="wb-rail-title">{t("rail.title")}</span>}
         {!narrow && (
@@ -171,7 +180,10 @@ export function DeviceRail() {
               held={isQuarantined(device, cell)}
               collapsed={collapsed}
               menuOpen={menu?.id === device.config.id}
-              onSelect={() => ui.setActiveDevice(device.config.id)}
+              onSelect={() => {
+                ui.setActiveDevice(device.config.id);
+                onClose?.();
+              }}
               onMenu={(anchor) => openMenu(device.config.id, anchor)}
             />
           ))}
@@ -182,7 +194,10 @@ export function DeviceRail() {
         <button
           type="button"
           className={collapsed ? "ws-icon-btn" : "btn wb-rail-add"}
-          onClick={() => useUi.setState({ addDeviceOpen: true })}
+          onClick={() => {
+            useUi.setState({ addDeviceOpen: true });
+            onClose?.();
+          }}
           aria-label={collapsed ? t("rail.add") : undefined}
           title={collapsed ? t("rail.add") : undefined}
         >
@@ -190,6 +205,7 @@ export function DeviceRail() {
           {!collapsed && t("rail.add")}
         </button>
       </div>
+    </aside>
 
       <Menu
         open={menu !== null && menuDevice !== undefined}
@@ -203,7 +219,7 @@ export function DeviceRail() {
       {dialog?.type === "link" && dialogDevice && <EditLinkDialog device={dialogDevice} onClose={() => setDialog(null)} />}
       {dialog?.type === "model" && dialogDevice && <ChangeModelDialog device={dialogDevice} onClose={() => setDialog(null)} />}
       {dialog?.type === "remove" && dialogDevice && <RemoveDeviceDialog device={dialogDevice} onClose={() => setDialog(null)} />}
-    </aside>
+    </>
   );
 }
 

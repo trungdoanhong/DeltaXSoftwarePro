@@ -646,6 +646,11 @@ button.pg-output-line:hover {
   margin-top: var(--gap-lg);
   text-align: left;
 }
+.pg-empty-makers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-sm);
+}
 .pg-example {
   display: flex;
   align-items: flex-start;

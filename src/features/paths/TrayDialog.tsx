@@ -1,7 +1,7 @@
 // Tray / pallet: choose three taught corners, give rows and columns, and get the list of
 // every place, with the loop or a whole program that visits them. OWNER: ui-paths.
 import { taskReporter } from "../../workspace/tasks";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import { IconAlertTriangle, IconCurrentLocation, IconInfoCircle } from "@tabler/icons-react";
 import { api } from "../../api";
 import type { Point3 } from "../../api/types";
@@ -24,11 +24,13 @@ import "./paths.css";
 type Corner = "first" | "rowEnd" | "lastRow";
 const CORNERS: Corner[] = ["first", "rowEnd", "lastRow"];
 
-export function TrayDialog() {
+/** `forArm`: a note shown when the robot is a six-joint arm. */
+export function TrayDialog({ forArm }: { forArm?: ReactNode }) {
   const t = useT();
   const vars = useApp((s) => s.vars);
   const hasProgram = useUi((s) => s.activeProgram !== null);
   const robot = usePathRobot();
+  const arm = useApp((s) => s.profiles.find((p) => p.id === robot.device?.config.profile)?.joints?.length === 6);
   const points = useMemo(() => taughtPoints(vars), [vars]);
   const ids = useId();
 
@@ -189,6 +191,7 @@ export function TrayDialog() {
         </>
       }
     >
+      {arm && forArm}
       <p className="pt-intro">{t("paths.tray.intro")}</p>
       {points.length === 0 && !here ? (
         <div className="ws-note warn">

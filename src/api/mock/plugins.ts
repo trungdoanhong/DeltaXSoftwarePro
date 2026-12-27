@@ -7,7 +7,6 @@
 // sample (reviewed), and withdraws "Old tracer": install old-tracer.dxplugin from a file, then
 // open the store, and it is turned off. OWNER: lead (contract).
 
-import type { Workspace } from "../types";
 import {
   PLUGIN_FILE_FORMAT,
   PLUGIN_PERMISSIONS,
@@ -35,6 +34,7 @@ import {
   networkOrigin,
   plainPath,
   pluginCoreCall,
+  pluginProjectView,
   type ProjectAccess,
 } from "../../features/plugins/calls";
 
@@ -379,40 +379,7 @@ async function controlled<T>(id: string, what: string, act: () => Promise<T>): P
 }
 
 async function projectView() {
-  const profiles = await devicesMock.listProfiles();
-  const robots = (await devicesMock.listDevices())
-    .filter((d) => d.config.kind === "robot")
-    .map((d) => {
-      const profile = profiles.find((p) => p.id === d.config.profile);
-      const p = profile?.workspace ?? null;
-      const o = d.config.options.workspace ?? null;
-      const w: Workspace | null = p && o ? { ...p, radius: Math.min(p.radius, o.radius), zMin: Math.max(p.zMin, o.zMin), zMax: Math.min(p.zMax, o.zMax) } : (p ?? o);
-      const connected = d.connection === "connected";
-      const robot = d.state.robot;
-      return {
-        id: d.config.id,
-        name: d.config.name,
-        model: d.config.profile,
-        modelName: profile?.name ?? null,
-        connected,
-        simulated: d.config.link.type === "simulated",
-        homed: robot?.homed === "homed",
-        workspace: w ? { radius: w.radius, zMin: w.zMin, zMax: w.zMax } : null,
-        position: connected && robot?.position ? { x: robot.position.x, y: robot.position.y, z: robot.position.z } : null,
-        arm: profile?.joints?.length === 6,
-        tools: d.config.options.tools ?? [],
-        toolName: d.config.options.toolName ?? null,
-        frames: d.config.options.frames ?? [],
-        frameName: d.config.options.frameName ?? null,
-      };
-    });
-  const points = [...db.vars.values()]
-    .filter((v) => v.value.type === "point3")
-    .map((v) => {
-      const p = (v.value as { type: "point3"; value: { x: number; y: number; z: number } }).value;
-      return { name: v.name, x: p.x, y: p.y, z: p.z };
-    });
-  return { name: db.project.name, robots, points };
+  return pluginProjectView(db.project.name, await devicesMock.listDevices(), await devicesMock.listProfiles(), [...db.vars.values()]);
 }
 
 /** The mock project as a plugin's calls reach it. */

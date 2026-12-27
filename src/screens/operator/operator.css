@@ -111,12 +111,15 @@
   color: var(--text);
 }
 /* Leaving the screen says so in words: a lock alone reads as "locked", not "way out". */
-.op-icon-btn.op-exit {
+.op-icon-btn.op-exit,
+:root[data-touch] .op-icon-btn.op-exit {
   display: flex;
   gap: var(--gap-xs);
+  flex: none;
   width: auto;
   padding: 0 var(--gap-md);
   font-size: var(--font-size);
+  white-space: nowrap;
 }
 
 /* ── state band ── */
@@ -326,6 +329,11 @@
   background: var(--danger-bg);
   text-align: left;
   font-weight: 600;
+}
+.op-setup {
+  width: 100%;
+  min-height: 48px;
+  white-space: normal;
 }
 .op-step-btn:hover:not(:disabled) {
   filter: brightness(1.05);
@@ -726,5 +734,24 @@
   }
   .ops-row-inputs.ops-row-head {
     display: none;
+  }
+}
+
+/* A phone: the title, the state and the way in on one line. */
+@media (max-width: 479px) {
+  .op-top > svg {
+    display: none;
+  }
+  .op-top-title {
+    flex: 1 1 70px;
+    min-width: 0;
+  }
+  .op-top .op-pill {
+    padding: 4px 10px;
+    font-size: var(--font-size);
+  }
+  .op-top .op-icon-btn.op-exit {
+    height: 44px;
+    padding-inline: var(--gap-sm);
   }
 }

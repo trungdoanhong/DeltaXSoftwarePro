@@ -70,12 +70,6 @@ input[type="range"] { height: auto; padding: 0; border: 0; background: none; }
 .step-fields small { flex: 1 1 100%; }
 .step-fields textarea.wide { height: auto; }
 .step-head select { width: auto; height: 26px; }
-/* Narrow: the controls, then the picture, and the page scrolls. */
-@media (max-width: 760px) {
-  main { grid-template-columns: 1fr; height: auto; }
-  aside { overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); }
-  #view { height: 60vh; }
-}
 .preview { grid-template-rows: auto 1fr auto; }
 .viewbar { display: flex; align-items: end; gap: 14px; flex-wrap: wrap; }
 .seg { display: flex; }
@@ -86,7 +80,32 @@ input[type="range"] { height: auto; padding: 0; border: 0; background: none; }
 #view.editing { cursor: move; }
 .pages { margin: 6px 0 0; }
 .pages .tab { font-size: 13px; }
+/* What just happened stays in sight however far the page is scrolled. */
+.note { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: flex-start; gap: 8px; margin: 0 -14px; padding: 10px 14px; border-top: 1px solid var(--line2); background: var(--elev); }
+.note + * { margin-top: 0; }
+.next { justify-content: flex-end; padding-top: 12px; }
 textarea[readonly] { background: var(--sunken); white-space: pre; overflow-wrap: normal; overflow-x: auto; }
+/* A tablet held upright: still the controls beside the picture. */
+@media (max-width: 760px) { main { grid-template-columns: minmax(300px, 340px) 1fr; } }
+/* A phone: the picture above the settings that change it, in sight while they are edited. */
+@media (max-width: 599px) {
+  main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; height: auto; min-height: 100%; }
+  aside { grid-row: 2; }
+  aside { overflow: visible; border-right: 0; }
+  .preview { grid-row: 1; position: sticky; top: 0; z-index: 1; gap: 4px; padding: 6px 14px; border-bottom: 1px solid var(--line); background: var(--bg); }
+  .preview > small { display: none; }
+  main #view { height: 26vh; min-height: 140px; }
+  main:not([data-tab="pallet"], [data-tab="cell"], [data-tab="tending"]) .preview { display: none; }
+}
+/* Fingers: controls that can be hit, and text large enough that the phone does not zoom in. */
+@media (any-pointer: coarse) {
+  input:not([type="checkbox"], [type="range"]), select, .step-fields select, .mini input { height: 40px; font-size: 16px; }
+  input[type="checkbox"] { width: 20px; height: 20px; }
+  .btn, .tab { min-height: 40px; }
+  .tab { padding: 0 8px; }
+  .icon { width: 36px; height: 36px; }
+  .tick { min-height: 40px; }
+}
 </style>
 </head>
 <body>

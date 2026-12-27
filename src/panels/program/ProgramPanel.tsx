@@ -712,6 +712,7 @@ function ProgramView({ meta, editor }: ViewProps) {
 
 function EmptyState({ onCreated }: { onCreated: () => void }) {
   const t = useT();
+  const makers = useMakers();
   const create = (example?: ExampleId) => void newProgram(example).then((meta) => meta && onCreated());
   return (
     <div className="pg-empty">
@@ -727,6 +728,17 @@ function EmptyState({ onCreated }: { onCreated: () => void }) {
           <IconFileImport size={15} aria-hidden />
           {t("program.import")}
         </button>
+      </div>
+      <div className="pg-empty-examples">
+        <span className="label">{t("program.empty.makers")}</span>
+        <div className="pg-empty-makers">
+          {makers.map((maker) => (
+            <button key={maker.id} type="button" className="btn" onClick={maker.onSelect}>
+              {maker.icon}
+              {maker.label}
+            </button>
+          ))}
+        </div>
       </div>
       <div className="pg-empty-examples">
         <span className="label">{t("program.empty.examples")}</span>

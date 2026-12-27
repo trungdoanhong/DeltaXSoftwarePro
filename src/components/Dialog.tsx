@@ -6,6 +6,7 @@ import { programsHoldCell } from "../api/motionReadiness";
 import { createPortal } from "react-dom";
 import { IconX } from "@tabler/icons-react";
 import { useApp } from "../store/app";
+import { stopNow } from "../store/stopAction";
 import { useT } from "../i18n";
 import "./ui.css";
 
@@ -47,7 +48,11 @@ function StopHint({ onStop }: Pick<DialogProps, "onStop">) {
       </button>
     );
   }
-  return <span className="ws-esc"><span className="kbd">Esc</span> {t("common.stopAll")}</span>;
+  // A finger has no Esc, and the dialog covers the top bar's STOP: there it is a button.
+  return <>
+    <span className="ws-esc"><span className="kbd">Esc</span> {t("common.stopAll")}</span>
+    <button type="button" className="btn danger ws-stop" onClick={stopNow}>{t("common.stopAll")}</button>
+  </>;
 }
 
 export function Dialog({ open, title, onClose, onStop, children, footer, width = 460, className, flush, busy, strict, role = "dialog" }: DialogProps) {

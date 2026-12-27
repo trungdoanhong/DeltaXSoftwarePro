@@ -203,6 +203,7 @@ export const program: Dicts = {
     "program.empty.title": "No programs yet",
     "program.empty.text":
       "A program is a list of steps for your robot, written one line at a time. Mistakes are underlined before anything moves.",
+    "program.empty.makers": "Or let the app write it",
     "program.empty.examples": "Or start from an example",
     "program.delete.title": "Delete “{name}”?",
     "program.delete.body": "The program is removed from the project. This cannot be undone.",
@@ -598,6 +599,7 @@ export const program: Dicts = {
     "program.empty.title": "Chưa có chương trình nào",
     "program.empty.text":
       "Chương trình là danh sách các bước cho robot, mỗi bước một dòng. Chỗ viết sai được gạch chân trước khi robot chuyển động.",
+    "program.empty.makers": "Hoặc để phần mềm viết",
     "program.empty.examples": "Hoặc bắt đầu từ một ví dụ",
     "program.delete.title": "Xoá “{name}”?",
     "program.delete.body": "Chương trình sẽ bị gỡ khỏi dự án. Không thể hoàn tác.",

@@ -207,6 +207,14 @@ textarea {
   border-radius: 4px;
   color: var(--text-2);
 }
+/* A phone or a tablet: no keys to name. */
+@media (hover: none) and (pointer: coarse) {
+  .kbd,
+  .keys-only,
+  .pal-foot {
+    display: none !important;
+  }
+}
 
 /* dialogs */
 .modal-backdrop {

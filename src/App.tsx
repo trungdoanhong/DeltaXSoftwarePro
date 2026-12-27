@@ -13,6 +13,7 @@ import { SettingsModal } from "./features/settings/SettingsModal";
 import { checkForUpdate } from "./features/settings/updates";
 import { OperatorScreen } from "./screens/operator/OperatorScreen";
 import { PathTools } from "./features/paths/PathTools";
+import { PalletInstead } from "./features/plugins/PalletInstead";
 import { OperatorSetupDialog } from "./screens/operator/OperatorSetupDialog";
 import { StartScreen } from "./screens/start/StartScreen";
 import { Workbench } from "./screens/workbench/Workbench";
@@ -89,7 +90,7 @@ export function App() {
       <Main operatorOnly={false} />
       <SettingsModal />
       <OperatorSetupDialog />
-      <PathTools />
+      <PathTools forArm={<PalletInstead />} />
       <SafetyIntro />
       <CommandPalette />
       <OfflineBanner />

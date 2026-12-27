@@ -196,7 +196,12 @@ export function ArmWorkspace({ device, profile, robot, settings, actions, positi
             {!joint && <Choice label={t("control.jog.feed")} values={values([5, 20, 50, 100], speed)} value={speed} change={setSpeed} unit="mm/s" />}
             {(joint || !user) && <Choice label={t(joint ? "control.jog.feed" : "arm.turn")} values={[1, 5, 10, 30]} value={turn} change={setTurn} unit="°/s" />}
           </div>
-          <p className="ctl-hint">{blocked ?? t(joint ? "control.joints.hint" : user ? "arm.stepOnly" : "control.jog.hint")}</p>
+          <p className="ctl-hint">
+            <span>
+              {blocked ?? t(joint ? "control.joints.hint" : user ? "arm.stepOnly" : "control.jog.hint")}
+              {!blocked && !joint && !user && <span className="keys-only"> {t("control.jog.keys")}</span>}
+            </span>
+          </p>
           {motion}
         </>}
         {tab === "teach" && <ArmTeaching id={id} model={teaching} robot={robot} actions={actions} moveReason={moveReason ?? (warning && t("arm." + warning))} />}

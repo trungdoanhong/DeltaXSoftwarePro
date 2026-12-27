@@ -4,7 +4,8 @@
 // page the way the app does. The project itself is reached through a `ProjectAccess`.
 // OWNER: ui-plugins.
 
-import type { ApiError, ErrorCode } from "../../api/types";
+import { effectiveWorkspace } from "../../api/geometry";
+import type { ApiError, DeviceInfo, ErrorCode, ProfileInfo, VarEntry } from "../../api/types";
 import type { PluginManifest, PluginPermission } from "../../api/pluginTypes";
 
 /** `com.example.draw`: lowercase words with dots. */
@@ -163,6 +164,36 @@ export interface PluginProjectView {
   points: { name: string; x: number; y: number; z: number }[];
 }
 
+/** The project as `project.info` answers it (`plugin_project_view` in the core). */
+export function pluginProjectView(name: string, devices: readonly DeviceInfo[], profiles: readonly ProfileInfo[], vars: readonly VarEntry[]): PluginProjectView {
+  const robots = devices
+    .filter((d) => d.config.kind === "robot")
+    .map((d): PluginRobot => {
+      const profile = profiles.find((p) => p.id === d.config.profile);
+      const w = effectiveWorkspace(profile?.workspace ?? null, d.config.options.workspace ?? null);
+      const connected = d.connection === "connected";
+      const robot = d.state.robot;
+      return {
+        id: d.config.id,
+        name: d.config.name,
+        model: d.config.profile,
+        modelName: profile?.name ?? null,
+        connected,
+        simulated: d.config.link.type === "simulated",
+        homed: robot?.homed === "homed",
+        workspace: w ? { radius: w.radius, zMin: w.zMin, zMax: w.zMax } : null,
+        position: connected && robot?.position ? { x: robot.position.x, y: robot.position.y, z: robot.position.z } : null,
+        arm: profile?.joints?.length === 6,
+        tools: d.config.options.tools ?? [],
+        toolName: d.config.options.toolName ?? null,
+        frames: d.config.options.frames ?? [],
+        frameName: d.config.options.frameName ?? null,
+      };
+    });
+  const points = vars.flatMap((v) => (v.value.type === "point3" ? [{ name: v.name, x: v.value.value.x, y: v.value.value.y, z: v.value.value.z }] : []));
+  return { name, robots, points };
+}
+
 export interface SavedProgram {
   id: string;
   name: string;
@@ -240,7 +271,7 @@ export interface ProjectAccess {
   createProgram(name: string, source: string): Promise<SavedProgram & { defaultDevice?: string | null }>;
   saveProgram(id: string, source: string): Promise<SavedProgram & { defaultDevice?: string | null }>;
   setProgramDevice(id: string, device: string): Promise<SavedProgram>;
-  storage: Map<string, unknown>;
+  storage: Pick<Map<string, unknown>, "get"> & { set(key: string, value: unknown): unknown };
   /** The plugins' own folders, in memory: `<project key>|<plugin id>|<path>` → bytes. */
   files?: Map<string, Uint8Array>;
   rights?: Partial<RightsAccess>;

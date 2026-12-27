@@ -13,6 +13,7 @@ export const paths: Dicts = {
 
     // ── tray: the dialog ──
     "paths.tray.title": "Tray / pallet",
+    "paths.tray.stacking": "This makes one flat grid of places. To stack boxes in layers with this arm, Delta X Pallet writes the whole program.",
     "paths.tray.intro":
       "Jog the robot to three corners of the tray and press Here at each one (or choose points taught earlier), then say how many rows and columns it has. The app makes the list of every place; a program visits them with FOR EACH.",
     "paths.tray.noPoints":
@@ -174,6 +175,7 @@ export const paths: Dicts = {
 
     // ── tray: the dialog ──
     "paths.tray.title": "Khay / pallet",
+    "paths.tray.stacking": "Ở đây chỉ tạo một lưới ô phẳng. Để cánh tay này xếp thùng thành nhiều lớp, Delta X Pallet viết sẵn cả chương trình.",
     "paths.tray.intro":
       "Đưa robot tới ba góc của khay và bấm Tại đây ở mỗi góc (hoặc chọn các điểm đã dạy trước), rồi cho biết khay có bao nhiêu hàng, bao nhiêu cột. Phần mềm tạo danh sách mọi ô; chương trình đi qua chúng bằng FOR EACH.",
     "paths.tray.noPoints":

@@ -10,7 +10,8 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { modeBlock } from "../../api/motionReadiness";
 import { toApiError } from "../../api/errors";
 import { ErrorNote } from "../../components/ErrorNote";
-import { previewCore, type Preview } from "./remotePreview";
+import { previewCore, previews, type Preview } from "./remotePreview";
+import { projectCore } from "./remoteProject";
 import { sourceReady } from "./replay";
 import { api } from "../../api";
 import type { ApiError, CellState, DeviceId, DryRunReport, JogLease, PluginFrameSource, PluginInfo, ProgramId } from "../../api/types";
@@ -107,9 +108,18 @@ export function PluginFrame({ plugin, preview }: { plugin: PluginInfo; preview?:
   const language = useApp((s) => s.settings?.language ?? "en");
   const themeKey = useThemeKey();
   const touch = useTouch((s) => s.active);
-  const projectKey = useApp(preview ? () => "" : projectKeyOf);
-  const sampleCore = useMemo(() => preview && previewCore(preview), [preview]);
+  // A sample page never sees the project; the other bundled pages work on it.
+  const sample = preview && !preview.live ? preview : undefined;
+  const projectKey = useApp(sample ? () => "" : projectKeyOf);
+  const sampleCore = useMemo(() => sample && previewCore(sample), [sample]);
   const id = plugin.manifest.id;
+  const core = useMemo(
+    () =>
+      preview
+        ? projectCore(plugin.manifest, previews.map((p) => p.plugin.manifest))
+        : (method: string, params: unknown) => api.pluginCall(id, method, params),
+    [preview, plugin.manifest, id],
+  );
 
   useEffect(() => {
     let live = true;
@@ -195,7 +205,7 @@ export function PluginFrame({ plugin, preview }: { plugin: PluginInfo; preview?:
       if (report.devices[0]?.robot?.path?.length) setPlot({ report, name, scene });
     },
     showPath: path => {
-      const robot = preview?.sample.robots.find(r => r.id === path.device && r.simulated);
+      const robot = sample?.sample.robots.find(r => r.id === path.device && r.simulated);
       if (robot) setPlot({
         report: plannedReport(robot.id, robot.name, robot.model, path.points),
         name: path.name, scene: null,
@@ -208,7 +218,7 @@ export function PluginFrame({ plugin, preview }: { plugin: PluginInfo; preview?:
     context,
     core: async (method, params) => {
       const stop = useStop.getState();
-      const result = await api.pluginCall(id, method, params);
+      const result = await core(method, params);
       if (method === "programs.dryRun" && (stop.sending || useStop.getState() !== stop)) {
         throw { code: "cancelled", message: t("stop.sent") };
       }
@@ -314,7 +324,7 @@ export function PluginFrame({ plugin, preview }: { plugin: PluginInfo; preview?:
   return <>
     {page}
     <DoorConfirm open={askDoor} plugin={plugin.manifest.name[language] ?? plugin.manifest.name.en} onDone={(status) => answerDoor(status !== null)} />
-    {preview && plot && device && path && (
+    {sample && plot && device && path && (
       <div className="plg-plot scroll">
         <div className="row">
           <strong className="grow">{plot.name}</strong>

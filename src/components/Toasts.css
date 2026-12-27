@@ -92,3 +92,15 @@
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
+
+/* A phone: under the top bar, so a note never lies over the jog pad or a dialog's buttons. */
+@media (max-width: 620px) {
+  .toasts {
+    top: 104px;
+    right: var(--gap-sm);
+    bottom: auto;
+    width: calc(100vw - 2 * var(--gap-sm));
+    /* Over a dialog, under an open menu of the top bar. */
+    z-index: 140;
+  }
+}

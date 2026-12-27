@@ -145,3 +145,14 @@ out of the device list: they have no connection to keep, no STOP and no motion
 to guard, and one camera serves several jobs. What a camera's id means is read
 in one place in the core and one in the interface. The cost: a tool that saves
 twice must use the answer of its first save.
+
+### 15 · A bundled page on a phone uses the ordinary commands
+
+The `plugin_*` commands stay at the computer, so a paired browser showed every
+bundled plugin on a sample cell. Someone stacking boxes from a phone read "Saved"
+and had nothing in the project. Bundled pages that only read the project and write
+points, programs and variables now do it through the same commands as the
+panels, in [remoteProject.ts](../../src/features/plugins/remoteProject.ts), and the
+core's policy decides by the person's password as before. No command was opened to
+the browser. Pages that need a helper, files or the machine keep the sample. The
+cost: a design is kept by the browser that made it, not by the project.

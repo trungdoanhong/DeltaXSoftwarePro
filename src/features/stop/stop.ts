@@ -8,6 +8,7 @@ import { dryView, useDryView } from "../dryview/store";
 import { api } from "../../api";
 import { t } from "../../i18n";
 import { useApp } from "../../store/app";
+import { setStopAction } from "../../store/stopAction";
 import { ui } from "../../store/ui";
 
 /** Shown on the button and in the palette. */
@@ -45,3 +46,5 @@ export async function stopEverything(): Promise<void> {
     useStop.setState((s) => ({ sending: Math.max(0, s.sending - 1) }));
   }
 }
+
+setStopAction(() => void stopEverything());

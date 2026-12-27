@@ -326,13 +326,23 @@ function fullTab(): string {
   </section>`;
 }
 
-function programProblem(): string | null {
+/** The tab where each problem is put right; the others are on the Run tab or beside the tabs. */
+const FIX_ON: Partial<Record<WriteProblem, Tab>> = { frame: "cell", toolLines: "cell", turn: "cell", point: "pick", vision: "pick", robotId: "pick", pattern: "pallet" };
+
+/** Why there is no program yet, and the tab to put it right on. */
+function programProblem(): { text: string; tab: Tab } | null {
   const bot = robot();
   const why = writeProblem(job(), bot, frames(), project.points);
-  if (why) return whyText(why);
-  if (problems(d()).length) return t(`problem.${problems(d())[0].key}` as Key);
-  if (reach().outside) return t("why.reach");
+  if (why) return { text: whyText(why), tab: FIX_ON[why] ?? "program" };
+  if (problems(d()).length) return { text: t(`problem.${problems(d())[0].key}` as Key), tab: "pallet" };
+  if (reach().outside) return { text: t("why.reach"), tab: "cell" };
   return null;
+}
+
+/** On to the next tab, so a first pallet is a walk from left to right. */
+function nextTab(): string {
+  const next = TABS[TABS.indexOf(tab) + 1];
+  return next ? `<div class="tools next"><button class="btn" data-act="tab" data-i="${next}">${t("tab.next", { name: t(`tab.${next}` as Key) })} →</button></div>` : "";
 }
 
 function programTab(): string {
@@ -348,8 +358,9 @@ function programTab(): string {
       ${saved ? `<button class="btn" data-act="open">${t("program.open")}</button>` : ""}
     </div>
     <small>${t("program.tryHint")}</small>
-    ${why ? `<p class="error">${escape(why)}</p>` : ""}
-    ${tried ? `<p class="${tried.kind}">${escape(tried.text)}</p>` : ""}
+    ${why ? `<p class="error">${escape(why.text)}</p>` : ""}
+    ${why && why.tab !== "program" ? `<div class="tools"><button class="btn" data-act="tab" data-i="${why.tab}">${t("tab.go", { name: t(`tab.${why.tab}` as Key) })}</button></div>` : ""}
+    ${tried ? `<p class="${tried.kind}" role="status">${escape(tried.text)}</p>` : ""}
     ${source ? `<label class="field">${t("program.text")}<textarea rows="16" readonly>${escape(source)}</textarea></label>` : ""}
   </section>`;
 }
@@ -418,8 +429,8 @@ function render() {
     .join("");
   const pages = (["pallet", "tending"] as Page[]).map((p) => `<button class="tab ${kept.page === p ? "on" : ""}" data-act="page" data-i="${p}">${t(`page.${p}` as Key)}</button>`).join("");
   const why = kept.page === "pallet" ? programProblem() : null;
-  const tabs = TABS.map((x) => `<button class="tab ${tab === x ? "on" : ""}" data-act="tab" data-i="${x}">${t(`tab.${x}` as Key)}${x === "program" && why ? ` <span class="dot"></span>` : ""}</button>`).join("");
-  const body = kept.page === "tending" ? tendingPage() : { pallet: palletTab, cell: cellTab, pick: pickTab, moves: movesTab, full: fullTab, program: programTab }[tab]();
+  const tabs = TABS.map((x) => `<button class="tab ${tab === x ? "on" : ""}" data-act="tab" data-i="${x}">${t(`tab.${x}` as Key)}${why && (x === "program" || x === why.tab) ? ` <span class="dot"></span>` : ""}</button>`).join("");
+  const body = kept.page === "tending" ? tendingPage() : { pallet: palletTab, cell: cellTab, pick: pickTab, moves: movesTab, full: fullTab, program: programTab }[tab]() + nextTab();
   const layers = d().layers;
   const picture =
     kept.page === "tending"
@@ -431,7 +442,7 @@ function render() {
         <canvas id="view" class="${mode === "top" && editing ? "editing" : ""}"></canvas>
         <small>${mode === "3d" ? t("view.drag") : ""}</small>`;
   document.body.innerHTML = `
-  <main>
+  <main data-tab="${kept.page === "tending" ? "tending" : tab}">
     <aside>
       <nav class="tabs pages">${pages}</nav>
       <section>
@@ -440,7 +451,7 @@ function render() {
       </section>
       ${kept.page === "pallet" ? `<nav class="tabs">${tabs}</nav>` : ""}
       ${body}
-      ${note ? `<p class="${note.kind}">${escape(note.text)}</p>` : ""}
+      ${note ? `<div class="note" role="${note.kind === "ok" ? "status" : "alert"}"><p class="${note.kind} grow">${escape(note.text)}</p><button class="icon" data-act="note-close" aria-label="${t("note.close")}">×</button></div>` : ""}
     </aside>
     <div class="preview">${picture}</div>
   </main>`;
@@ -701,8 +712,14 @@ function act(what: string, arg: string) {
       keep();
       if (kept.page === "tending") void readTendState().then(render);
       return render();
+    case "note-close":
+      note = null;
+      return render();
     case "tab":
       tab = arg as Tab;
+      note = null;
+      scrollTo(0, 0);
+      document.querySelector("aside")?.scrollTo(0, 0);
       if (tab === "full") void readCount().then(render);
       return render();
     case "mode":

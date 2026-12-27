@@ -1,8 +1,11 @@
-// Only pages shipped with this build. The Pi's installed plugins, helpers and project
-// never enter the preview. Each tab gets its own disposable sample project.
+// The plugin pages a paired browser shows: only those shipped with this build, never the
+// computer's installed plugins or helpers. A page that needs nothing but the project works on
+// the open one (remoteProject.ts). The others, and the starter's sample, get a disposable
+// sample project per tab.
 import type { PluginInfo, PluginFrameSource, PluginManifest, DryRunRequest } from "../../api/types";
 import { mockDryRun } from "../../api/mock/programs/dryRun";
 import { pluginCoreCall, type PluginProjectView, type ProjectAccess } from "./calls";
+import { worksOnProject } from "./remoteProject";
 
 const manifests = import.meta.glob<PluginManifest>("../../../plugins/*/plugin.json", { eager: true, import: "default" });
 const icons = import.meta.glob<string>("../../../plugins/*/icon.svg", { eager: true, query: "?raw", import: "default" });
@@ -19,7 +22,7 @@ export const previews = Object.entries(pages).map(([path, load]) => {
     source: "file", installedAt: 0, sha256: "", size: 0,
   };
   const sample = samples[dir + "dev/project.json"] ?? samples["../../../plugins/starter/dev/project.json"];
-  return { plugin, sample, load };
+  return { plugin, sample, load, live: !dir.endsWith("/starter/") && worksOnProject(manifest) };
 });
 
 export type Preview = typeof previews[number];

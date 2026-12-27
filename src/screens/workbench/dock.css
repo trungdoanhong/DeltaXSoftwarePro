@@ -248,6 +248,11 @@
   background: var(--bg);
 }
 
+/* The two header actions stand side by side, not on top of each other. */
+.dockview-theme-deltax .dv-right-actions-container > * {
+  display: flex;
+  height: 100%;
+}
 .wb-panel-shortcut {
   align-self: center;
   margin-inline: var(--gap-xs);

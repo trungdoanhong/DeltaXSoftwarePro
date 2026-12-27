@@ -15,6 +15,7 @@ import {
   IconRobot,
 } from "@tabler/icons-react";
 import { api } from "../../api";
+import { isRemoteDoor } from "../../api/remote";
 import { devicesToReconnect } from "../../api/motionReadiness";
 import { errorText } from "../../components/format";
 import { PracticeCard, ProductionCard } from "../../features/production/ProductionCard";
@@ -146,9 +147,9 @@ export function OperatorScreen() {
           {failed ? t("op.phase.failed") : t(`op.phase.${view.phase}`)}
         </span>
         <span className="op-clock">{clockTime(now).slice(0, 5)}</span>
-        <button type="button" className="op-icon-btn op-exit" onClick={leave} title={t("op.exit")}>
+        <button type="button" className="op-icon-btn op-exit" onClick={leave} title={t(isRemoteDoor ? "op.exit.remote" : "op.exit")}>
           <IconLock size={18} aria-hidden />
-          <span>{t("op.exit.short")}</span>
+          <span>{t(isRemoteDoor ? "op.exit.remote.short" : "op.exit.short")}</span>
         </button>
       </header>
       <Band view={view} now={now} failed={failed} />
@@ -157,6 +158,11 @@ export function OperatorScreen() {
         <section className="op-col op-controls">
           <ProductPicker view={view} />
           <MainAction view={view} />
+          {view.phase === "nothingToRun" && view.missing.length === 0 && (
+            <button type="button" className="btn op-setup" onClick={leave}>
+              {t("op.setupNow")}
+            </button>
+          )}
           <StopAllButton />
           {(view.phase === "fault" || view.phase === "locked") && <FaultSteps />}
           <DeviceChips devices={devices} />
@@ -415,7 +421,9 @@ function StopAllButton() {
         <IconPlayerStopFilled size={22} aria-hidden />
         {t("op.stopAll")}
       </span>
-      <span className="op-big-sub">{t("op.stopAll.sub")}</span>
+      <span className="op-big-sub">
+        {t("op.stopAll.sub")} <span className="keys-only">{t("op.stopAll.key")}</span>
+      </span>
     </button>
   );
 }

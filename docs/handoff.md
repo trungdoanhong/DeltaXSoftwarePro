@@ -1,4 +1,4 @@
-# Engineering handoff · 2026-12-26
+# Engineering handoff · 2026-12-27
 
 ## Start here
 
@@ -20,6 +20,27 @@ Continue in the existing checkout to retain local work. Run `git status -sb`,
 to refresh the comparison. Keep the local launch configuration, untracked media,
 app data, plugin installations and backups intact. The dated checks below record
 individual sessions. This snapshot supersedes their branch and release status.
+
+## Phones and tablets, 2026-12-27
+
+The owner asked for a first-time user's review of stacking boxes with an Elbot from a phone or a
+tablet, then to fix what it found. The [changelog](../CHANGELOG.md) lists it under *Phones and
+tablets*, [decision 15](engineering/decisions.md) says why the bundled pages now work on the
+project. Local only, in no bundle yet.
+
+- **Where it is:** [remoteProject.ts](../src/features/plugins/remoteProject.ts) and `live` in
+  [remotePreview.ts](../src/features/plugins/remotePreview.ts); the narrow top bar at the end of
+  [workbench.css](../src/screens/workbench/workbench.css); STOP in dialogs through
+  [stopAction.ts](../src/store/stopAction.ts); the Pallet page in `plugins/pallet/`. After a
+  change there run `npm run plugins`.
+- **The top bar keeps its height** whatever the state says, because a bar that grows moves the jog
+  buttons under a finger. Measure it again after adding something to it.
+- **Checked** on the real core without a window, with a simulated Elbot, in a browser at 320 to
+  1440 px, with parts of it in both languages and in light and dark: teach, create, try, open and
+  run a pallet program, STOP while it runs, reload.
+- **Not checked:** a real phone or tablet, Safari, any real robot, the installed app's window.
+- **Left as it is:** the Tray dialog covers the jog buttons, so its corners are easier to teach
+  in Control first; installed plugins do not run in a browser.
 
 ## Vision panel, 2026-12-26
 

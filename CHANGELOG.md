@@ -28,6 +28,32 @@ keep their programs. The new cycles were tested on simulators only.
 - **Tray / pallet** opens with the taught corners, name, rows and columns of the
   tray the project already has. Saving the list again is now the main button.
 
+### Phones and tablets
+
+Stacking boxes with an Elbot from a phone and a tablet, as someone new to the app. Checked in a
+browser at the sizes of phones and tablets with a simulated Elbot, not on a real phone, tablet or
+robot.
+
+- **Delta X Pallet**, **Print**, **Art** and **Touch** now work on the open project from a paired
+  browser with the engineer password: the points and programs they save are really in the
+  project. Before, the pages worked on a sample, said "Saved" and saved nothing. The other
+  plugin pages still show a sample there and say so. A pallet's design stays in that browser.
+- **Delta X Pallet** marks the tab where something is missing and leads there, has a button to the
+  next tab, and shows its messages where they can be read. On a phone the picture is on top; on a
+  tablet held upright it stands beside the form.
+- **STOP stays in one place** on a narrow screen. Before, a longer state such as "Running program"
+  moved it to another row, and with it the jog buttons.
+- On a touch screen every dialog has its own **STOP** button, since it covers the one in the top bar
+  and a phone has no Esc key.
+- On a phone the devices are behind one button in the top bar, the five pages of **Control** have
+  names under their icons, and notes no longer cover the jog buttons. Hints about keys are gone
+  on devices without a keyboard.
+- An empty **Program** panel offers the tools that write a program, Delta X Pallet among them. With
+  a six-joint arm, **Tray / pallet** points to Delta X Pallet for stacking in layers.
+- The operator screen in a browser says how an engineer gets in, also when nothing is set to run,
+  and its top fits one line on a phone.
+- After a reload, the list of panels names each plugin again instead of "Plugins".
+
 ### Vision panel
 
 Checked with the practice cameras only.

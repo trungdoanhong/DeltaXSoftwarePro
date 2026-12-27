@@ -777,8 +777,38 @@
     row-gap: var(--gap-xs);
     padding-block: var(--gap-xs);
   }
-  .wb-stop {
-    margin-left: auto;
+  /* STOP is pinned to the corner: whatever wraps when a state or a chip grows, a hand that
+     knows where it is finds it there. */
+  .wb-top {
+    position: relative;
+    column-gap: 2px;
+    padding-right: calc(132px + 2 * var(--gap-sm));
+  }
+  /* A longer state ("Running program") takes only the room that is left: the bar never grows
+     and moves the jog buttons under a finger. */
+  .wb-project {
+    flex: none;
+  }
+  .wb-cell {
+    flex: 1 1 0;
+    min-width: 110px;
+    max-width: max-content;
+    max-height: 40px;
+    padding-inline: var(--gap-sm);
+    overflow: hidden;
+    font-size: 11px;
+    white-space: normal;
+    line-height: 1.2;
+  }
+  .wb-top-sep {
+    display: none;
+  }
+  .wb-top > .wb-stop {
+    position: absolute;
+    top: var(--gap-xs);
+    right: var(--gap-sm);
+    width: 132px;
+    margin: 0;
   }
   .wb-fault {
     flex-wrap: wrap;
@@ -797,16 +827,59 @@
   }
 }
 @media (max-width: 620px) {
+  /* Two rows: where I am and STOP; then the devices and the tools. */
   .wb-top {
     column-gap: var(--gap-xs);
+    padding-right: var(--gap-sm);
   }
   .wb-top-space {
+    order: 1;
     flex-basis: 100%;
     height: 0;
   }
+  .wb-top-space ~ * {
+    order: 2;
+  }
+  .wb-top > .wb-stop {
+    position: static;
+    order: 0;
+    width: auto;
+    margin-left: auto;
+  }
+  .wb-top-sep {
+    display: none;
+  }
   .wb-cell {
-    max-width: 100%;
-    white-space: normal;
+    min-width: 0;
+  }
+  .wb-devices {
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: flex-start;
+  }
+  .wb-devices-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .wb-body {
+    position: relative;
+  }
+  .wb-rail.is-drawer {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 31;
+    width: min(300px, 85%);
+    box-shadow: var(--shadow);
+  }
+  .wb-rail.is-drawer[hidden] {
+    display: none;
+  }
+  .wb-rail-shade {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    background: rgb(0 0 0 / 0.35);
   }
   .wb-stop-kbd {
     display: none;
@@ -817,6 +890,27 @@
   .wb-project {
     min-width: 96px;
     max-width: 110px;
+  }
+}
+/* Small phones: the state of the cell is worth more than the project's name. */
+@media (max-width: 370px) {
+  .wb-project {
+    min-width: 0;
+    max-width: 84px;
+  }
+  .wb-top > .wb-stop {
+    padding-inline: var(--gap-sm);
+  }
+}
+@media (max-width: 350px) {
+  .wb-project {
+    max-width: 48px;
+  }
+  .wb-project > span {
+    display: none;
+  }
+  .wb-cell {
+    min-width: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {

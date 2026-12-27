@@ -242,4 +242,16 @@
   .pt-side {
     width: auto;
   }
+  .pt-preview-empty {
+    display: none;
+  }
+}
+
+/* The note for a six-joint arm: its button goes under the text where there is no room beside. */
+.pt-dialog > .ws-dialog-body > .ws-note {
+  flex-wrap: wrap;
+  margin-bottom: var(--gap-md);
+}
+.pt-dialog > .ws-dialog-body > .ws-note > span {
+  flex: 1 1 230px;
 }

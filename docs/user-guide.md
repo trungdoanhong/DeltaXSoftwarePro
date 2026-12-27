@@ -2191,6 +2191,17 @@ What a browser may do:
 | **Paired (operator)** | The operator screen: Run, Stop, STOP, Home, choose the product, change the allowed values, reconnect a device and reset a fault after confirming that the cell is safe. | Jog, send commands, open or change programs, devices, settings or the project. |
 | **Paired, after the engineer password** | The workbench: devices, jogging, programs, variables, vision, production, the operator setup, and in Settings → Access a pairing code for another browser, unpairing and changing the password. It lasts 8 hours, or until the lock on the operator screen is used, the app restarts or the browser is unpaired. | What needs the computer itself: see below. |
 
+**Plugins in a browser.** After the engineer password, Delta X Pallet, Print, Art and Touch work
+on the open project: the points and programs they save are in the project, as at the computer. A
+design such as a pallet's layers stays in the browser that made it, one for each project; it is not
+on the computer or another phone. The other plugin pages show a sample cell in a browser and save
+nothing, and a line above the page says which kind it is. Installed plugins run only at the
+computer.
+
+**On a phone** the devices are behind the button with the robot in the top bar, and **Panels** at
+the end of the tabs opens any other panel. STOP is always at the top right, and in the title of
+every dialog.
+
 Only at the computer that runs the app:
 
 - turning remote access on and off and changing its port;

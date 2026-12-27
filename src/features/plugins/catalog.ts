@@ -64,6 +64,18 @@ export function usePanelPlugins(enabled = true) {
   }, [list, role]);
 }
 
+/**
+ * The plugins that write programs into this project. In a paired browser the samples also have
+ * a page, but what they write goes nowhere.
+ */
+export function useProgramWriters(): PluginInfo[] {
+  const plugins = usePanelPlugins();
+  return useMemo(() => {
+    const writers = plugins.filter((p) => p.manifest.permissions.includes("programs.write"));
+    return isRemoteDoor ? writers.filter((p) => previews.some((q) => q.plugin === p && q.live)) : writers;
+  }, [plugins]);
+}
+
 interface StoreState {
   view: PluginStoreView | null;
   reading: boolean;
