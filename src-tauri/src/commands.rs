@@ -966,6 +966,20 @@ pub async fn set_var(
 }
 
 #[tauri::command]
+pub async fn rename_point(
+    engine: Eng<'_>,
+    old: String,
+    new: String,
+    updated_at: u64,
+    point: Point3,
+) -> Cmd<usize> {
+    blocking(&engine, move |e| {
+        e.rename_point(&old, &new, updated_at, point, MANUAL)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn delete_var(engine: Eng<'_>, name: String) -> Cmd<()> {
     blocking(&engine, move |e| e.delete_var(&name, MANUAL)).await
 }
@@ -1509,6 +1523,7 @@ registered![
     set_device_signals,
     list_vars,
     set_var,
+    rename_point,
     delete_var,
     project_info,
     recent_projects,

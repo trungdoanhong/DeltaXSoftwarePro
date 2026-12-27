@@ -10,6 +10,10 @@ import { dryView, useDryView, type DryShown } from "../../features/dryview/store
 import { useWorkspaceReplay } from "../../features/dryview/useWorkspaceReplay";
 import { playbackOf } from "../../features/dryview/model";
 import { useT } from "../../i18n";
+import { useApp } from "../../store/app";
+import { isActive } from "../../api/programState";
+import { flushAllSessions } from "../program/sessions";
+import { cleanName, isValidName } from "../variables/values";
 import { ui } from "../../store/ui";
 import { openPanel } from "../../workspace/panels";
 import { newProgramWith, setProgramDevice } from "../program/programActions";
@@ -80,19 +84,41 @@ export function useTeaching(device: DeviceInfo, points: TaughtPoint[], enabled: 
   return { points, order, setOrder, feed, setFeed, source, enabled, sample, played, busy, preview, check, create };
 }
 
-function PoseEditor({ id, entry, close }: { id: DeviceId; entry: TaughtPoint; close: () => void }) {
+function PoseEditor({ id, entry, renamed, close }: { id: DeviceId; entry: TaughtPoint; renamed: (name: string) => void; close: () => void }) {
   const t = useT();
   const [draft, setDraft] = useState<(number | null)[]>(() => poseAxes.map(axis => entry.point[axis] ?? null));
   const [saving, setSaving] = useState(false);
-  const valid = draft.every(Number.isFinite);
+  const vars = useApp(s => s.vars);
+  const running = useApp(s => Object.values(s.workers).some(w => isActive(w.state)));
+  const [updatedAt] = useState(() => vars[entry.name]?.updatedAt);
+  const [text, setText] = useState(entry.name);
+  const name = cleanName(text);
+  const rename = name !== entry.name;
+  const taken = Object.keys(vars).some(k => k !== entry.name && k.toLowerCase() === name.toLowerCase());
+  const problem = !rename ? null
+    : !isValidName(name) || name.length > 200 ? t("control.points.badName")
+    : taken || /^(?:checked$|(?:robot|conveyor|encoder|slider|device|io)\d+(?:\.|$))/i.test(name) ? t("arm.renameTaken")
+    : running ? t("arm.renameBusy") : null;
+  const valid = !problem && draft.every(Number.isFinite);
   async function save() {
     if (!valid || saving) return;
     setSaving(true);
     const [x, y, z, w, u, v] = draft.map(Number);
     try {
       const report = taskReporter();
-      await api.setVar(entry.name, { type: "point3", value: { x, y, z, w, u, v } }, true, id);
-      report("taught", entry.name);
+      if (rename) {
+        if ((await flushAllSessions()).includes(false)) {
+          setSaving(false);
+          ui.toast("warning", t("arm.renameUnsaved"));
+          return;
+        }
+        const count = await api.renamePoint(entry.name, name, updatedAt, { x, y, z, w, u, v });
+        renamed(name);
+        ui.toast("success", t("arm.renameDone", { old: entry.name, name, count }));
+      } else {
+        await api.setVar(entry.name, { type: "point3", value: { x, y, z, w, u, v } }, true, id);
+      }
+      report("taught", name);
       close();
     } catch (e) {
       setSaving(false);
@@ -106,7 +132,15 @@ function PoseEditor({ id, entry, close }: { id: DeviceId; entry: TaughtPoint; cl
       <button type="button" className="btn primary" disabled={saving || !valid} onClick={() => void save()}>{t("common.save")}</button>
     </>}>
     {/* Let touch users choose an axis before opening their keyboard. */}
-    <div className="arm-pose" data-autofocus tabIndex={-1}>
+    <div className="arm-point-name" data-autofocus tabIndex={-1}>
+      <label>{t("control.points.name")}
+        <input className="input" value={text} onChange={e => setText(e.target.value)}
+          spellCheck={false} autoCapitalize="none" autoCorrect="off" disabled={saving} aria-invalid={!!problem} />
+      </label>
+      {problem ? <span role="alert">{problem}</span> :
+        rename && <span className="ctl-hint">{t("arm.renameHint", { old: entry.name, name })}</span>}
+    </div>
+    <div className="arm-pose">
       {poseAxes.map((axis, i) => <label key={axis}>{axis.toUpperCase()}
         <NumberField label={entry.name + " " + axis.toUpperCase()} value={draft[i]} disabled={saving} width="100%" unit={i < 3 ? "mm" : "°"}
           onChange={value => setDraft(d => d.map((n, j) => i === j ? value : n))} />
@@ -145,7 +179,9 @@ export function ArmTeaching({ id, model, robot, actions, moveReason }: {
         </>}
       </> : <p className="ctl-hint">{t("arm.teachHint")}</p>}
     </div>
-    {selected && <PoseEditor id={id} key={selected.name} entry={selected} close={() => setEdit("")} />}
+    {selected && <PoseEditor id={id} key={selected.name} entry={selected}
+      renamed={name => setOrder(rows => rows.map(p => p === selected.name ? name : p))}
+      close={() => setEdit("")} />}
     <PointsSection id={id} robot={robot} arm actions={actions} moveReason={blocked} captureBlocked={blocked}
       onEdit={setEdit} onAppend={name => setOrder([...order, name])} />
   </>;

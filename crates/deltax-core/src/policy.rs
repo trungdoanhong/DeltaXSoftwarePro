@@ -197,6 +197,7 @@ pub const RULES: &[Rule] = &[
     row("remote_start_pairing", Need::Engineer, Ai::Never),
     row("remote_status", Need::Engineer, Ai::Never),
     row("remove_device", Need::Engineer, Ai::Switch),
+    row("rename_point", Need::Engineer, Ai::Switch),
     row("rename_program", Need::Engineer, Ai::Switch),
     row("rename_project", Need::Engineer, Ai::Never),
     row("reset_elbot_drive", Need::Engineer, Ai::Never),

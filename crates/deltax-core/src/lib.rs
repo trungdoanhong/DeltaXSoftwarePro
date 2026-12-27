@@ -111,6 +111,8 @@ pub struct Engine {
     /// "Allow AI control" for this run only, never saved (`deltax-pro mcp --headless
     /// --allow-control`).
     control_this_run: AtomicBool,
+    /// Keep the read-and-start of a worker separate from a project-wide point edit.
+    program_start: Mutex<()>,
     /// A dry run is going: one at a time.
     dry_running: AtomicBool,
     /// A phone tracked in space: its link to the window, its taught cameras.
@@ -221,6 +223,7 @@ impl Engine {
                 ..McpStatus::default()
             }),
             control_this_run: AtomicBool::new(false),
+            program_start: Mutex::new(()),
             dry_running: AtomicBool::new(false),
             phone: phone::PhoneState::default(),
         });
@@ -1214,6 +1217,7 @@ impl Engine {
         expected: Option<u64>,
         origin: CommandOrigin,
     ) -> Result<WorkerInfo> {
+        let _start = self.program_start.lock();
         self.ensure_control_allowed(&origin)?;
         let doc = self.project.program(id)?;
         if expected.is_some_and(|revision| revision != doc.meta.revision) {
@@ -2181,6 +2185,35 @@ impl Engine {
         self.ensure_control_allowed(&origin)?;
         self.project
             .compare_and_set_taught(name, expected.as_ref(), value, persistent, robot)
+    }
+
+    /// Edit a point and its saved GScript references together, while workers are stopped.
+    pub fn rename_point(
+        &self,
+        old: &str,
+        new: &str,
+        updated_at: u64,
+        point: Point3,
+        origin: CommandOrigin,
+    ) -> Result<usize> {
+        self.ensure_control_allowed(&origin)?;
+        let _start = self.program_start.lock();
+        if self.workers.list().iter().any(|w| w.state.is_active()) {
+            return Err(Error::new(
+                ErrorCode::Busy,
+                "Stop programs before renaming a point.",
+            ));
+        }
+        if !deltax_gscript::valid_point_name(new) || !deltax_gscript::valid_point_name(old) {
+            return Err(Error::invalid("Invalid or reserved point name."));
+        }
+        self.project.rename_point(
+            old,
+            new,
+            updated_at,
+            point,
+            deltax_gscript::rename_point_references,
+        )
     }
 
     pub fn delete_var(&self, name: &str, origin: CommandOrigin) -> Result<()> {

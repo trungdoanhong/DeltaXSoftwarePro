@@ -16,6 +16,8 @@ mod halt;
 mod points;
 mod program;
 mod reference;
+mod rename;
+pub use rename::{rename_point_references, valid_point_name};
 mod runtime;
 mod syntax;
 mod value;

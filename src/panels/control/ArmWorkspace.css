@@ -132,7 +132,12 @@
   gap: var(--gap-md);
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
-.arm-pose:focus { outline: none; }
+.arm-point-name { display: grid; gap: var(--gap-xs); margin-bottom: var(--gap-md); }
+.arm-point-name:focus { outline: none; }
+.arm-point-name label { display: grid; gap: var(--gap-xs); font-weight: 600; }
+.arm-point-name input { width: 100%; min-width: 0; }
+.arm-point-name [role="alert"] { color: var(--danger); }
+.arm-point-name .ctl-hint { overflow-wrap: anywhere; }
 .arm-pose label {
   display: grid;
   gap: var(--gap-xs);
@@ -150,13 +155,19 @@
   }
   .arm-pose-dialog .ws-dialog-body { padding: var(--gap-md); }
   .arm-pose-dialog .ws-dialog-foot .btn { flex: 1; }
-  .arm-pose-dialog .ui-number input { font-size: 16px; }
+  .arm-point-name input, .arm-pose-dialog .ui-number input { font-size: 16px; }
 }
 @media (pointer: coarse), (max-width: 780px) {
-  .arm-pose-dialog .ui-number,
+  .arm-point-name input, .arm-pose-dialog .ui-number,
   .arm-pose-dialog .ws-dialog-foot button { min-height: 44px; }
   .arm-side .ctl-point-actions .btn { min-height: 44px; min-width: 44px; }
   .arm-side .ctl-point-delete { margin-inline-start: auto; }
+}
+@media (max-height: 480px) and (min-width: 501px) {
+  .arm-pose-dialog .ws-dialog-body, .arm-pose-dialog .ws-dialog-foot { padding-block: var(--gap-sm); }
+  .arm-point-name label, .arm-pose label { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+  .arm-point-name { margin-bottom: var(--gap-sm); }
+  .arm-pose { gap: var(--gap-sm); }
 }
 .arm-choice select { max-width: 48%; }
 @container ctl (max-width: 780px) {

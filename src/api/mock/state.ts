@@ -38,7 +38,7 @@ export type ProgramKeys =
   | "setProgramCheck" | "setProgramDevice" | "renameProgram" | "deleteProgram"
   | "listWorkers" | "runProgram" | "finishProgram" | "stopProgram" | "stopAllPrograms"
   | "projectStartList" | "setProjectStartList" | "runProject"
-  | "listVars" | "setVar" | "deleteVar";
+  | "listVars" | "setVar" | "renamePoint" | "deleteVar";
 
 export type ProjectKeys =
   | "appInfo" | "checkUpdate" | "installUpdate" | "getSettings" | "setSettings"

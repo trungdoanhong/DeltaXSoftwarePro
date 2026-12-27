@@ -545,6 +545,40 @@ export const programsMock: ProgramsApi = {
     writeVar(name, value, persistent, null, robot);
   },
 
+  async renamePoint(old, name, updatedAt, point) {
+    if (runs.size) fail("busy", "Stop programs before renaming a point.");
+    const entry = db.vars.get(old);
+    if (entry?.value.type !== "point3" || entry.updatedAt !== updatedAt) return fail("conflict", "Point changed.");
+    if (!VAR_NAME.test(name) || name.length > 200 || old === name) fail("invalidArgument", "Invalid point name.");
+    const dest = name.toLowerCase();
+    for (const other of db.vars.keys()) {
+      const key = other.toLowerCase();
+      if (other !== old && (key === dest || key.startsWith(dest + ".") || dest.startsWith(key + "."))) {
+        fail("conflict", "Name in use.");
+      }
+    }
+    const uses = (word: string, key: string) => word === key ||
+      (word.startsWith(key + ".") && /^[XYZWUV]$/i.test(word.slice(key.length + 1)));
+    const edits = [...db.programs.values()].map(doc => {
+      const source = doc.source.replace(/"[^"\n]*(?:"|$)|'[^'\n]*(?:'|$)|;[^\n]*|(#|\bMOVE(?:TO)?[ \t]+)([A-Z_][\w.]*)/gim,
+        (match, prefix, word) => {
+          if (!word) return match;
+          if (uses(word, name)) fail("conflict", "Program already uses that name.");
+          return uses(word, old) ? prefix + name + word.slice(old.length) : match;
+        });
+      return { doc, source };
+    }).filter(({ doc, source }) => source !== doc.source);
+    const next: VarEntry = { ...entry, name, updatedAt: now(), persistent: true, value: { type: "point3", value: point } };
+    db.vars.delete(old);
+    changedVars.delete(old);
+    db.vars.set(name, next);
+    emit({ kind: "vars", changed: [next], removed: [old] });
+    for (const { doc, source } of edits) {
+      store({ meta: { ...doc.meta, checkedOn: undefined, revision: doc.meta.revision + 1, updatedAt: now() }, source });
+    }
+    return edits.length;
+  },
+
   async deleteVar(name) {
     const old = db.vars.get(name);
     if (!old) return fail("notFound", `there is no variable "${name}"`);

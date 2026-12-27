@@ -256,3 +256,21 @@ it("stops the belt a program started when the program ends early, not when it fi
   }
   await devicesMock.removeDevice(config.id);
 });
+
+it("renames a point in saved code without changing similar names or quoted text", async () => {
+  const point = { x: 1, y: 2, z: 3, w: 4, u: 5, v: 6 };
+  await api.setVar("T.D1", { type: "point3", value: point }, true);
+  const stamp = db.vars.get("T.D1")!.updatedAt;
+  const doc = await api.createProgram("Rename test", "MOVE #T.D1\nG01 Z[#T.D1.Z+50] ; #T.D1\nprint('#T.D1')\nMOVE #T.D10");
+  try {
+    expect(await rejection(api.renamePoint("T.D1", "T.Bin", stamp + 1, point))).toMatchObject({ code: "conflict" });
+    expect(await api.renamePoint("T.D1", "T.Bin", stamp, point)).toBe(1);
+    expect((await api.getProgram(doc.id)).source).toBe("MOVE #T.Bin\nG01 Z[#T.Bin.Z+50] ; #T.D1\nprint('#T.D1')\nMOVE #T.D10");
+    expect(db.vars.has("T.D1")).toBe(false);
+    expect(db.vars.get("T.Bin")?.value).toEqual({ type: "point3", value: point });
+  } finally {
+    await api.deleteProgram(doc.id);
+    db.vars.delete("T.D1");
+    db.vars.delete("T.Bin");
+  }
+});

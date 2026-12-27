@@ -1950,3 +1950,35 @@ fn a_point_remembers_the_robot_it_was_taught_with() {
     );
     assert_eq!(taught(&store, "P1"), None);
 }
+
+#[test]
+fn a_concurrent_file_edit_rolls_back_the_whole_point_rename() {
+    let env = Env::new();
+    let store = env.open();
+    let point = Point3::at(1., 2., 3.);
+    store.set("P1", VarValue::Point3(point), true).unwrap();
+    let stamp = store.list(Some("P1"))[0].updated_at;
+    let a = store.create_program("A", Some("MOVE #P1")).unwrap();
+    let b = store.create_program("B", Some("MOVE #P1 F20")).unwrap();
+    let dir = PathBuf::from(store.info().path);
+    store.flush().unwrap();
+    let original = fs::read(dir.join("variables.json")).unwrap();
+    let result = store.rename_point("P1", "Pick", stamp, point, |source, old, new| {
+        if source.ends_with("F20") {
+            // Simulate another editor writing the second file after it was read.
+            fs::write(
+                dir.join("programs").join(format!("{}.gscript", b.id)),
+                "newer",
+            )
+            .unwrap();
+        }
+        Ok(source.replace(old, new))
+    });
+    assert_eq!(code(result), ErrorCode::Conflict);
+    assert_eq!(store.program(&a.id).unwrap().source, "MOVE #P1");
+    assert_eq!(store.program(&a.id).unwrap().meta.revision, a.revision);
+    assert_eq!(store.program(&b.id).unwrap().source, "newer");
+    assert_eq!(store.get("P1"), Some(VarValue::Point3(point)));
+    assert_eq!(store.get("Pick"), None);
+    assert_eq!(fs::read(dir.join("variables.json")).unwrap(), original);
+}

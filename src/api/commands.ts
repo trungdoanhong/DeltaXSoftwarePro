@@ -78,6 +78,7 @@ import type {
   PracticeWorld,
   UpdateCheck,
   ValidateResult,
+  Point3,
   VarEntry,
   VarValue,
   HomeObservation,
@@ -307,6 +308,8 @@ export interface Api {
   listVars(prefix?: string): Promise<VarEntry[]>;
   /** `robot`: the one a point was taught with; without it a changed point is of no known robot. */
   setVar(name: string, value: VarValue, persistent: boolean, robot?: DeviceId | null): Promise<void>;
+  /** Edit a taught point and update all saved programs. Returns the number changed. */
+  renamePoint(old: string, name: string, updatedAt: number, point: Point3): Promise<number>;
   deleteVar(name: string): Promise<void>;
 
   // ── project ──
@@ -601,6 +604,7 @@ export function makeApi({ invoke, subscribeEvents, native }: Transport): Api {
 
   listVars: (prefix) => invoke("list_vars", { prefix: prefix ?? null }),
   setVar: (name, value, persistent, robot) => invoke("set_var", { name, value, persistent, robot: robot ?? null }),
+  renamePoint: (old, name, updatedAt, point) => invoke("rename_point", { old, new: name, updatedAt, point }),
   deleteVar: (name) => invoke("delete_var", { name }),
 
   projectInfo: () => invoke("project_info"),

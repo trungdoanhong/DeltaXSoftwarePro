@@ -329,6 +329,26 @@ struct ProgramOut<'a> {
     check: Option<&'a ProgramCheck>,
 }
 
+mod rename;
+
+fn variable_bytes(vars: &BTreeMap<String, VarEntry>) -> Result<Vec<u8>> {
+    let out: BTreeMap<&str, VarOut<'_>> = vars
+        .values()
+        .filter(|entry| entry.persistent)
+        .map(|entry| {
+            (
+                entry.name.as_str(),
+                VarOut {
+                    value: &entry.value,
+                    updated_at: entry.updated_at,
+                    taught_by: entry.taught_by.as_deref(),
+                },
+            )
+        })
+        .collect();
+    fsio::to_pretty_json(&out)
+}
+
 enum Action {
     Write(Vec<u8>),
     Remove,
@@ -365,25 +385,10 @@ fn build_jobs(st: &State, dirty: Dirty) -> Result<Vec<Job>> {
         });
     }
     if dirty.variables {
-        let out: BTreeMap<&str, VarOut<'_>> = st
-            .vars
-            .values()
-            .filter(|entry| entry.persistent)
-            .map(|entry| {
-                (
-                    entry.name.as_str(),
-                    VarOut {
-                        value: &entry.value,
-                        updated_at: entry.updated_at,
-                        taught_by: entry.taught_by.as_deref(),
-                    },
-                )
-            })
-            .collect();
         jobs.push(Job {
             part: Part::Variables,
             path: st.dir.join(VARIABLES_FILE),
-            action: Action::Write(fsio::to_pretty_json(&out)?),
+            action: Action::Write(variable_bytes(&st.vars)?),
         });
     }
     if dirty.layout {

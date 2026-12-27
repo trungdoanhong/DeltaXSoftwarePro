@@ -1859,3 +1859,39 @@ async fn pendant_controller() {
     cell.door.shutdown().await;
     cell.engine.shutdown().await;
 }
+
+#[tokio::test]
+async fn only_an_engineer_can_rename_a_point_across_programs() {
+    let cell = cell().await;
+    let mut phone = Browser::new(&cell);
+    phone.pair(&cell, "Teach").await;
+    let point = Point3::at(1.0, 2.0, 3.0);
+    cell.engine
+        .set_var("D1", VarValue::Point3(point), true, manual())
+        .unwrap();
+    let stamp = cell.engine.get_var("D1").unwrap().updated_at;
+    let meta = cell
+        .engine
+        .create_program("Rename", Some("MOVE #D1".into()), manual())
+        .unwrap();
+    let args = json!({"old":"D1","new":"Pick","updatedAt":stamp,"point":point});
+    assert_eq!(phone.refused("rename_point", args.clone()).await.0, 403);
+    cell.engine
+        .access_set_password(None, Some("local-test-only"), manual())
+        .unwrap();
+    phone
+        .ok("access_unlock", json!({"password":"local-test-only"}))
+        .await;
+    assert_eq!(phone.ok("rename_point", args).await, 1);
+    assert_eq!(
+        phone.ok("get_program", json!({"id":meta.id})).await["source"],
+        "MOVE #Pick"
+    );
+    assert!(cell.engine.get_var("D1").is_err());
+    assert_eq!(
+        cell.engine.get_var("Pick").unwrap().value,
+        VarValue::Point3(point)
+    );
+    cell.door.shutdown().await;
+    cell.engine.shutdown().await;
+}

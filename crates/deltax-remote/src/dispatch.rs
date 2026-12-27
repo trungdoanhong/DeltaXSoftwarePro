@@ -155,6 +155,7 @@ const DISPATCHED: &[&str] = &[
     "set_device_signals",
     "list_vars",
     "set_var",
+    "rename_point",
     "delete_var",
     "project_info",
     "recent_projects",
@@ -712,6 +713,17 @@ pub(crate) async fn dispatch(
                 })
                 .await
             };
+            reply(done)
+        }
+        "rename_point" => {
+            let old: String = arg(&mut raw, "old")?;
+            let new: String = arg(&mut raw, "new")?;
+            let updated_at: u64 = arg(&mut raw, "updatedAt")?;
+            let point: Point3 = arg(&mut raw, "point")?;
+            let done: Result<usize> = blocking(engine, move |e| {
+                e.rename_point(&old, &new, updated_at, point, ORIGIN)
+            })
+            .await;
             reply(done)
         }
         "delete_var" => {
