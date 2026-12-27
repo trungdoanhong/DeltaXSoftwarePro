@@ -65,8 +65,9 @@ export function ArmWorkspace({ device, profile, robot, settings, actions, positi
   const [mode, setMode] = useState<"cartesian" | "joint">("cartesian");
   const joint = mode === "joint";
   const modelId = useId();
-  const [showJogModel, setShowJogModel] = useState(false);
-  const folded = tab === "jog" && !showJogModel;
+  const [expandedTab, setExpandedTab] = useState<Tab | null>(null);
+  const foldable = tab === "jog" || tab === "teach";
+  const folded = foldable && expandedTab !== tab;
   const [user, setUser] = useState("");
   const frames = options.frames ?? [];
   const work = frames.find(f => f.name === user);
@@ -103,15 +104,15 @@ export function ArmWorkspace({ device, profile, robot, settings, actions, positi
   const { preview, sample, played } = teaching;
   const select = (next: Tab) => {
     jog.cancel();
-    if (next === "jog") {
-      setShowJogModel(false);
+    if (next === "jog" || next === "teach") {
+      setExpandedTab(null);
       rootRef.current?.closest(".ctl-scroll")?.scrollTo({ top: 0 });
       rootRef.current?.querySelector(".arm-side")?.scrollTo({ top: 0 });
     }
     setTab(next);
   };
 
-  return <div className="arm-control" data-jog={tab === "jog"} ref={rootRef}>
+  return <div className="arm-control" data-foldable={foldable} data-teach={tab === "teach"} ref={rootRef}>
     <div className="arm-status">
       {position}
       {!preview && home}
@@ -135,11 +136,11 @@ export function ArmWorkspace({ device, profile, robot, settings, actions, positi
           </span>
           <span>{options.toolName ?? t("arm.tcp")} · {toolSet ? (options.toolLength ?? 0) + " mm" : t("arm.flange")}</span>
           {!preview && <label><input type="checkbox" checked={!!trail} onChange={e => trailUi.setOn(e.target.checked)} /> {t("arm.trail")}</label>}
-          {tab === "jog" && (
-            <button type="button" className="btn sm arm-model-toggle" aria-expanded={showJogModel}
-              aria-controls={modelId} onClick={() => { jog.cancel(); setShowJogModel(!showJogModel); }}>
-              {t(showJogModel ? "arm.hide3d" : "arm.show3d")}
-              {showJogModel ? <IconChevronUp size={16} aria-hidden /> : <IconChevronDown size={16} aria-hidden />}
+          {foldable && (
+            <button type="button" className="btn sm arm-model-toggle" aria-expanded={!folded}
+              aria-controls={modelId} onClick={() => { jog.cancel(); setExpandedTab(folded ? tab : null); }}>
+              {t(folded ? "arm.show3d" : "arm.hide3d")}
+              {folded ? <IconChevronDown size={16} aria-hidden /> : <IconChevronUp size={16} aria-hidden />}
             </button>
           )}
         </div>

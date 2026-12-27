@@ -129,8 +129,34 @@
 .arm-side .ctl-point-label { display: none; }
 .arm-pose {
   display: grid;
+  gap: var(--gap-md);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.arm-pose:focus { outline: none; }
+.arm-pose label {
+  display: grid;
   gap: var(--gap-xs);
-  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  min-width: 0;
+  font-weight: 600;
+}
+.arm-pose-dialog.ws-dialog { max-height: calc(100dvh - 32px); }
+.arm-pose-dialog .ws-dialog-foot .btn { min-width: 88px; }
+@media (max-width: 500px) {
+  .arm-pose {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(3, auto);
+    grid-auto-flow: column;
+    gap: var(--gap-sm);
+  }
+  .arm-pose-dialog .ws-dialog-body { padding: var(--gap-md); }
+  .arm-pose-dialog .ws-dialog-foot .btn { flex: 1; }
+  .arm-pose-dialog .ui-number input { font-size: 16px; }
+}
+@media (pointer: coarse), (max-width: 780px) {
+  .arm-pose-dialog .ui-number,
+  .arm-pose-dialog .ws-dialog-foot button { min-height: 44px; }
+  .arm-side .ctl-point-actions .btn { min-height: 44px; min-width: 44px; }
+  .arm-side .ctl-point-delete { margin-inline-start: auto; }
 }
 .arm-choice select { max-width: 48%; }
 @container ctl (max-width: 780px) {
@@ -138,12 +164,13 @@
   .arm-layout { display: block; }
   .arm-scene .r3d { flex: none; height: clamp(265px, 43vh, 385px); }
   .arm-side { border: 0; border-top: 1px solid var(--border); }
+  .arm-options[data-empty-path="true"] .arm-bar { display: none; }
   .arm-tabs { position: sticky; top: 0; z-index: 2; }
   .arm-tabs .btn { padding-inline: var(--gap-sm); }
   .arm-side .arm-range { flex-wrap: wrap; justify-content: center; }
 }
 
-/* Only fold the model where it would otherwise sit above the jog pad. */
+/* Keep the jog pad and the list of taught points in view on small screens. */
 .arm-model { display: contents; }
 .arm-scene .arm-model-toggle { display: none; }
 @container ctl (max-width: 780px) {
@@ -193,29 +220,40 @@
 /* Landscape phones have room for two columns, but very little height. */
 @media (max-height: 540px) {
   @container ctl (min-width: 600px) {
-    .arm-control[data-jog="true"] {
+    .arm-control[data-foldable="true"] {
       display: grid;
       grid-template-columns: minmax(0, 1fr) clamp(335px, 55%, 400px);
       grid-template-rows: auto auto 1fr;
       flex: none;
       min-height: auto;
     }
-    .arm-control[data-jog="true"] .arm-layout { display: contents; }
-    .arm-control[data-jog="true"] .arm-side {
+    .arm-control[data-foldable="true"] .arm-layout { display: contents; }
+    .arm-control[data-foldable="true"] .arm-side {
       grid-column: 2;
       grid-row: 1 / 4;
       padding: var(--gap-xs);
       gap: var(--gap-xs);
       border-left: 1px solid var(--border);
     }
-    .arm-control[data-jog="true"] .arm-tabs {
+    .arm-control[data-foldable="true"] .arm-tabs {
       padding-inline: var(--gap-xs);
       flex-wrap: nowrap;
       overflow-x: auto;
     }
-    .arm-control[data-jog="true"] .arm-tabs .btn { min-width: 44px; padding-inline: var(--gap-sm); }
-    .arm-control[data-jog="true"] .arm-tabs .btn[aria-pressed="false"] span { display: none; }
-    .arm-control[data-jog="true"] .arm-jog-prefs { display: flex; gap: var(--gap-xs); }
+    .arm-control[data-foldable="true"] .arm-tabs .btn { min-width: 44px; padding-inline: var(--gap-sm); }
+    .arm-control[data-foldable="true"] .arm-tabs .btn[aria-pressed="false"] span { display: none; }
+    .arm-control[data-teach="true"] {
+      height: 100%;
+      min-height: 0;
+      grid-template-rows: auto auto minmax(0, 1fr);
+    }
+    .arm-options[data-empty-path="true"] { display: none; }
+    .arm-control[data-foldable="true"] .arm-scene .r3d { flex: none; height: 265px; }
+    .arm-scene .arm-model-toggle { display: inline-flex; min-height: 44px; }
+    .arm-scene[data-folded="true"] .arm-model,
+    .arm-scene[data-folded="true"] .arm-bar label,
+    .arm-scene[data-folded="true"] .arm-scene-footer:not(:has(button)) { display: none; }
+    .arm-control[data-foldable="true"] .arm-jog-prefs { display: flex; gap: var(--gap-xs); }
     .arm-jog-prefs .arm-choice { flex: 1; min-width: 0; }
     .arm-jog-prefs .arm-choice :is(button, .label) { display: none; }
     .arm-jog-prefs .arm-choice select { min-width: 0; max-width: 100%; width: 100%; }

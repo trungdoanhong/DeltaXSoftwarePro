@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { taskReporter } from "../../workspace/tasks";
 import { api } from "../../api";
 import type { DeviceId, DeviceInfo, RobotState } from "../../api/types";
+import { Dialog } from "../../components/Dialog";
+import { stopEverything } from "../../features/stop/stop";
 import { NumberField } from "../../components/NumberField";
 import { DryRunTimeline } from "../../features/dryview/Timeline";
 import { dryView, useDryView, type DryShown } from "../../features/dryview/store";
@@ -81,9 +83,11 @@ export function useTeaching(device: DeviceInfo, points: TaughtPoint[], enabled: 
 function PoseEditor({ id, entry, close }: { id: DeviceId; entry: TaughtPoint; close: () => void }) {
   const t = useT();
   const [draft, setDraft] = useState<(number | null)[]>(() => poseAxes.map(axis => entry.point[axis] ?? null));
+  const [saving, setSaving] = useState(false);
   const valid = draft.every(Number.isFinite);
   async function save() {
-    if (!valid) return;
+    if (!valid || saving) return;
+    setSaving(true);
     const [x, y, z, w, u, v] = draft.map(Number);
     try {
       const report = taskReporter();
@@ -91,22 +95,24 @@ function PoseEditor({ id, entry, close }: { id: DeviceId; entry: TaughtPoint; cl
       report("taught", entry.name);
       close();
     } catch (e) {
+      setSaving(false);
       ui.toastError(e);
     }
   }
-  return <div className="arm-options">
-    <strong>{t("arm.edit", { name: entry.name })}</strong>
-    <div className="arm-pose">
+  return <Dialog open title={t("arm.edit", { name: entry.name })} onClose={close} busy={saving}
+    className="arm-pose-dialog" width={540} onStop={() => { close(); void stopEverything(); }}
+    footer={<>
+      <button type="button" className="btn" disabled={saving} onClick={close}>{t("common.cancel")}</button>
+      <button type="button" className="btn primary" disabled={saving || !valid} onClick={() => void save()}>{t("common.save")}</button>
+    </>}>
+    {/* Let touch users choose an axis before opening their keyboard. */}
+    <div className="arm-pose" data-autofocus tabIndex={-1}>
       {poseAxes.map((axis, i) => <label key={axis}>{axis.toUpperCase()}
-        <NumberField label={entry.name + " " + axis.toUpperCase()} value={draft[i]} width="100%" unit={i < 3 ? "mm" : "°"}
+        <NumberField label={entry.name + " " + axis.toUpperCase()} value={draft[i]} disabled={saving} width="100%" unit={i < 3 ? "mm" : "°"}
           onChange={value => setDraft(d => d.map((n, j) => i === j ? value : n))} />
       </label>)}
     </div>
-    <div className="ctl-line">
-      <button className="btn sm primary" disabled={!valid} onClick={() => void save()}>{t("common.save")}</button>
-      <button className="btn sm" onClick={close}>{t("common.cancel")}</button>
-    </div>
-  </div>;
+  </Dialog>;
 }
 
 export function ArmTeaching({ id, model, robot, actions, moveReason }: {
@@ -118,7 +124,7 @@ export function ArmTeaching({ id, model, robot, actions, moveReason }: {
   const selected = model.points.find(p => p.name === edit);
   const blocked = preview || busy ? t("arm.preview") : moveReason ?? (!model.enabled ? t("arm.unverified") : null);
   return <>
-    <div className="arm-options">
+    <div className="arm-options" data-empty-path={!order.length}>
       <div className="arm-bar">
         <strong>{t("arm.path")} · {order.length}</strong>
         <button className="btn sm" disabled={!order.length} onClick={() => setOrder(order.slice(0, -1))}>{t("arm.undo")}</button>
