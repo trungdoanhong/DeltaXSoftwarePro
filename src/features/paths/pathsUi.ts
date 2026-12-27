@@ -16,15 +16,18 @@ function storedShow(): boolean {
 
 interface PathsUiState {
   tool: PathTool | null;
+  /** The tray dialog made way for the panels while its corners are taught. */
+  aside: boolean;
   /** The workspace view draws the open program's path and the lists of places. */
   show: boolean;
 }
 
-export const usePathsUi = create<PathsUiState>(() => ({ tool: null, show: storedShow() }));
+export const usePathsUi = create<PathsUiState>(() => ({ tool: null, aside: false, show: storedShow() }));
 
 export const pathsUi = {
-  open: (tool: PathTool) => usePathsUi.setState({ tool }),
-  close: () => usePathsUi.setState({ tool: null }),
+  open: (tool: PathTool) => usePathsUi.setState({ tool, aside: false }),
+  close: () => usePathsUi.setState({ tool: null, aside: false }),
+  setAside: (aside: boolean) => usePathsUi.setState({ aside }),
   setShow(show: boolean) {
     usePathsUi.setState({ show });
     try {

@@ -361,11 +361,13 @@ A tray is a grid of places. You do not write the formula: teach three corners an
 makes the list of every place.
 
 1. Open **Tray / pallet…** (**Make from…** in the Program panel, or the command palette).
-2. For each of the three corners, jog the tool there and press **Here** next to it: the
-   position is saved as a taught point and chosen. The corners are the **first place** (row
-   1, column 1), the **end of the first row** (row 1, last column) and the **start of the last
-   row** (last row, column 1). Points taught earlier (section 5) can be chosen from the list
-   instead.
+2. Press **Teach the corners**. The dialog shrinks to one row above the panels and Control
+   opens. Jog the tool to corner 1 and press **Here** in that row, then do the same for corners
+   2 and 3; press a number to teach that corner again. **Back to the tray** opens the dialog
+   again. The corners are the **first place** (row 1, column 1), the **end of the first row**
+   (row 1, last column) and the **start of the last row** (last row, column 1). Each position is
+   saved as a taught point. **Here** works when the robot is homed and stands still. Points
+   taught earlier (section 5) can be chosen from the lists in the dialog instead.
 3. Type the rows and columns, and choose the order: **Row by row** or **Back and forth**. The
    picture numbers the places in the order they are visited and shows the spacing; a warning
    tells you when a place, or the lift above it, is outside the robot's reach.

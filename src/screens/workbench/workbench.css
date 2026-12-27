@@ -282,6 +282,11 @@
   opacity: 0.8;
 }
 
+/* ── a tool at work beside the panels (store/taskStrip.ts) ── */
+.wb-strip {
+  flex: none;
+}
+
 /* ── fault banner ── */
 .wb-fault {
   display: flex;

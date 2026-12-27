@@ -3,6 +3,7 @@
 // OWNER: ui-workspace.
 import { useEffect, useState } from "react";
 import { useApp } from "../../store/app";
+import { setTaskStrip } from "../../store/taskStrip";
 import { onCoreEvent } from "../../store/events";
 import { Guide, useGuideSession } from "../../features/academy/Guide";
 import { FileProblems } from "../../features/project/FileProblems";
@@ -38,6 +39,7 @@ export function Workbench() {
       <TopBar devicesOpen={drawer} onDevices={() => setDrawer((open) => !open)} />
       <FaultBanner />
       <FileProblems />
+      <div className="wb-strip" ref={setTaskStrip} />
       <div className="wb-body">
         <DeviceRail drawer={phone ? drawer : null} onClose={() => setDrawer(false)} />
         <Dock guided={!!guide?.step} />

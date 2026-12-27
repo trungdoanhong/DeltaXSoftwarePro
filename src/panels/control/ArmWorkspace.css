@@ -297,6 +297,7 @@
   .arm-status { position: relative; row-gap: var(--gap-xs); }
   .arm-status .ctl-position { container: none; padding: 0; }
   .arm-status .ctl-position-side { position: absolute; right: var(--gap-md); bottom: var(--gap-sm); }
+  .arm-status .ctl-move-top .ctl-note { padding-right: 44px; }
   /* No room for words here: the bar under the tabs says whether the position is verified,
      and a turning ring is enough for a move. */
   .arm-status .ctl-motion-status > .chip:not(.accent) { display: none; }

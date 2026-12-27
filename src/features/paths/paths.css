@@ -10,6 +10,52 @@
   color: var(--text-2);
   line-height: 1.45;
 }
+.pt-teach {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-xs);
+  margin-bottom: var(--gap-md);
+}
+/* Teaching the corners beside the panels: one height, whatever it says, so the jog buttons
+   under it stay where they are. */
+.pt-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+  padding: var(--gap-sm) var(--gap-md);
+  border-bottom: 1px solid var(--accent);
+  background: var(--accent-bg);
+}
+.pt-strip-text {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.pt-strip .btn {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: var(--gap-xs);
+}
+@media (max-width: 620px) {
+  .pt-strip {
+    flex-wrap: wrap;
+    gap: var(--gap-xs) var(--gap-sm);
+  }
+  .pt-strip-text {
+    flex-basis: 100%;
+    font-size: var(--font-size-sm);
+  }
+  .pt-strip .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding-inline: var(--gap-sm);
+  }
+}
 .pt-columns {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

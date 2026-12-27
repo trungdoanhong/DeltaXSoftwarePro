@@ -50,6 +50,10 @@ robot.
   on devices without a keyboard.
 - An empty **Program** panel offers the tools that write a program, Delta X Pallet among them. With
   a six-joint arm, **Tray / pallet** points to Delta X Pallet for stacking in layers.
+- **Tray / pallet** no longer has to cover the jog buttons. **Teach the corners** shrinks it to one
+  row above the panels: jog in Control, press **Here** for each corner, then go back to the dialog
+  with everything as it was. The same on a computer. **Here** now waits until the robot is homed
+  and stands still.
 - The operator screen in a browser says how an engineer gets in, also when nothing is set to run,
   and its top fits one line on a phone.
 - After a reload, the list of panels names each plugin again instead of "Plugins".

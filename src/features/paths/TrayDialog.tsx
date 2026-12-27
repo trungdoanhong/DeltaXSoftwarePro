@@ -1,8 +1,8 @@
 // Tray / pallet: choose three taught corners, give rows and columns, and get the list of
 // every place, with the loop or a whole program that visits them. OWNER: ui-paths.
 import { taskReporter } from "../../workspace/tasks";
-import { useId, useMemo, useState, type ReactNode } from "react";
-import { IconAlertTriangle, IconCurrentLocation, IconInfoCircle } from "@tabler/icons-react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { IconAlertTriangle, IconArrowsMove, IconCurrentLocation, IconInfoCircle } from "@tabler/icons-react";
 import { api } from "../../api";
 import type { Point3 } from "../../api/types";
 import { formatPlain } from "../../components/format";
@@ -16,13 +16,12 @@ import { ui, useUi } from "../../store/ui";
 import { openPanel } from "../../workspace/panels";
 import { Dialog } from "../../components/Dialog";
 import { Segmented } from "../../components/Segmented";
+import { TaskStrip } from "../../components/TaskStrip";
 import { usePathRobot } from "./pathRobot";
-import { pathsUi } from "./pathsUi";
+import { CORNERS, cornersNeeded, nextCorner, positionBlock, samePlace, type Corner } from "./corners";
+import { pathsUi, usePathsUi } from "./pathsUi";
 import { MAX_PLACES, MAX_SIDE, outOfReach, parseCount, pitch, trayLoop, trayCorners, trayPoints, trayProblem, trayProgram, trayStart, trayValue, type TrayOrder, type TraySpec } from "./tray";
 import "./paths.css";
-
-type Corner = "first" | "rowEnd" | "lastRow";
-const CORNERS: Corner[] = ["first", "rowEnd", "lastRow"];
 
 /** `forArm`: a note shown when the robot is a six-joint arm. */
 export function TrayDialog({ forArm }: { forArm?: ReactNode }) {
@@ -48,6 +47,17 @@ export function TrayDialog({ forArm }: { forArm?: ReactNode }) {
   const [name, setName] = useState(start?.list ?? "Tray");
   const [lift, setLift] = useState("20");
   const [busy, setBusy] = useState(false);
+  // While the corners are taught the dialog makes way for the Control panel.
+  const aside = usePathsUi((s) => s.aside);
+  const [corner, setCorner] = useState<Corner>("first");
+  const [taught, setTaught] = useState<ReadonlySet<Corner>>(new Set());
+  const [teacher, setTeacher] = useState<{ id: string; name: string } | null>(null);
+  // The panels are free meanwhile, so another project can be opened: this tray is not its.
+  const project = useApp((s) => s.project?.path ?? null);
+  const [madeIn] = useState(project);
+  useEffect(() => {
+    if (project !== madeIn) pathsUi.close();
+  }, [project, madeIn]);
 
   const point = (corner: Corner): Point3 | null => points.find((p) => p.name === corners[corner])?.point ?? null;
   const rowCount = parseCount(rows);
@@ -90,7 +100,9 @@ export function TrayDialog({ forArm }: { forArm?: ReactNode }) {
 
   const text = { list: listName, rows: rowCount ?? 0, columns: columnCount ?? 0, lift: liftValue ?? 0 };
 
-  const here = pointFromPosition(robot.position);
+  const blocked = positionBlock(robot.device?.connection === "connected" ? robot.device.state.robot : null);
+  const here = blocked ? null : pointFromPosition(robot.position);
+  const needed = cornersNeeded(rowCount, columnCount);
   // Saves where the robot is now as a new taught point and makes it this corner.
   const teach = async (corner: Corner) => {
     if (!here || busy) return;
@@ -99,12 +111,29 @@ export function TrayDialog({ forArm }: { forArm?: ReactNode }) {
     try {
       await api.setVar(pointName, here, true, robot.device?.config.id);
       setCorners((now) => ({ ...now, [corner]: pointName }));
-      ui.toast("success", t("paths.tray.taught", { name: pointName }));
+      const done = new Set(taught).add(corner);
+      setTaught(done);
+      // Beside the panels the tick says it, and the next corner is up.
+      if (aside) setCorner(nextCorner(needed, done) ?? corner);
+      else ui.toast("success", t("paths.tray.taught", { name: pointName }));
     } catch (e) {
       ui.toastError(e);
     } finally {
       setBusy(false);
     }
+  };
+
+  // Makes way for the Control panel: the corners are taught there, one after the other.
+  const teachCorners = () => {
+    if (!robot.device) return;
+    const { id, name } = robot.device.config;
+    setTeacher({ id, name });
+    setTaught(new Set());
+    // From the first one on, also when the dialog had guessed points for some of them.
+    setCorner(needed[0]);
+    ui.setActiveDevice(id);
+    pathsUi.setAside(true);
+    openPanel("control");
   };
 
   // A name of a tray the project has brings its corners and its grid back.
@@ -160,6 +189,48 @@ export function TrayDialog({ forArm }: { forArm?: ReactNode }) {
     }
   };
 
+  if (aside) {
+    const all = nextCorner(needed, taught) === null;
+    const again = here?.type === "point3" && needed.some((c) => {
+      const at = c !== corner && taught.has(c) ? point(c) : null;
+      return at !== null && samePlace(at, here.value);
+    });
+    // The corners of one tray come from one robot.
+    const other = teacher !== null && robot.device?.config.id !== teacher.id;
+    const reason = other ? t("paths.tray.teach.robot", { name: teacher.name }) : blocked ? t(blocked) : again ? t("paths.tray.teach.move") : null;
+    const step = all ? t("paths.tray.teach.done") : `${t(`paths.tray.corner.${corner}`)} · ${reason ?? t(`paths.tray.corner.${corner}.hint`)}`;
+    return (
+      <TaskStrip className="pt-strip" label={t("paths.tray.title")}>
+        <p className="pt-strip-text" role="status" title={step}>
+          {step}
+        </p>
+        <Segmented<Corner>
+          label={t("paths.tray.teach")}
+          value={corner}
+          onChange={setCorner}
+          options={needed.map((c) => ({
+            value: c,
+            label: `${CORNERS.indexOf(c) + 1}${taught.has(c) ? " ✓" : ""}`,
+            title: t(`paths.tray.corner.${c}`),
+          }))}
+        />
+        <button
+          type="button"
+          className={all ? "btn" : "btn primary"}
+          onClick={() => void teach(corner)}
+          disabled={busy || !here || reason !== null}
+          title={reason ?? t("paths.tray.here.hint")}
+        >
+          <IconCurrentLocation size={16} aria-hidden />
+          {t("paths.tray.here")}
+        </button>
+        <button type="button" className={all ? "btn primary" : "btn"} onClick={() => pathsUi.setAside(false)} disabled={busy}>
+          {t("paths.tray.teach.back")}
+        </button>
+      </TaskStrip>
+    );
+  }
+
   return (
     <Dialog
       open
@@ -193,6 +264,12 @@ export function TrayDialog({ forArm }: { forArm?: ReactNode }) {
     >
       {arm && forArm}
       <p className="pt-intro">{t("paths.tray.intro")}</p>
+      {robot.device && (
+        <button type="button" className={cornersMissing ? "btn primary pt-teach" : "btn pt-teach"} onClick={teachCorners} disabled={busy} data-autofocus>
+          <IconArrowsMove size={16} aria-hidden />
+          {t("paths.tray.teach")}
+        </button>
+      )}
       {points.length === 0 && !here ? (
         <div className="ws-note warn">
           <IconInfoCircle size={16} aria-hidden />
@@ -232,7 +309,7 @@ export function TrayDialog({ forArm }: { forArm?: ReactNode }) {
                       className="btn sm"
                       onClick={() => void teach(corner)}
                       disabled={unused || busy || !here}
-                      title={here ? t("paths.tray.here.hint") : t("control.positionUnknown")}
+                      title={t(blocked ?? "paths.tray.here.hint")}
                     >
                       <IconCurrentLocation size={15} aria-hidden />
                       {t("paths.tray.here")}

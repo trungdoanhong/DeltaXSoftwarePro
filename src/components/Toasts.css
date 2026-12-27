@@ -104,3 +104,9 @@
     z-index: 140;
   }
 }
+/* A tool at work under the top bar (store/taskStrip.ts): its buttons stay free too. */
+@media (max-width: 620px) {
+  :root:has(.wb-strip:not(:empty)) .toasts {
+    top: 184px;
+  }
+}

@@ -39,8 +39,11 @@ project. Local only, in no bundle yet.
   1440 px, with parts of it in both languages and in light and dark: teach, create, try, open and
   run a pallet program, STOP while it runs, reload.
 - **Not checked:** a real phone or tablet, Safari, any real robot, the installed app's window.
-- **Left as it is:** the Tray dialog covers the jog buttons, so its corners are easier to teach
-  in Control first; installed plugins do not run in a browser.
+- **Tray / pallet makes way for the jog buttons:** while its corners are taught it is a row
+  above the panels ([TaskStrip.tsx](../src/components/TaskStrip.tsx),
+  [corners.ts](../src/features/paths/corners.ts)), not a dialog, so Esc is STOP there. Checked the
+  same way: three corners taught by jogging the simulated Elbot, the program saved, Esc.
+- **Left as it is:** installed plugins do not run in a browser.
 
 ## Vision panel, 2026-12-26
 
