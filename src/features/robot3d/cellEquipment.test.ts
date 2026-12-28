@@ -12,7 +12,7 @@ const belt: CellBelt = {
   job: "Parts",
   list: "Parts",
   camera: true,
-  widthSet: false,
+  widthSet: false, origin: [0, 0],
   direction: [1, 0],
   speed: 30,
   band: [
@@ -232,7 +232,7 @@ describe("the cell's machines, side by side", () => {
 
   it("does not draw what has ridden past its belt's end", () => {
     const riders = new Riders(-780, () => "#c33");
-    riders.setBelts([{ job: "Parts", list: "Parts", camera: true, widthSet: false, direction: [1, 0], speed: 30, band: band(-60, 60, -400, 400) }]);
+    riders.setBelts([{ job: "Parts", list: "Parts", camera: true, widthSet: false, origin: [0, 0], direction: [1, 0], speed: 30, band: band(-60, 60, -400, 400) }]);
     const list = { job: "Parts", list: "Parts", camera: true, direction: [1, 0] as [number, number], velocity: [0, 0] as [number, number] };
     const row = (uid: number, x: number) => ({ uid, kind: 0, label: "", x, y: 0, z: -780, width: 20, length: 20, angle: 0, state: "CONFIRMED", owner: null });
     riders.feed([{ ...list, objects: [row(1, 100), row(2, 520)] }], 0);

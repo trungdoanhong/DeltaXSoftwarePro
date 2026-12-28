@@ -112,6 +112,26 @@ describe("the mock's cell layout", () => {
     expect(xs(belt)).toEqual(xs(whole));
   });
 
+  it("draws a belt where it was put", () => {
+    const [cam] = jobs();
+    const put = (drawn: NonNullable<VisionJob["belt"]>["drawn"], robot = "robot0") =>
+      cellLayoutOf(robots, robot, setups, [{ ...cam, belt: { ...cam.belt!, drawn } }], lists).belts[0];
+    const auto = put(null);
+    // To the left of a belt that runs along +X is +Y; its length stays.
+    const moved = put({ shift: 25 });
+    expect(ys(moved)).toEqual(ys(auto).map((y) => y + 25));
+    expect(xs(moved)).toEqual(xs(auto));
+    expect(xs(put({ shift: 0, from: -500 }))).toEqual([-500, xs(auto)[1]]);
+    const both = { shift: -10, from: -300, to: 400 };
+    expect(xs(put(both))).toEqual([-300, 400]);
+    // The same strip seen by the robot 1000 mm down the belt.
+    const theirs = put(both, "robot1");
+    expect(xs(theirs)[0]).toBeCloseTo(-1300, 2);
+    expect(xs(theirs)[1]).toBeCloseTo(-600, 2);
+    expect(theirs.origin[0]).toBeCloseTo(-1000, 2);
+    expect(xs(put({ shift: 0, from: 400, to: -300 }))).toEqual([400, 500]);
+  });
+
   it("places no robot without a camera in common, and draws no camera a robot is not calibrated with", () => {
     const one: CameraSetup[] = [setups[0]];
     expect(cellLayoutOf(robots, "robot0", one, jobs(), lists).robots).toEqual([]);

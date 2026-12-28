@@ -89,6 +89,7 @@ async fn follow(pictures: PictureTrigger, speed: f64, parts: f64) -> Followed {
         picture_delay_ms: 0.0,
         pictures,
         width: None,
+        drawn: None,
         sensor: None,
     });
     engine
@@ -300,6 +301,7 @@ async fn a_picture_the_encoder_cannot_place_is_left_out_and_the_program_goes_on(
         picture_delay_ms: 2500.0,
         pictures: PictureTrigger::Asked,
         width: None,
+        drawn: None,
         sensor: None,
     });
     engine

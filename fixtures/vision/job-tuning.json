@@ -189,6 +189,14 @@
    "tuned": false
   },
   {
+   "at": "/belt/drawn",
+   "value": {
+    "shift": 12,
+    "from": -300
+   },
+   "tuned": true
+  },
+  {
    "at": "/belt/velocity",
    "value": [
     40,

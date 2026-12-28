@@ -991,13 +991,17 @@ pub struct VisionJob {
 impl VisionJob {
     /// Whether `next` differs from this job only in how its parts are found and checked:
     /// what may change while a program runs. Its camera, belt, names, outlines, kinds and
-    /// pick points stay, and so does any field added later.
+    /// pick points stay, and so does any field added later. Where the belt is drawn may
+    /// change too: no program reads it.
     pub fn only_tuned(&self, next: &VisionJob) -> bool {
         let mut same = self.clone();
         same.revision = next.revision;
         same.image_size = next.image_size;
         same.region = next.region;
         same.light = next.light;
+        if let (Some(a), Some(b)) = (&mut same.belt, &next.belt) {
+            a.drawn = b.drawn;
+        }
         same.output.order = next.output.order;
         same.output.max_parts = next.output.max_parts;
         same.output.keep_failed = next.output.keep_failed;
@@ -1260,12 +1264,32 @@ pub struct Belt {
     /// as the area the job looks in, or the places on its list and a margin.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<f64>,
+    /// Where the belt lies in the drawing of the cell, set by hand. Only for looking at: what
+    /// a camera sees, the tracking and the programs never read it. `None`: nothing set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawn: Option<BeltDrawing>,
     /// A sensor beside the belt (a light barrier, a proximity switch) that sees what comes
     /// along it, typically the cartons of a belt without a camera. The app keeps where the
     /// belt was at each moment it switched; a program places what it saw from there
     /// (`waitSensor`, `addCarton`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sensor: Option<BeltSensor>,
+}
+
+/// Where a belt lies in the drawing of the cell, as someone put it there. A drawing only.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BeltDrawing {
+    /// How far the belt is moved sideways from where the app would draw it, mm: positive to
+    /// the left of the way it runs.
+    #[serde(default)]
+    pub shift: f64,
+    /// Where it starts and ends, mm along the way it runs, measured from the robot its
+    /// velocity is given for. `None`: as far as the app draws it by itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<f64>,
 }
 
 /// The sensor of a belt: an input the app watches.
@@ -1720,6 +1744,12 @@ pub struct LayoutBelt {
     pub band: Vec<[f64; 2]>,
     /// Its width is the job's setting (else as wide as what it carries, with a margin).
     pub width_set: bool,
+    /// What the job sets of where it is drawn; `band` has it already.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawn: Option<BeltDrawing>,
+    /// Where `drawn.from` and `drawn.to` are measured from: the origin of the robot the belt's
+    /// velocity is given for.
+    pub origin: [f64; 2],
 }
 
 /// What one tracking table holds now, for drawing the cell: the parts a camera saw on a

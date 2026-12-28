@@ -2,7 +2,7 @@
 // same planes through the cameras, the same strips, belts side by side kept apart), so the
 // views look in a plain browser as they do in the app. The views themselves work none of it
 // out. OWNER: ui-vision.
-import type { Calibration, CameraSetup, CellLayout, LayoutBelt, LayoutCamera, PlacedRobot, VarValue, VisionJob } from "../../types";
+import type { BeltDrawing, Calibration, CameraSetup, CellLayout, LayoutBelt, LayoutCamera, PlacedRobot, VarValue, VisionJob } from "../../types";
 
 type Xy = [number, number];
 
@@ -12,6 +12,8 @@ export const USUAL_REACH = 200;
 const MARGIN = 40;
 /** Rails and a gap between two belts side by side, mm: what the drawing keeps free. */
 export const BELT_GAP = 2 * 18 + 12;
+/** A belt is never drawn shorter than this, mm. */
+const SHORTEST = 100;
 
 // ── pixels to robot millimetres ──
 
@@ -168,7 +170,7 @@ const along = (u: Xy, p: Xy) => p[0] * u[0] + p[1] * u[1];
 const across = (u: Xy, p: Xy) => -p[0] * u[1] + p[1] * u[0];
 const at = (u: Xy, a: number, c: number): Xy => [a * u[0] - c * u[1], a * u[1] + c * u[0]];
 
-function band(u: Xy, outline: readonly Xy[], seen: readonly Xy[], width: number | null, k: number, stands: readonly [Xy, number][]): Xy[] {
+function band(u: Xy, outline: readonly Xy[], seen: readonly Xy[], width: number | null, k: number, stands: readonly [Xy, number][], drawn: BeltDrawing | null, origin: Xy): Xy[] {
   const cross = outline.map((p) => across(u, p));
   let [low, high] = [Math.min(...cross), Math.max(...cross)];
   if (width != null && Number.isFinite(width) && width > 0) {
@@ -183,6 +185,17 @@ function band(u: Xy, outline: readonly Xy[], seen: readonly Xy[], width: number 
   for (const [p, r] of stands) {
     from = Math.min(from, along(u, p) - k * r);
     to = Math.max(to, along(u, p) + k * r);
+  }
+  if (drawn) {
+    low += drawn.shift;
+    high += drawn.shift;
+    const zero = along(u, origin);
+    if (drawn.from != null) from = zero + drawn.from;
+    if (drawn.to != null) to = zero + drawn.to;
+    if (to - from < SHORTEST) {
+      if (drawn.from == null) from = to - SHORTEST;
+      else to = from + SHORTEST;
+    }
   }
   return [at(u, from, low), at(u, to, low), at(u, to, high), at(u, from, high)];
 }
@@ -254,6 +267,7 @@ export function cellLayoutOf(
   const fromFirst = planeThroughCameras(setups, first.id, me.id);
   for (const job of jobs) {
     const width = job.belt?.width ?? null;
+    const drawn = job.belt?.drawn ?? null;
     if (job.camera) {
       const all = cameras.get(job.camera);
       const mine = all ? own(all, me.id, first.id) : undefined;
@@ -280,14 +294,17 @@ export function cellLayoutOf(
       const velocity = turned ? turnPlane(turned, job.belt.velocity) : job.belt.velocity;
       const u = unit(velocity);
       if (!u) continue;
+      const origin: Xy = turned ? applyPlane(turned, [0, 0]) : [0, 0];
       belts.push({
         job: job.name,
         list: job.output.list,
         camera: true,
         direction: u,
         speed: job.belt.encoder ? null : Math.hypot(velocity[0], velocity[1]),
-        band: band(u, carried ?? outline, outline, width, 1, stands),
+        band: band(u, carried ?? outline, outline, width, 1, stands, drawn, origin),
         widthSet: width != null,
+        drawn,
+        origin,
       });
     } else if (job.belt) {
       const into = (p: Xy): Xy => (fromFirst ? applyPlane(fromFirst, p) : p);
@@ -305,14 +322,17 @@ export function cellLayoutOf(
         outline.push(at(u, 0, c - half), at(u, 0, c + half));
       }
       if (outline.length === 0) continue;
+      const origin = into([0, 0]);
       belts.push({
         job: job.name,
         list: job.output.list,
         camera: false,
         direction: u,
         speed: job.belt.encoder ? null : Math.hypot(velocity[0], velocity[1]),
-        band: band(u, outline, outline, width, 2, stands),
+        band: band(u, outline, outline, width, 2, stands, drawn, origin),
         widthSet: width != null,
+        drawn,
+        origin,
       });
     }
   }

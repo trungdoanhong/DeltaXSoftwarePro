@@ -1933,8 +1933,19 @@ export interface Belt {
   pictures?: PictureTrigger;
   /** How wide the belt is, mm; absent = not set (drawn as wide as what it carries, with a margin). */
   width?: number | null;
+  /** Where the belt lies in the drawing of the cell, set by hand; nothing but the drawing reads it. */
+  drawn?: BeltDrawing | null;
   /** A sensor beside the belt (a light barrier): the app keeps where the belt was each time it switched (`waitSensor`, `addCarton`). */
   sensor?: BeltSensor | null;
+}
+
+/** Where a belt lies in the drawing of the cell, as someone put it there. A drawing only. */
+export interface BeltDrawing {
+  /** Moved sideways from where the app would draw it, mm: positive to the left of the way it runs. */
+  shift: number;
+  /** Where it starts and ends, mm along the way it runs, from the robot its velocity is given for; absent = as far as the app draws it. */
+  from?: number | null;
+  to?: number | null;
 }
 
 /** The sensor of a belt: `device.signal` (a PLC's `io0.Box`, a robot's `robot0.I2`); `falling`: it sees something when the signal goes to 0. */
@@ -2157,6 +2168,10 @@ export interface LayoutBelt {
   band: [number, number][];
   /** Its width is the job's setting (else as wide as what it carries, with a margin). */
   widthSet: boolean;
+  /** What the job sets of where it is drawn; `band` has it already. */
+  drawn?: BeltDrawing | null;
+  /** Where `drawn.from` and `drawn.to` are measured from: the origin of the robot the belt's velocity is given for. */
+  origin: [number, number];
 }
 
 /** What one tracking table holds now, for drawing the cell: parts a camera saw on a belt, or

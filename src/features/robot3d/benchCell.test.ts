@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import type { CellBelt, CellCamera, Xy } from "../cellmap/model";
+import { buildBeltHandles, gripOf } from "./beltHandles";
 import { BENCH, buildAimedCamera, buildBenchConveyor, throughFrames } from "./benchCell";
 import { cameraPose } from "./cameraPose";
 import { runConveyor, SIZES } from "./cellEquipment";
@@ -68,7 +69,7 @@ describe("where a camera hangs", () => {
   });
 });
 
-const belt: CellBelt = { job: "Job 1", list: "Parts", camera: true, widthSet: false, direction: [0, 1], speed: 98, band: [[111, -345], [111, 160], [-54, 160], [-54, -345]] };
+const belt: CellBelt = { job: "Job 1", list: "Parts", camera: true, widthSet: false, origin: [0, 0], direction: [0, 1], speed: 98, band: [[111, -345], [111, 160], [-54, 160], [-54, -345]] };
 const x2 = { profile: "delta-x-2", place: { x: 0, y: 0, turn: 0 } };
 
 describe("a bench conveyor", () => {
@@ -92,6 +93,26 @@ describe("a bench conveyor", () => {
     const beside = { ...belt, band: belt.band.map(([x, y]): Xy => [x + 600, y]) };
     const ys = throughFrames([beside], frameGround([x2]))[0].band.map((p) => p[1]);
     expect([Math.min(...ys), Math.max(...ys)]).toEqual([-345, 160]);
+  });
+
+  it("ends where someone set it, though that is inside the frame", () => {
+    const set = { ...belt, drawn: { shift: 0, to: 160 } };
+    const ys = throughFrames([set], frameGround([x2]))[0].band.map((p) => p[1]);
+    expect([Math.min(...ys), Math.max(...ys)]).toEqual([-265 - BENCH.beyond, 160]);
+  });
+
+  it("is dragged sideways by its body and along by the arrows over its ends", () => {
+    const conveyor = new THREE.Group();
+    const { group, targets } = buildBeltHandles(belt, -300, new THREE.Color("#2563eb"), conveyor);
+    expect(targets.map((t) => gripOf(t.key))).toEqual([
+      { job: "Job 1", grip: "shift" },
+      { job: "Job 1", grip: "from" },
+      { job: "Job 1", grip: "to" },
+    ]);
+    expect(targets[0].object).toBe(conveyor);
+    expect(targets.map((t) => t.line?.value)).toEqual([0, -345, 160]);
+    near(group.children[1].position, new THREE.Vector3(28.5, 160, -300));
+    expect(gripOf("from:Line: 2")).toEqual({ grip: "from", job: "Line: 2" });
   });
 });
 

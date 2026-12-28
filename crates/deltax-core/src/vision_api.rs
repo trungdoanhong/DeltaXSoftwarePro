@@ -166,7 +166,16 @@ impl Engine {
             }
         }
         let saved = self.vision.save_job(job)?;
-        if now.is_some_and(|now| now.revision != saved.revision) {
+        // Where a belt is drawn changes nothing for the program: its output says nothing of it.
+        let only_drawn = |now: &VisionJob| {
+            let mut same = now.clone();
+            same.revision = saved.revision;
+            if let (Some(a), Some(b)) = (&mut same.belt, &saved.belt) {
+                a.drawn = b.drawn;
+            }
+            same == saved
+        };
+        if now.is_some_and(|now| now.revision != saved.revision && !only_drawn(&now)) {
             self.tell_running(&saved);
         }
         Ok(saved)

@@ -582,6 +582,15 @@ looks in (or the places on its list, with a margin) until you give its width (Vi
 **Belt width**); two belts side by side keep their rails apart, and one whose width you gave
 keeps it while the other gives way.
 
+When the belt in the picture does not lie where the real one does, put it right in one of two
+ways. In Vision, step 4, give **Belt offset to the left** (to the left of the way the belt runs;
+negative is to the right), **Belt start** and **Belt end** (from the robot, along the way the belt
+runs; empty is automatic). Or, in the 3D view with **Cell** on, press **Move points, boxes and
+belts**: drag the belt sideways, or drag the arrow over one of its ends (Shift: 10 mm steps); the
+same numbers are saved when you let go. This changes the drawing only, also while a program
+runs: which way and how fast the belt runs, what the camera sees and where the robot picks stay
+as they are.
+
 A camera that looks at a slant is drawn where its calibration says it hangs and turned the way
 it looks; the post that holds it is a guess. From a picture taken straight from above the height
 cannot be told. The app does not know that height, how high the hall's floor is or where a

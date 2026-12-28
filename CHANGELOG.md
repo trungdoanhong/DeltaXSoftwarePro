@@ -38,6 +38,9 @@ keep their programs. The new cycles were tested on simulators only.
 - A belt whose **Belt width** is not set is drawn as wide as the area its job looks in, not
   as the whole picture. Around a Delta X 2 it is a slim conveyor of black profile that runs
   through the frame.
+- A belt can be put where the real one lies: **Belt offset to the left**, **Belt start** and
+  **Belt end** in Vision, step Output, or dragged in the 3D view with **Move points, boxes and
+  belts**. Only the drawing changes, not the picking.
 
 ### Phones and tablets
 

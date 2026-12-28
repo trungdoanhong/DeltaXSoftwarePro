@@ -7,8 +7,8 @@
 use std::collections::BTreeMap;
 
 use deltax_contract::{
-    Calibration, CameraSetup, CellLayout, LayoutBelt, LayoutCamera, PlacedRobot, VarValue,
-    VisionJob,
+    BeltDrawing, Calibration, CameraSetup, CellLayout, LayoutBelt, LayoutCamera, PlacedRobot,
+    VarValue, VisionJob,
 };
 use deltax_vision::calib;
 
@@ -28,6 +28,8 @@ pub(crate) const USUAL_REACH: f64 = 200.0;
 const MARGIN: f64 = 40.0;
 /// Rails and a gap between two belts side by side, mm: what the drawing keeps free.
 pub(crate) const BELT_GAP: f64 = 2.0 * 18.0 + 12.0;
+/// A belt is never drawn shorter than this, mm.
+const SHORTEST: f64 = 100.0;
 
 /// The calibrations of every camera, the camera's first one first.
 fn by_camera(setups: &[CameraSetup]) -> BTreeMap<String, Vec<Calibration>> {
@@ -93,7 +95,9 @@ fn at(u: [f64; 2], a: f64, c: f64) -> [f64; 2] {
 /// The strip of a belt running `u` that carries `outline` across it (or `width` wide about
 /// its middle, when set), along it past what is `seen` and `k` times every robot's reach
 /// (`stands`: where each stands, how far it reaches, this robot first): the same strip
-/// whichever robot's coordinates it is drawn in.
+/// whichever robot's coordinates it is drawn in. `drawn` moves it sideways and says where it
+/// starts and ends, measured from `origin`.
+#[allow(clippy::too_many_arguments)]
 fn band(
     u: [f64; 2],
     outline: &[[f64; 2]],
@@ -101,6 +105,8 @@ fn band(
     width: Option<f64>,
     k: f64,
     stands: &[([f64; 2], f64)],
+    drawn: Option<BeltDrawing>,
+    origin: [f64; 2],
 ) -> Vec<[f64; 2]> {
     let cross: Vec<f64> = outline.iter().map(|&p| across(u, p)).collect();
     let (mut low, mut high) = (
@@ -119,6 +125,24 @@ fn band(
     for &(p, r) in stands {
         from = from.min(along(u, p) - k * r);
         to = to.max(along(u, p) + k * r);
+    }
+    if let Some(drawn) = drawn {
+        if drawn.shift.is_finite() {
+            low += drawn.shift;
+            high += drawn.shift;
+        }
+        let zero = along(u, origin);
+        let set = |v: Option<f64>| v.filter(|v| v.is_finite()).map(|v| zero + v);
+        let (first, last) = (set(drawn.from), set(drawn.to));
+        from = first.unwrap_or(from);
+        to = last.unwrap_or(to);
+        if to - from < SHORTEST {
+            if first.is_none() {
+                from = to - SHORTEST;
+            } else {
+                to = from + SHORTEST;
+            }
+        }
     }
     vec![
         at(u, from, low),
@@ -291,12 +315,14 @@ pub(crate) fn layout(
                 };
                 // The belt's velocity is in the coordinates of the camera's first
                 // calibration: turned into mine when mine is another.
-                let velocity = match all.first() {
-                    Some(listed) if !std::ptr::eq(listed, mine) => {
-                        plane_between(listed, mine).map_or(belt.velocity, |p| p.turn(belt.velocity))
-                    }
-                    _ => belt.velocity,
-                };
+                let turned = all
+                    .first()
+                    .filter(|listed| !std::ptr::eq(*listed, mine))
+                    .and_then(|listed| plane_between(listed, mine));
+                let velocity = turned
+                    .as_ref()
+                    .map_or(belt.velocity, |p| p.turn(belt.velocity));
+                let origin = turned.as_ref().map_or([0.0; 2], |p| p.apply([0.0; 2]));
                 let Some(u) = unit(velocity) else {
                     continue;
                 };
@@ -316,8 +342,12 @@ pub(crate) fn layout(
                         width,
                         1.0,
                         &stands,
+                        belt.drawn,
+                        origin,
                     ),
                     width_set: width.is_some(),
+                    drawn: belt.drawn,
+                    origin,
                 });
             }
             None => {
@@ -358,6 +388,7 @@ pub(crate) fn layout(
                 if outline.is_empty() {
                     continue; // nothing says where it runs yet
                 }
+                let origin = into([0.0; 2]);
                 belts.push(LayoutBelt {
                     job: job.name.clone(),
                     list: job.output.list.clone(),
@@ -367,8 +398,12 @@ pub(crate) fn layout(
                         .encoder
                         .is_none()
                         .then(|| velocity[0].hypot(velocity[1])),
-                    band: band(u, &outline, &outline, width, 2.0, &stands),
+                    band: band(
+                        u, &outline, &outline, width, 2.0, &stands, belt.drawn, origin,
+                    ),
                     width_set: width.is_some(),
+                    drawn: belt.drawn,
+                    origin,
                 });
             }
         }
@@ -589,6 +624,68 @@ mod tests {
         // Along the belt nothing changes: the whole picture lies on it.
         let (x, y) = (span(&a, 0), span(&whole, 0));
         assert!((x.0 - y.0).abs() < 0.01 && (x.1 - y.1).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_belt_is_drawn_where_it_was_put() {
+        let mut jobs = jobs();
+        jobs.truncate(1);
+        let extent = |l: &CellLayout, axis: usize| {
+            let v: Vec<f64> = l.belts[0].band.iter().map(|p| p[axis]).collect();
+            (
+                v.iter().copied().fold(f64::INFINITY, f64::min),
+                v.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+            )
+        };
+        let near = |a: (f64, f64), b: (f64, f64)| {
+            assert!(
+                (a.0 - b.0).abs() < 0.01 && (a.1 - b.1).abs() < 0.01,
+                "{a:?} {b:?}"
+            );
+        };
+        let draw = |jobs: &mut Vec<VisionJob>, drawn: BeltDrawing, robot: &str| {
+            jobs[0].belt.as_mut().unwrap().drawn = Some(drawn);
+            layout(&robots(), Some(robot), &setups(), jobs, &cartons)
+        };
+        let auto = layout(&robots(), Some("robot0"), &setups(), &jobs, &cartons);
+        let (x, y) = (extent(&auto, 0), extent(&auto, 1));
+        // Sideways: to the left of a belt that runs along +X is +Y. Its length stays.
+        let moved = BeltDrawing {
+            shift: 25.0,
+            ..BeltDrawing::default()
+        };
+        let a = draw(&mut jobs, moved, "robot0");
+        near(extent(&a, 1), (y.0 + 25.0, y.1 + 25.0));
+        near(extent(&a, 0), x);
+        assert_eq!(a.belts[0].drawn, Some(moved));
+        // One end set: the other stays where the app draws it.
+        let start = BeltDrawing {
+            from: Some(-500.0),
+            ..BeltDrawing::default()
+        };
+        near(extent(&draw(&mut jobs, start, "robot0"), 0), (-500.0, x.1));
+        // Both, seen by the robot 1000 mm down the belt: the same strip.
+        let both = BeltDrawing {
+            shift: -10.0,
+            from: Some(-300.0),
+            to: Some(400.0),
+        };
+        let mine = draw(&mut jobs, both, "robot0");
+        near(extent(&mine, 0), (-300.0, 400.0));
+        let theirs = draw(&mut jobs, both, "robot1");
+        near(extent(&theirs, 0), (-1300.0, -600.0));
+        near(extent(&theirs, 1), extent(&mine, 1));
+        assert!((theirs.belts[0].origin[0] + 1000.0).abs() < 0.01);
+        // An end before the start never turns the strip round.
+        let wrong = BeltDrawing {
+            shift: 0.0,
+            from: Some(400.0),
+            to: Some(-300.0),
+        };
+        near(
+            extent(&draw(&mut jobs, wrong, "robot0"), 0),
+            (400.0, 400.0 + SHORTEST),
+        );
     }
 
     #[test]

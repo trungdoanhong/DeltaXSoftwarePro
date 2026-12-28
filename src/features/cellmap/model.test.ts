@@ -90,7 +90,7 @@ describe("the pick window", () => {
       [170, 50],
       [-170, 50],
     ];
-    const [area] = windowAreas({ axis: "X", from: -60, to: 40 }, [{ job: "J", list: "J", camera: true, direction: [1, 0], speed: 40, band, widthSet: false }], 170);
+    const [area] = windowAreas({ axis: "X", from: -60, to: 40 }, [{ job: "J", list: "J", camera: true, direction: [1, 0], speed: 40, band, widthSet: false, origin: [0, 0] }], 170);
     const xs = area.map((p) => p[0]);
     const ys = area.map((p) => p[1]);
     expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]).toEqual([-60, 40, -50, 50]);

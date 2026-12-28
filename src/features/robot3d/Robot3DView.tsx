@@ -1,7 +1,7 @@
 // The robot drawn in 3D, posed where it is now, inside its reach, with the taught points and
 // the cell around it (the table, keep-out boxes, belts, what the cameras see) and a dry run
 // played back with its path. It moves nothing and adds no command: with editing on, a taught
-// point or a box dragged here is handed to the panel, which saves it. Drag turns the view,
+// point, a box or a belt dragged here is handed to the panel, which saves it. Drag turns the view,
 // right-drag (or Shift-drag) moves it, the wheel zooms, a double click looks from the front
 // again. Esc stays STOP: the view listens to no key.
 //
@@ -20,13 +20,16 @@ import { FEEDER_TABLE_Z } from "../templates/feeder";
 import { buildWeld } from "./weld";
 import { Glide } from "./glide";
 import { useT } from "../../i18n";
-import { boxGroup, buildCell, cellLabel, buildCollisions, buildPath, buildTrail, disposeCell, moveBox, setBoxHit, setTableHit, tableExtent } from "./cellScene";
+import { boxGroup, buildCell, cellLabel, buildCollisions, buildPath, buildTrail, disposeCell, moveBox, redrawBelt, setBoxHit, setTableHit, tableExtent } from "./cellScene";
 import { buildCabinet, buildCameraBody, buildConveyor, dropOf, Riders, roomOf, SIZES, uprightHeight } from "./cellEquipment";
 import { beltGround, frameGround, groundOf, kitFrameOf, onBench } from "./robotFrame";
 import { buildAimedCamera, buildBenchConveyor, throughFrames } from "./benchCell";
 import { cameraPose, uprightPose } from "./cameraPose";
 import { usePracticeModels } from "./practiceModels";
-import { DragController, type DragTarget } from "./drag";
+import { beltAt, gripLimited, type BeltGrip } from "../cellmap/beltDrawing";
+import type { CellBelt } from "../cellmap/model";
+import { buildBeltHandles, gripOf } from "./beltHandles";
+import { DragController, lineValue, type DragTarget } from "./drag";
 import { poseArm, readArmRig, toolFrame } from "./armRig";
 import { modelUrl } from "./models";
 import { apply, multiply, platformAt, pose, readRig, rigidInverse, rotation, translation, type Mat4, type Vec3 } from "./rig";
@@ -45,6 +48,14 @@ interface Dragging {
   x: number;
   y: number;
   refused: boolean;
+  /** A belt: what of it moves, and the number it stands at. */
+  belt?: { grip: BeltGrip; mm: number };
+}
+
+/** What the note says while a belt is dragged: which way it moved (seen the way it runs), or where its end is. */
+function beltNoteOf({ grip, mm }: { grip: BeltGrip; mm: number }) {
+  if (grip === "shift") return { key: mm < 0 ? ("robot3d.drag.belt.right" as const) : ("robot3d.drag.belt.left" as const), mm: Math.abs(mm) };
+  return { key: grip === "from" ? ("robot3d.drag.belt.from" as const) : ("robot3d.drag.belt.to" as const), mm };
 }
 
 type Status = "loading" | "ready" | "noModel" | "noWebgl" | "failed";
@@ -124,6 +135,8 @@ export default function Robot3DView(props: Robot3DProps) {
     controls.update();
     s.wake();
   };
+  // A belt let go is drawn where it was put until the core has laid it out anew.
+  const heldBelt = useRef<{ was: CellBelt; belt: CellBelt; revision: number } | null>(null);
   const loadRef = useRef<LoadDrawn | null>(null);
   const latest = useRef({ pos, joints, geometry, axes, outside: false, setOutside, setOverlaps, overlapKey: "", props });
   latest.current = { ...latest.current, pos, joints, geometry, axes, setOutside, setOverlaps, props };
@@ -155,16 +168,24 @@ export default function Robot3DView(props: Robot3DProps) {
     world.add(run, hits, trail, equipment, riders.group, loadGroup);
     scene.add(helpers, tool, world);
 
-    // Dragging a taught point or a box: the mark moves here; the panel saves where it ends.
+    // Dragging a taught point, a box or a belt: it moves here; the panel saves where it ends.
     let dragAt: [number, number] | null = null;
+    let dragBelt: { grip: BeltGrip; was: CellBelt; mm: number } | null = null;
+    const beltNote = () => (dragBelt ? { grip: dragBelt.grip, mm: dragBelt.mm } : undefined);
     const dragName = (target: DragTarget) =>
-      target.kind === "point" ? String(target.key) : (latest.current.props.cell?.boxes[target.key as number]?.name ?? "");
+      target.kind === "belt" ? gripOf(target.key).job : target.kind === "point" ? String(target.key) : (latest.current.props.cell?.boxes[target.key as number]?.name ?? "");
     const pointZ = (target: DragTarget) => target.planeZ;
     const allowed = (target: DragTarget, xy: [number, number]) =>
       target.kind !== "point" || (latest.current.props.allowPoint?.({ x: xy[0], y: xy[1], z: pointZ(target) }) ?? true);
     const place = (target: DragTarget, xy: [number, number]) => {
       if (target.kind === "point") {
         target.object.position.set(xy[0], xy[1], target.planeZ);
+      } else if (target.kind === "belt") {
+        if (dragBelt) {
+          const { grip, was } = dragBelt;
+          dragBelt.mm = gripLimited(was, grip, Math.round(lineValue(target, xy)));
+          s.redrawBelt?.(beltAt(was, grip, dragBelt.mm));
+        }
       } else if (s.cell && dragAt) {
         moveBox(s.cell, target.key as number, xy[0] - dragAt[0], xy[1] - dragAt[1]);
       }
@@ -174,15 +195,31 @@ export default function Robot3DView(props: Robot3DProps) {
       enabled: () => latest.current.props.editing === true,
       onStart: (target) => {
         dragAt = target.start;
-        setDragging({ name: dragName(target), x: target.start[0], y: target.start[1], refused: false });
+        if (target.kind === "belt") {
+          const { job, grip } = gripOf(target.key);
+          const was = s.belts.find((b) => b.job === job);
+          dragBelt = was ? { grip, was, mm: Math.round(target.line?.value ?? 0) } : null;
+        }
+        setDragging({ name: dragName(target), x: target.start[0], y: target.start[1], refused: false, belt: beltNote() });
       },
       onMove: (target, xy) => {
         place(target, xy);
-        setDragging({ name: dragName(target), x: xy[0], y: xy[1], refused: !allowed(target, xy) });
+        setDragging({ name: dragName(target), x: xy[0], y: xy[1], refused: !allowed(target, xy), belt: beltNote() });
       },
       onEnd: (target, xy) => {
-        const { onMovePoint, onMoveBox } = latest.current.props;
-        if (xy && allowed(target, xy) && (xy[0] !== target.start[0] || xy[1] !== target.start[1])) {
+        const { onMovePoint, onMoveBox, onMoveBelt } = latest.current.props;
+        if (target.kind === "belt") {
+          if (dragBelt) {
+            const { grip, was } = dragBelt;
+            if (xy) place(target, xy);
+            const raw = latest.current.props.cell?.belts.find((b) => b.job === was.job);
+            if (xy && raw && dragBelt.mm !== target.line?.value) {
+              heldBelt.current = { was: raw, belt: beltAt(was, grip, dragBelt.mm), revision: latest.current.props.revision ?? 0 };
+              onMoveBelt?.(was.job, { [grip]: dragBelt.mm });
+            } else s.redrawBelt?.(was);
+          }
+          dragBelt = null;
+        } else if (xy && allowed(target, xy) && (xy[0] !== target.start[0] || xy[1] !== target.start[1])) {
           if (target.kind === "point") onMovePoint?.(String(target.key), xy);
           else onMoveBox?.(target.key as number, xy, target.start);
         } else {
@@ -212,6 +249,9 @@ export default function Robot3DView(props: Robot3DProps) {
       drag,
       pointTargets: [],
       boxTargets: [],
+      beltTargets: [],
+      belts: [],
+      redrawBelt: null,
       robot: null,
       rig: null,
       arm: null,
@@ -689,7 +729,7 @@ export default function Robot3DView(props: Robot3DProps) {
     s.drop = drop;
     s.helpers.position.z = zOffset - drop;
     s.world.position.z = zOffset - drop;
-    s.drag.setTargets([...s.pointTargets, ...s.boxTargets]);
+    s.drag.setTargets([...s.pointTargets, ...s.boxTargets, ...s.beltTargets]);
     fitTool(s.tool, drawn.kind, length, s.arm ? length : drop, hang);
     // On an arm the dot marks the point the app reports: the tool's tip once one is set (the
     // TCP, with its axes), else the flange.
@@ -715,6 +755,9 @@ export default function Robot3DView(props: Robot3DProps) {
       s.cell = null;
     }
     s.boxTargets = [];
+    s.beltTargets = [];
+    s.belts = [];
+    s.redrawBelt = null;
     disposeTree(s.equipment);
     s.standKey = "";
     if (cell) {
@@ -724,7 +767,10 @@ export default function Robot3DView(props: Robot3DProps) {
       const cellRobots = [{ profile, place: { x: 0, y: 0, turn: 0 } }, ...(latest.current.props.others ?? [])];
       const bench = onBench(robotProfiles.split("|"));
       const frames = frameGround(cellRobots);
-      const belts = bench ? throughFrames(cell.belts, frames) : cell.belts;
+      const held = heldBelt.current;
+      if (held && (held.revision !== revision || !cell.belts.includes(held.was))) heldBelt.current = null;
+      const placed = heldBelt.current ? cell.belts.map((b) => (b === held?.was ? held.belt : b)) : cell.belts;
+      const belts = bench ? throughFrames(placed, frames) : placed;
       // On a bench the belt itself shows how high the parts lie: a table's sheet at the same
       // height would hang in the air around it.
       const sheet = !(bench && belts.length > 0);
@@ -741,7 +787,29 @@ export default function Robot3DView(props: Robot3DProps) {
       s.conveyorFloor = belts.length > 0;
       const ground = groundOf(robotProfiles.split("|"), s.top - s.world.position.z, floor, belts.length > 0);
       s.ground = ground;
-      for (const belt of belts) s.equipment.add((bench ? buildBenchConveyor : buildConveyor)(belt, floor, cell.conveyors?.[belt.job] ?? null, ground));
+      const addBelt = (belt: CellBelt) => {
+        const conveyor = (bench ? buildBenchConveyor : buildConveyor)(belt, floor, cell.conveyors?.[belt.job] ?? null, ground);
+        s.equipment.add(conveyor);
+        if (!editing) return;
+        const handles = buildBeltHandles(belt, floor, colours.accent, conveyor);
+        s.equipment.add(handles.group);
+        s.beltTargets.push(...handles.targets);
+      };
+      for (const belt of belts) addBelt(belt);
+      s.belts = [...belts];
+      s.redrawBelt = (belt) => {
+        for (const old of s.equipment.children.filter((c) => (c.userData.cell === "conveyor" || c.userData.cell === "beltHandles") && c.userData.job === belt.job)) {
+          disposeTree(old as THREE.Group);
+          s.equipment.remove(old);
+        }
+        redrawBelt(built, belt, floor, colours);
+        s.beltTargets = s.beltTargets.filter((target) => gripOf(target.key).job !== belt.job);
+        addBelt(belt);
+        s.belts = s.belts.map((b) => (b.job === belt.job ? belt : b));
+        s.riders.setBelts(s.belts);
+        s.drag.setTargets([...s.pointTargets, ...s.boxTargets, ...s.beltTargets]);
+        s.wake();
+      };
       s.riders.setBelts(belts);
       // A camera over a robot's working area hangs above the robots' arms, at the stands' top.
       const radius = ws?.radius ?? 200;
@@ -782,9 +850,9 @@ export default function Robot3DView(props: Robot3DProps) {
       s.riders.clear();
     }
     for (const c of s.helpers.children) if (c.userData.floor) c.visible = !s.conveyorFloor;
-    s.drag.setTargets([...s.pointTargets, ...s.boxTargets]);
+    s.drag.setTargets([...s.pointTargets, ...s.boxTargets, ...s.beltTargets]);
     s.wake();
-  }, [cell, ws, geometry, theme, status, revision, effector, toolLength, axesKey, robotProfiles]);
+  }, [cell, ws, geometry, theme, status, revision, effector, toolLength, axesKey, robotProfiles, editing]);
 
   // ── what rides the belts: each answer of the tracking ──
   const tracked = props.tracked ?? null;
@@ -1044,7 +1112,9 @@ export default function Robot3DView(props: Robot3DProps) {
         <figcaption className="r3d-notes">
           {dragging ? (
             <span data-tone={dragging.refused ? "danger" : undefined} className="selectable">
-              {t("robot3d.drag.at", { name: dragging.name, x: formatPlain(dragging.x, 1), y: formatPlain(dragging.y, 1) })}
+              {dragging.belt
+                ? t(beltNoteOf(dragging.belt).key, { name: dragging.name, mm: formatPlain(beltNoteOf(dragging.belt).mm, 0) })
+                : t("robot3d.drag.at", { name: dragging.name, x: formatPlain(dragging.x, 1), y: formatPlain(dragging.y, 1) })}
               {dragging.refused ? ` · ${t("robot3d.drag.outside")}` : ""}
             </span>
           ) : editing ? (

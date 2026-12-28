@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
-import { DRAG_START_PX, DragController, mayGrab, pastThreshold, rayOnPlane, snapXy, type DragHandlers, type DragTarget } from "./drag";
+import { DRAG_START_PX, DragController, lineValue, mayGrab, pastThreshold, rayOnPlane, snapLine, snapXy, type DragHandlers, type DragTarget } from "./drag";
 
 describe("where the pointer's ray meets a horizontal plane", () => {
   it("meets it below a camera looking down at a slant", () => {
@@ -21,6 +21,19 @@ describe("snapping a dragged position", () => {
     expect(snapXy([14.9, -15.1], true)).toEqual([10, -20]);
     const [x] = snapXy([-0.2, 0], false);
     expect(Object.is(x, -0)).toBe(false);
+  });
+});
+
+describe("a target that moves along a line", () => {
+  // A belt that runs at 30 degrees, dragged across: its number is 12.4 where it starts.
+  const way = [-0.5, Math.sqrt(3) / 2] as const;
+  const target = { start: [10, 20] as [number, number], line: { way, value: 12.4 } };
+
+  it("stays on it, and its number is what is snapped", () => {
+    const xy = snapLine(target, [10 + 20 * way[0] + 7 * way[1], 20 + 20 * way[1] - 7 * way[0]], false);
+    expect(lineValue(target, xy)).toBeCloseTo(32, 6);
+    expect((xy[0] - 10) * way[1] - (xy[1] - 20) * way[0]).toBeCloseTo(0, 6);
+    expect(lineValue(target, snapLine(target, xy, true))).toBeCloseTo(30, 6);
   });
 });
 

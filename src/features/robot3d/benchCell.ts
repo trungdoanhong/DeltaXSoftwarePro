@@ -21,7 +21,7 @@ export const BENCH = {
 const matte = (colour: number, roughness = 0.8) => new THREE.MeshStandardMaterial({ color: colour, metalness: 0.05, roughness });
 const profile = (colour = PROFILE_BLACK) => new THREE.MeshStandardMaterial({ color: colour, metalness: 0.35, roughness: 0.5 });
 
-/** Belts that cross a frame made long enough to run out of it at both ends. */
+/** Belts that cross a frame made long enough to run out of it at both ends; an end someone set stays. */
 export function throughFrames(belts: readonly CellBelt[], frames: readonly Footprint[]): CellBelt[] {
   return belts.map((belt) => {
     const strip = stripOf(belt.direction, belt.band);
@@ -33,8 +33,8 @@ export function throughFrames(belts: readonly CellBelt[], frames: readonly Footp
       const along = corners.map((p) => p[0] * u[0] + p[1] * u[1]);
       const across = corners.map((p) => p[0] * v[0] + p[1] * v[1]);
       if (Math.min(...across) >= high || Math.max(...across) <= low) continue;
-      from = Math.min(from, Math.min(...along) - BENCH.beyond);
-      to = Math.max(to, Math.max(...along) + BENCH.beyond);
+      if (belt.drawn?.from == null) from = Math.min(from, Math.min(...along) - BENCH.beyond);
+      if (belt.drawn?.to == null) to = Math.max(to, Math.max(...along) + BENCH.beyond);
     }
     const at = (a: number, c: number): Xy => [a * u[0] + c * v[0], a * u[1] + c * v[1]];
     return { ...belt, band: [at(from, low), at(to, low), at(to, high), at(from, high)] };

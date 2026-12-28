@@ -40,7 +40,7 @@ const belt: CellBelt = {
   job: "Pick",
   list: "Parts",
   camera: true,
-  widthSet: false,
+  widthSet: false, origin: [0, 0],
   direction: [1, 0],
   speed: 50,
   band: [

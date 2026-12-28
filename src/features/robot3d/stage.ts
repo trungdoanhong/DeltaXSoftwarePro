@@ -6,6 +6,7 @@ import * as THREE from "three";
 import type { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { CSS2DObject, type CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
 import type { Axis } from "../../api/types";
+import type { CellBelt } from "../cellmap/model";
 import { dropOf, Riders, runConveyor, type CellTool } from "./cellEquipment";
 import { visibleLabels, type LabelBox } from "./declutter";
 import type { DragController, DragTarget } from "./drag";
@@ -56,6 +57,10 @@ export interface Stage {
   drag: DragController;
   pointTargets: DragTarget[];
   boxTargets: DragTarget[];
+  beltTargets: DragTarget[];
+  /** The belts as drawn now, and how one is drawn again while it is dragged; null: no cell shown. */
+  belts: CellBelt[];
+  redrawBelt: ((belt: CellBelt) => void) | null;
   robot: THREE.Object3D | null;
   rig: DeltaRig | null;
   /** A six-joint arm's rig (in place of `rig`), and the joint angles shown now. */

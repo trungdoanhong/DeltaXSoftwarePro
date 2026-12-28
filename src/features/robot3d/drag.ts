@@ -1,5 +1,5 @@
-// Dragging taught points and keep-out boxes in the 3D view. Each target moves on a
-// horizontal plane of the robot (its own Z); a press on a target must travel a few pixels
+// Dragging taught points, keep-out boxes and belts in the 3D view. Each target moves on a
+// horizontal plane of the robot (its own Z), a belt along one line of it; a press on a target must travel a few pixels
 // before anything moves, so a click moves nothing. A press anywhere else, a secondary button,
 // or Shift / Ctrl / Cmd at the press is left to the view's own controls (turn, pan).
 //
@@ -10,12 +10,15 @@ import * as THREE from "three";
 
 export interface DragTarget {
   object: THREE.Object3D;
-  kind: "point" | "box";
+  kind: "point" | "box" | "belt";
   key: string | number;
   /** robot Z of the horizontal plane it moves on */
   planeZ: number;
   /** its robot XY when the drag starts */
   start: [number, number];
+  /** It moves along this line only (a unit vector), and `value` is the number it starts at:
+   * the number is what is snapped, not X and Y. */
+  line?: { way: readonly [number, number]; value: number };
 }
 
 export interface DragHandlers {
@@ -54,6 +57,20 @@ const clean = (v: number) => (Object.is(v, -0) ? 0 : v);
 export function snapXy(xy: [number, number], snap10: boolean): [number, number] {
   const step = snap10 ? 10 : 1;
   return [clean(Math.round(xy[0] / step) * step), clean(Math.round(xy[1] / step) * step)];
+}
+
+/** The number a target on a line stands at when dragged to `xy`. */
+export function lineValue(t: Pick<DragTarget, "start" | "line">, xy: readonly [number, number]): number {
+  if (!t.line) return 0;
+  const { way, value } = t.line;
+  return value + (xy[0] - t.start[0]) * way[0] + (xy[1] - t.start[1]) * way[1];
+}
+
+/** Where a target on a line goes for a pointer at `xy`: on the line, its number snapped. */
+export function snapLine(t: Pick<DragTarget, "start" | "line">, xy: [number, number], snap10: boolean): [number, number] {
+  if (!t.line) return snapXy(xy, snap10);
+  const by = snapXy([lineValue(t, xy), 0], snap10)[0] - t.line.value;
+  return [t.start[0] + by * t.line.way[0], t.start[1] + by * t.line.way[1]];
 }
 
 /** Whether the pointer travelled far enough from the press to start a drag. */
@@ -330,7 +347,7 @@ export class DragController {
   private xyAt(e: PointerLike, g: Grab): [number, number] | null {
     const plane = this.planeAt(e, g.target.planeZ);
     if (!plane) return null;
-    return snapXy([plane[0] + g.offset[0], plane[1] + g.offset[1]], e.shiftKey);
+    return snapLine(g.target, [plane[0] + g.offset[0], plane[1] + g.offset[1]], e.shiftKey);
   }
 }
 

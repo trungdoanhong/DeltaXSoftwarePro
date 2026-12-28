@@ -114,7 +114,7 @@ describe("a camera's post in a cell of kit frames", () => {
     { side: [-1, 0] as [number, number], reach: 260 },
   ];
   const here = { profile: "delta-x-2", place: { x: 0, y: 0, turn: 0 } };
-  const belt = { job: "a", list: "a", camera: true, widthSet: false, direction: [0, 1] as [number, number], speed: 30, band: [[-80, -900], [80, -900], [80, 900], [-80, 900]] as [number, number][] };
+  const belt = { job: "a", list: "a", camera: true, widthSet: false, origin: [0, 0] as [number, number], direction: [0, 1] as [number, number], speed: 30, band: [[-80, -900], [80, -900], [80, 900], [-80, 900]] as [number, number][] };
 
   it("keeps its usual place when nothing is there", () => {
     expect(postWay([0, 0], ways, [])).toMatchObject({ side: [0, 1], reach: 220 });

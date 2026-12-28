@@ -1,7 +1,7 @@
 // The 3D view's props and what the workspace panel hands it: types only, so the panel can
 // name them without loading three.js. OWNER: ui-robot3d.
 import type { ReactNode } from "react";
-import type { Axis, DryRunCollision, DryRunPoint, KeepOut, PracticeWorld, RobotGeometry, TrackedList, Workspace } from "../../api/types";
+import type { Axis, BeltDrawing, DryRunCollision, DryRunPoint, KeepOut, PracticeWorld, RobotGeometry, TrackedList, Workspace } from "../../api/types";
 import type { CellBelt, CellCamera } from "../cellmap/model";
 import type { DryScene } from "../dryview/load";
 
@@ -34,10 +34,12 @@ export interface Robot3DProps {
   load?: { scene: DryScene; path: readonly DryRunPoint[] } | null;
   /** The time of the dry run shown, ms: where the parts of `load` are. */
   loadAt?: number;
-  /** Taught points and boxes may be dragged; each drag that ends is handed to these. */
+  /** Taught points, boxes and belts may be dragged; each drag that ends is handed to these. */
   editing?: boolean;
   onMovePoint?: (name: string, xy: [number, number]) => void;
   onMoveBox?: (index: number, xy: [number, number], start: [number, number]) => void;
+  /** A belt dragged sideways, or one of its ends: the number of its drawing that changes. */
+  onMoveBelt?: (job: string, change: Partial<BeltDrawing>) => void;
   /** Can the robot reach this point? A point dragged outside is not moved. */
   allowPoint?: (p: { x: number; y: number; z: number }) => boolean;
   /** Bumped by the panel when a move could not be saved: the view draws what is saved again. */

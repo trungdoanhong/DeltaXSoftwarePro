@@ -406,6 +406,7 @@ impl VisionService {
                 picture_delay_ms: 0.0,
                 pictures: Default::default(),
                 width: None,
+                drawn: None,
                 sensor: None,
             });
             job.output = JobOutput {

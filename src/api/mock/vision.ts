@@ -205,6 +205,7 @@ const stale = (what: string, is: number, sent: number): never =>
 export function onlyTuned(now: VisionJob, next: VisionJob): boolean {
   const same = copy(now);
   Object.assign(same, { revision: next.revision, imageSize: next.imageSize, region: next.region, light: next.light });
+  if (same.belt && next.belt) same.belt.drawn = next.belt.drawn;
   Object.assign(same.output, { order: next.output.order, maxParts: next.output.maxParts, keepFailed: next.output.keepFailed });
   if (same.detector && next.detector) {
     const { minConfidence, timeoutMs, maxImageWidth } = next.detector;
@@ -1253,7 +1254,9 @@ function saveJob(input: VisionJob): VisionJob {
           `Stop “${program}” first: while a program runs, only how the parts of “${before.name}” are found and checked can be tuned; its camera, belt, names, outlines, kinds and pick points stay.`,
         );
       const text = `Vision job “${job.name}” was changed while this program runs: its next picture uses it.`;
-      for (const id of db.cell.running) emit({ kind: "workerOutput", output: { program: id, ts: now(), level: "info", line: null, text } });
+      // Where a belt is drawn changes nothing for the program.
+      const onlyDrawn = sameValue({ ...before, belt: before.belt && { ...before.belt, drawn: job.belt?.drawn } }, job);
+      if (!onlyDrawn) for (const id of db.cell.running) emit({ kind: "workerOutput", output: { program: id, ts: now(), level: "info", line: null, text } });
     }
     job.revision = ++store().revision;
     jobs[index] = job;

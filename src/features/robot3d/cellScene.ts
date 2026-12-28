@@ -291,6 +291,19 @@ export function buildCell(input: CellInput, reach: number): THREE.Group {
   return cell;
 }
 
+/** The marks of one belt drawn again where it is now. */
+export function redrawBelt(cell: THREE.Group, belt: CellBelt, floor: number, colours: CellColours): void {
+  const old = cell.children.find((c) => c.userData.cell === "belt" && c.name === `belt:${belt.job}`);
+  if (!old) return;
+  old.traverse((node) => {
+    if (!(node instanceof THREE.LineSegments)) return;
+    node.geometry.dispose();
+    (node.material as THREE.Material).dispose();
+  });
+  cell.remove(old);
+  cell.add(buildBelt(belt, old.userData.index as number, floor, colours));
+}
+
 /** The group of box `index` in a cell made by `buildCell`. */
 export function boxGroup(cell: THREE.Object3D, index: number): THREE.Group | undefined {
   return cell.children.find((c): c is THREE.Group => c.userData.cell === "keepOut" && c.userData.index === index);

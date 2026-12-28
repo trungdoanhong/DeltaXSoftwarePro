@@ -552,6 +552,58 @@ async fn a_program_empties_the_practice_bin_without_touching_its_walls() {
     engine.shutdown().await;
 }
 
+/// Where a belt is drawn is for the eye only: it may change while a program runs, and the
+/// program's output says nothing of it. Which way the belt runs may not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_belt_is_drawn_elsewhere_while_a_program_runs() {
+    let manual = || CommandOrigin::Manual;
+    let dir = tempfile::tempdir().expect("temp dir");
+    let engine = open_engine(&dir).await;
+    let job = engine.vision_practice(true, manual()).unwrap();
+    let text = "waitUntil(#Release == 1, 60000)\n";
+    let program = engine
+        .create_program("Line", Some(text.into()), manual())
+        .unwrap();
+    engine
+        .run_program(&program.id, RunOptions::default(), manual())
+        .unwrap();
+    let mut events = engine.subscribe();
+
+    let mut turned = job.clone();
+    turned.belt.as_mut().unwrap().velocity = [0.0, 30.0];
+    let refused = engine.vision_save_job(turned, manual()).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::CellAuto);
+
+    let drawn = deltax_contract::BeltDrawing {
+        shift: 12.0,
+        from: Some(-300.0),
+        to: None,
+    };
+    let mut moved = job.clone();
+    moved.belt.as_mut().unwrap().drawn = Some(drawn);
+    let mut saved = engine.vision_save_job(moved, manual()).unwrap();
+    assert_eq!(saved.belt.as_ref().unwrap().drawn, Some(drawn));
+    // The first the program's output says is of the change after it.
+    saved.parts[0].tolerance = 0.12;
+    let told = saved.revision;
+    let tuned = engine.vision_save_job(saved, manual()).unwrap();
+    assert!(tuned.revision > told);
+    let mut lines = 0;
+    while let Ok(Ok(event)) = tokio::time::timeout(Duration::from_millis(500), events.recv()).await
+    {
+        if let CoreEvent::WorkerOutput { output } = event {
+            lines += usize::from(output.text.contains("was changed while"));
+        }
+    }
+    assert_eq!(lines, 1);
+
+    engine
+        .set_var("Release", VarValue::Number(1.0), false, manual())
+        .unwrap();
+    finished(&engine, &program.id).await;
+    engine.shutdown().await;
+}
+
 /// Where a part is picked must not move under a robot on its way there; a line still
 /// adjusts how its parts are found and checked while it runs.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

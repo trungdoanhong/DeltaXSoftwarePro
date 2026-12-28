@@ -37,7 +37,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { api } from "../../api";
-import type { DeviceInfo, KeepOut } from "../../api/types";
+import type { BeltDrawing, DeviceInfo, KeepOut } from "../../api/types";
 import { Segmented } from "../../components/Segmented";
 import { formatCoord, formatPlain } from "../../components/format";
 import { CellNote } from "../../features/cellmap/CellLayer";
@@ -58,6 +58,7 @@ import { pathsUi, usePathsUi } from "../../features/paths/pathsUi";
 import { Menu, type MenuEntry } from "../../components/Menu";
 import { useT } from "../../i18n";
 import { useApp, useDevices, useProfile } from "../../store/app";
+import { patchVision, refreshVision, withJob } from "../../store/vision";
 import { programInsert } from "../../store/programInsert";
 import { ui, useUi } from "../../store/ui";
 import type { PanelProps } from "../../workspace/panels";
@@ -78,6 +79,7 @@ import {
   type Xyz,
 } from "./pointer";
 import { useFollow } from "./useFollow";
+import { drawnWith } from "../../features/cellmap/beltDrawing";
 import { addedBox, boxesSave, MAX_BOXES, movedBoxes, pointAllowed, pointWrite } from "./cellEdits";
 import { SideView, TopView, type Hover, type Pointer } from "./WorkspaceViews";
 import "./WorkspacePanel.css";
@@ -241,6 +243,20 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
     saveBoxes(movedBoxes(list, index, xy, start), () =>
       ui.toast("success", t("workspace.edit.boxMoved", { name: box.name, ...fromTo(xy[0], xy[1], start) })),
     );
+  };
+  // A belt's place is only drawn: the numbers are saved in its vision job, the rest of which stays.
+  const moveBelt = async (name: string, change: Partial<BeltDrawing>) => {
+    try {
+      const job = useApp.getState().vision?.jobs.find((j) => j.name === name);
+      if (!job?.belt) return setRevision((n) => n + 1);
+      const saved = await api.visionSaveJob({ ...job, belt: { ...job.belt, drawn: drawnWith(job.belt.drawn, change) } });
+      patchVision((v) => ({ ...v, jobs: withJob(v.jobs, saved) }));
+      ui.toast("success", t("workspace.edit.beltMoved", { name }));
+    } catch (e) {
+      await refreshVision();
+      ui.toastError(e);
+      setRevision((n) => n + 1);
+    }
   };
   const addBox = () => {
     const list = boxes ?? [];
@@ -762,6 +778,7 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
             editing={editing}
             onMovePoint={movePoint}
             onMoveBox={moveBox}
+            onMoveBelt={(job, change) => void moveBelt(job, change)}
             allowPoint={(p) => pointAllowed(ws, p)}
             revision={revision}
             below={<DryRunTimeline device={id} />}

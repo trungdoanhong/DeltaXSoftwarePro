@@ -10,6 +10,7 @@ import { useT } from "../../i18n";
 import { knownSignals } from "../../features/line/signals";
 import { taskReporter } from "../../workspace/tasks";
 import { useApp, useDevices } from "../../store/app";
+import { drawnWith, END_LIMIT, SHIFT_LIMIT, SHORTEST } from "../../features/cellmap/beltDrawing";
 import { hasChecks } from "./checks";
 import { CommitNumber } from "../../components/NumberField";
 import { CommitText } from "./fields";
@@ -253,6 +254,37 @@ export function OutputStep({ job, jobs = [], revision, saveJob, beltWay = null, 
               </span>
             </div>
             <p className="small muted">{t("vision.output.belt.widthHint")}</p>
+            <div className="row vis-wrap">
+              <span className="row small">
+                <span>{t("vision.output.belt.shift")}</span>
+                <CommitNumber
+                  value={job.belt.drawn?.shift ?? 0}
+                  min={-SHIFT_LIMIT}
+                  max={SHIFT_LIMIT}
+                  unit="mm"
+                  width="104px"
+                  label={t("vision.output.belt.shift")}
+                  onCommit={(v) => saveBelt({ ...job.belt!, drawn: drawnWith(job.belt!.drawn, { shift: v ?? 0 }) })}
+                />
+              </span>
+              {(["from", "to"] as const).map((end) => (
+                <span key={end} className="row small">
+                  <span>{t(`vision.output.belt.${end}`)}</span>
+                  <CommitNumber
+                    value={job.belt!.drawn?.[end] ?? null}
+                    optional
+                    min={end === "to" && job.belt!.drawn?.from != null ? job.belt!.drawn.from + SHORTEST : -END_LIMIT}
+                    max={end === "from" && job.belt!.drawn?.to != null ? job.belt!.drawn.to - SHORTEST : END_LIMIT}
+                    unit="mm"
+                    width="120px"
+                    placeholder={t("vision.output.belt.auto")}
+                    label={t(`vision.output.belt.${end}`)}
+                    onCommit={(v) => saveBelt({ ...job.belt!, drawn: drawnWith(job.belt!.drawn, { [end]: v }) })}
+                  />
+                </span>
+              ))}
+            </div>
+            <p className="small muted">{t("vision.output.belt.drawnHint")}</p>
             <Pictures
               pictures={job.belt.pictures ?? { kind: "asked" }}
               line={hasTriggerLine(job.camera)}
