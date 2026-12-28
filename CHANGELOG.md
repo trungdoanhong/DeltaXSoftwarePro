@@ -28,6 +28,13 @@ keep their programs. The new cycles were tested on simulators only.
 - **Tray / pallet** opens with the taught corners, name, rows and columns of the
   tray the project already has. Saving the list again is now the main button.
 
+### 3D view
+
+- A Delta X 2 is drawn in its own aluminium frame, 530 x 490 x 540 mm, instead of a
+  heavy stand on the floor. With **Cell** on, the whole frame is in the picture, and a
+  camera's post stands clear of the frame and the belt. The frame is a drawing only: use
+  keep-out boxes to keep the robot away from its posts.
+
 ### Phones and tablets
 
 Stacking boxes with an Elbot from a phone and a tablet, as someone new to the app. Checked in a

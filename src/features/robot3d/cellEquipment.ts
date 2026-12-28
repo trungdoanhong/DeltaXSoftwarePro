@@ -71,10 +71,10 @@ function block(width: number, depth: number, height: number, material: THREE.Mat
 
 /**
  * A conveyor under a belt's strip: its belt on top (its top at `top`, where parts lie), the
- * rails along both sides, the frame below, a roller at each end and legs down to the floor.
+ * rails along both sides, the frame below, a roller at each end and legs down to `ground`.
  * The cleats on the belt run with `runConveyor`.
  */
-export function buildConveyor(belt: CellBelt, top: number, name: string | null): THREE.Group {
+export function buildConveyor(belt: CellBelt, top: number, name: string | null, ground = top - SIZES.ground): THREE.Group {
   const group = new THREE.Group();
   group.name = `conveyor:${belt.job}`;
   group.userData = { cell: "conveyor", job: belt.job };
@@ -105,8 +105,8 @@ export function buildConveyor(belt: CellBelt, top: number, name: string | null):
     group.add(drum);
   }
   const legs = Math.max(2, Math.ceil(length / s.legGap) + 1);
-  const legHeight = s.ground - s.bodyDepth;
-  for (let i = 0; i < legs; i++) {
+  const legHeight = top - s.bodyDepth - ground;
+  for (let i = 0; i < legs && legHeight > 1; i++) {
     const x = -length / 2 + s.leg + ((length - 2 * s.leg) * i) / (legs - 1);
     for (const side of [-1, 1]) {
       group.add(block(s.leg, s.leg, legHeight, frame, x, side * (width / 2 + s.railWidth / 2), top - s.bodyDepth - legHeight / 2));
@@ -144,10 +144,10 @@ export function runConveyor(conveyor: THREE.Object3D, travel: number): void {
 
 /**
  * A camera over its picture: its body and lens at the height a usual lens would see the
- * picture from, held by an arm and a post beside it, and thin lines down to the picture's
- * corners.
+ * picture from, held by an arm and a post beside it (clear of what is `taken` on the ground),
+ * and thin lines down to the picture's corners.
  */
-export function buildCameraBody(camera: CellCamera, floor: number, colour: THREE.Color, above: number | null = null): THREE.Group {
+export function buildCameraBody(camera: CellCamera, floor: number, colour: THREE.Color, above: number | null = null, ground = floor - SIZES.ground, taken: readonly Footprint[] = []): THREE.Group {
   const group = new THREE.Group();
   group.name = `cameraBody:${camera.camera}`;
   group.userData = { cell: "cameraBody" };
@@ -168,14 +168,19 @@ export function buildCameraBody(camera: CellCamera, floor: number, colour: THREE
   group.add(lens);
   // The arm runs to the side the picture is narrower along, out of the robots' way.
   const wide = Math.max(...xs) - Math.min(...xs) >= Math.max(...ys) - Math.min(...ys);
-  const side: Xy = wide ? [0, 1] : [1, 0];
-  const reach = (wide ? Math.max(...ys) - Math.min(...ys) : Math.max(...xs) - Math.min(...xs)) / 2 + 160;
+  const out = (values: number[]) => (Math.max(...values) - Math.min(...values)) / 2 + 160;
+  const ways: { side: Xy; reach: number }[] = [
+    { side: [1, 0], reach: out(xs) },
+    { side: [-1, 0], reach: out(xs) },
+  ];
+  ways.splice(wide ? 0 : 2, 0, { side: [0, 1], reach: out(ys) }, { side: [0, -1], reach: out(ys) });
+  const { side, reach } = postWay(centre, ways, taken);
   const steel = metal(STEEL);
   const armZ = lensZ + 82 + 15;
-  const arm = block(wide ? 30 : reach, wide ? reach : 30, 30, steel, centre[0] + (side[0] * reach) / 2, centre[1] + (side[1] * reach) / 2, armZ);
+  const arm = block(side[0] ? reach : 30, side[0] ? 30 : reach, 30, steel, centre[0] + (side[0] * reach) / 2, centre[1] + (side[1] * reach) / 2, armZ);
   group.add(arm);
-  const postHeight = armZ + 15 - (floor - SIZES.ground);
-  group.add(block(40, 40, postHeight, steel, centre[0] + side[0] * reach, centre[1] + side[1] * reach, floor - SIZES.ground + postHeight / 2));
+  const postHeight = armZ + 15 - ground;
+  group.add(block(40, 40, postHeight, steel, centre[0] + side[0] * reach, centre[1] + side[1] * reach, ground + postHeight / 2));
   const corners = camera.outline.flatMap((p) => [new THREE.Vector3(centre[0], centre[1], lensZ - 2), new THREE.Vector3(p[0], p[1], floor + 1)]);
   const view = new THREE.LineSegments(
     new THREE.BufferGeometry().setFromPoints(corners),
@@ -185,13 +190,40 @@ export function buildCameraBody(camera: CellCamera, floor: number, colour: THREE
   return group;
 }
 
-/** A PLC's cabinet standing on the floor at `at`, with its name. */
-export function buildCabinet(name: string, at: Xy, floor: number): THREE.Group {
+/** What a frame or a belt covers seen from above, mm. */
+export interface Footprint {
+  xMin: number;
+  xMax: number;
+  yMin: number;
+  yMax: number;
+}
+
+/** Half a camera's post, and the room left around it. */
+const POST_CLEAR = 20 + 15;
+
+/** The first way whose post stands clear of what is `taken`, else the one moved out the least. */
+export function postWay(centre: Xy, ways: readonly { side: Xy; reach: number }[], taken: readonly Footprint[]): { side: Xy; reach: number } {
+  const moved = ways.map(({ side, reach }) => {
+    let r = reach;
+    for (let i = 0; i <= taken.length; i++) {
+      const [x, y] = [centre[0] + side[0] * r, centre[1] + side[1] * r];
+      const c = POST_CLEAR - 0.01;
+      const hit = taken.find((t) => x > t.xMin - c && x < t.xMax + c && y > t.yMin - c && y < t.yMax + c);
+      if (!hit) break;
+      const edge = side[0] > 0 ? hit.xMax - centre[0] : side[0] < 0 ? centre[0] - hit.xMin : side[1] > 0 ? hit.yMax - centre[1] : centre[1] - hit.yMin;
+      r = edge + POST_CLEAR;
+    }
+    return { side, reach: r, by: r - reach };
+  });
+  return moved.find((w) => w.by === 0) ?? moved.reduce((a, b) => (b.reach < a.reach ? b : a));
+}
+
+/** A PLC's cabinet standing on `ground` at `at`, with its name. */
+export function buildCabinet(name: string, at: Xy, ground: number): THREE.Group {
   const group = new THREE.Group();
   group.name = `cabinet:${name}`;
   group.userData = { cell: "cabinet" };
   const [w, d, h] = [400, 260, 700];
-  const ground = floor - SIZES.ground;
   group.add(block(w, d, h, metal(CABINET, 0.5), at[0], at[1], ground + h / 2));
   const seam = new THREE.LineSegments(
     new THREE.EdgesGeometry(new THREE.BoxGeometry(w - 30, 2, h - 40)),
@@ -215,7 +247,7 @@ export function buildCabinet(name: string, at: Xy, floor: number): THREE.Group {
 }
 
 /**
- * The stand a robot hangs from: four posts from the floor and a ring of beams around its
+ * A plain stand for a robot whose own frame is not known: four posts from the floor and a ring of beams around its
  * base. In the robot's own frame: `room` is how far out its widest part reaches from its
  * axis, `top` the height of its base, `ground` the floor's.
  */
@@ -291,12 +323,6 @@ export function buildEffector(kind: string | null | undefined, length = usualToo
     upright(10, 10, length - 6, 0, steel);
   }
   return group;
-}
-
-/** How far apart two robots stand, and how far apart their stands need them. */
-export function standsApart(a: { x: number; y: number; room: number }, b: { x: number; y: number; room: number }): { gap: number; need: number } {
-  const room = SIZES.standRoom + SIZES.beam;
-  return { gap: Math.hypot(a.x - b.x, a.y - b.y), need: a.room + b.room + 2 * room };
 }
 
 /** How far a robot reaches out from its axis in XY: its widest part, resting. */

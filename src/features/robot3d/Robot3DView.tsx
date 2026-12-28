@@ -22,6 +22,7 @@ import { Glide } from "./glide";
 import { useT } from "../../i18n";
 import { boxGroup, buildCell, cellLabel, buildCollisions, buildPath, buildTrail, disposeCell, moveBox, setBoxHit, setTableHit, tableExtent } from "./cellScene";
 import { buildCabinet, buildCameraBody, buildConveyor, dropOf, Riders, roomOf, SIZES } from "./cellEquipment";
+import { groundOf, kitFrameOf, takenGround } from "./robotFrame";
 import { usePracticeModels } from "./practiceModels";
 import { DragController, type DragTarget } from "./drag";
 import { poseArm, readArmRig, toolFrame } from "./armRig";
@@ -228,6 +229,7 @@ export default function Robot3DView(props: Robot3DProps) {
       room: 0,
       top: 0,
       floor: null,
+      ground: 0,
       travel: new Map(),
       standKey: "",
       danger: new THREE.Color("#dc2626"),
@@ -245,6 +247,12 @@ export default function Robot3DView(props: Robot3DProps) {
       helpers.updateMatrixWorld(true);
       // The robot and its reach; the floor around them may run out of the picture.
       for (const child of helpers.children) if (!child.userData.floor && !props.controlView) box.expandByObject(child);
+      // The kit's own frame is part of the robot: all of it is in the picture.
+      const kit = s.floor === null ? null : kitFrameOf(latest.current.props.profile);
+      if (kit && s.robot) {
+        box.expandByPoint(new THREE.Vector3(kit.xMin, kit.yMin, s.top + kit.bar));
+        box.expandByPoint(new THREE.Vector3(kit.xMax, kit.yMax, Math.min(s.top + kit.bar - kit.height, s.ground + s.world.position.z)));
+      }
       if (box.isEmpty()) box.set(new THREE.Vector3(-300, -300, -500), new THREE.Vector3(300, 300, 100));
       const centre = box.getCenter(new THREE.Vector3());
       const direction = (props.still || props.controlView ? new THREE.Vector3(1, -0.48, 0.32) : new THREE.Vector3(0.5, -1, 0.42)).normalize();
@@ -693,6 +701,8 @@ export default function Robot3DView(props: Robot3DProps) {
   }, [ws, points, geometry, theme, status, revision, effector, toolLength, toolOffsetKey, axesKey]);
 
   // ── the cell: table, boxes, belts, cameras ──
+  // Every robot's model, this one first: their frames say what the cell stands on.
+  const robotProfiles = [profile, ...(props.others ?? []).map((o) => o.profile)].join("|");
   useEffect(() => {
     const s = stage.current;
     const el = host.current;
@@ -720,25 +730,28 @@ export default function Robot3DView(props: Robot3DProps) {
       s.riders.setFloor(floor);
       const belts = cell.belts;
       s.conveyorFloor = belts.length > 0;
-      for (const belt of belts) s.equipment.add(buildConveyor(belt, floor, cell.conveyors?.[belt.job] ?? null));
+      const ground = groundOf(robotProfiles.split("|"), s.top - s.world.position.z, floor, belts.length > 0);
+      s.ground = ground;
+      for (const belt of belts) s.equipment.add(buildConveyor(belt, floor, cell.conveyors?.[belt.job] ?? null, ground));
       s.riders.setBelts(belts);
       // A camera over a robot's working area hangs above the robots' arms, at the stands' top.
       const radius = ws?.radius ?? 200;
       const robots = [{ x: 0, y: 0 }, ...(latest.current.props.others ?? []).map((o) => o.place)];
+      const taken = takenGround([{ profile, place: { x: 0, y: 0, turn: 0 } }, ...(latest.current.props.others ?? [])], belts);
       const overArms = Math.max(s.top, 0) - s.world.position.z + SIZES.beam + 60;
       for (const camera of cell.cameras) {
         const xs = camera.outline.map((p) => p[0]);
         const ys = camera.outline.map((p) => p[1]);
         const centre = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
         const over = robots.some((r) => Math.hypot(centre[0] - r.x, centre[1] - r.y) < radius + 150);
-        s.equipment.add(buildCameraBody(camera, floor, colours.camera, over ? overArms : null));
+        s.equipment.add(buildCameraBody(camera, floor, colours.camera, over ? overArms : null, ground, taken));
       }
       // The cabinets stand in a row behind the upstream end of the cell, out of the robots' way.
       const extent = tableExtent(input, ws?.radius ?? 200);
       const upstream = cell.belts[0]?.direction ?? [1, 0];
       const behind = upstream[0] >= 0 ? extent.xMin - 320 : extent.xMax + 320;
       (cell.cabinets ?? []).forEach((name, i) => {
-        s.equipment.add(buildCabinet(name, [behind, extent.yMax - 180 - i * 480], floor));
+        s.equipment.add(buildCabinet(name, [behind, extent.yMax - 180 - i * 480], ground));
       });
       cell.boxes.forEach((box, index) => {
         const group = boxGroup(built, index);
@@ -753,7 +766,7 @@ export default function Robot3DView(props: Robot3DProps) {
     for (const c of s.helpers.children) if (c.userData.floor) c.visible = !s.conveyorFloor;
     s.drag.setTargets([...s.pointTargets, ...s.boxTargets]);
     s.wake();
-  }, [cell, ws, geometry, theme, status, revision]);
+  }, [cell, ws, geometry, theme, status, revision, effector, toolLength, axesKey, robotProfiles]);
 
   // ── what rides the belts: each answer of the tracking ──
   const tracked = props.tracked ?? null;

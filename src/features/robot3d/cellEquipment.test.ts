@@ -1,13 +1,12 @@
 // The machines of the cell in 3D: a conveyor lies under its belt with its top where parts
-// lie and its cleats running with the belt, a camera hangs over its picture, stands say when
-// two robots stand too near, and what rides the belts moves on with them, is held by a
+// lie and its cleats running with the belt, a camera hangs over its picture, and what rides the belts moves on with them, is held by a
 // gripping tool and is put into a carton.
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import type { PracticeWorld, TrackedList, TrackedObject } from "../../api/types";
 import type { CellBelt, CellCamera } from "../cellmap/model";
 import { toolLengthOf, usualToolLength, USUAL_TOOL_LENGTH } from "./toolLength";
-import { buildCameraBody, buildConveyor, buildEffector, buildStand, dropOf, modelTemplate, Riders, runConveyor, SIZES, standsApart, stripOf, type CellTool } from "./cellEquipment";
+import { buildCameraBody, buildConveyor, buildEffector, buildStand, dropOf, modelTemplate, Riders, runConveyor, SIZES, stripOf, type CellTool } from "./cellEquipment";
 
 const belt: CellBelt = {
   job: "Parts",
@@ -86,13 +85,6 @@ describe("a camera", () => {
 });
 
 describe("stands", () => {
-  it("say two robots stand too near when their stands would be one in the other", () => {
-    const room = SIZES.standRoom + SIZES.beam;
-    expect(standsApart({ x: 0, y: 0, room: 300 }, { x: 250, y: 0, room: 300 })).toEqual({ gap: 250, need: 600 + 2 * room });
-    const apart = standsApart({ x: 0, y: 0, room: 300 }, { x: 900, y: 0, room: 300 });
-    expect(apart.gap).toBeGreaterThan(apart.need);
-  });
-
   it("go from the floor to just above the robot's base, around its widest part", () => {
     const box = worldBox(buildStand(300, 120, -1500));
     expect(box.min.z).toBeCloseTo(-1500, 6);

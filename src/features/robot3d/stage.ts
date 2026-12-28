@@ -6,12 +6,13 @@ import * as THREE from "three";
 import type { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { CSS2DObject, type CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
 import type { Axis } from "../../api/types";
-import { buildStand, dropOf, Riders, runConveyor, SIZES, standsApart, type CellTool } from "./cellEquipment";
+import { dropOf, Riders, runConveyor, type CellTool } from "./cellEquipment";
 import { visibleLabels, type LabelBox } from "./declutter";
 import type { DragController, DragTarget } from "./drag";
 import type { ArmRig } from "./armRig";
 import type { Glide } from "./glide";
 import { platformAt, pose, type DeltaRig, type Vec3 } from "./rig";
+import { buildRobotFrame, footprintOf, framesApart } from "./robotFrame";
 import { disposeTree, fitTool, hangOf } from "./robotModel";
 import { toolLengthOf } from "./toolLength";
 import type { OtherRobot, Overlap, Robot3DProps } from "./viewTypes";
@@ -86,6 +87,8 @@ export interface Stage {
   top: number;
   /** The floor of the cell (the table, or the reach's bottom), robot mm; null: no cell shown. */
   floor: number | null;
+  /** What the cell stands on, robot mm: see `groundOf`. */
+  ground: number;
   /** How far each belt has run while drawn, by job: its cleats move with it. */
   travel: Map<string, number>;
   standKey: string;
@@ -202,17 +205,21 @@ export function tickCell(s: Stage, now: number, dt: number, latest: Latest): boo
   }
   if (s.riders.tick(now, tools)) busy = true;
   // The stands: this robot's in the scene, each other's in its group, from the floor up.
-  const ground = s.floor + s.world.position.z - SIZES.ground;
+  const ground = s.ground + s.world.position.z;
   const placed = [...s.neighbours.entries()].map(
-    ([id, n]) => `${id}:${n.robot ? 1 : 0}:${Math.round(n.group.position.x)},${Math.round(n.group.position.y)},${Math.round(n.group.position.z)}`,
+    ([id, n]) => `${id}:${n.robot ? 1 : 0}:${Math.round(n.group.position.x)},${Math.round(n.group.position.y)},${Math.round(n.group.position.z)},${n.group.rotation.z.toFixed(3)}`,
   );
-  const key = `${s.robot ? 1 : 0}:${Math.round(ground)}:${placed.join("|")}`;
+  const profile = latest.props.profile;
+  const key = `${profile}:${s.robot ? 1 : 0}:${Math.round(ground)}:${placed.join("|")}`;
   if (key !== s.standKey) {
     s.standKey = key;
     const overlaps: Overlap[] = [];
     for (const n of s.neighbours.values()) {
       if (!n.robot || !s.robot) continue;
-      const apart = standsApart({ x: 0, y: 0, room: s.room }, { x: n.group.position.x, y: n.group.position.y, room: n.room });
+      const apart = framesApart(
+        { x: 0, y: 0, turn: 0, foot: footprintOf(profile, s.room) },
+        { x: n.group.position.x, y: n.group.position.y, turn: n.group.rotation.z, foot: footprintOf(n.profile, n.room) },
+      );
       if (apart.gap < apart.need) overlaps.push({ name: n.name, gap: apart.gap, need: apart.need });
     }
     const clash = overlaps.length > 0;
@@ -223,7 +230,7 @@ export function tickCell(s: Stage, now: number, dt: number, latest: Latest): boo
     }
     // An arm stands on the floor on its own base: only a delta robot hangs in a stand.
     if (s.robot && !s.arm) {
-      s.stand = buildStand(s.room, s.top, ground, clash ? s.danger : undefined);
+      s.stand = buildRobotFrame(profile, s.room, s.top, ground, clash ? s.danger : undefined);
       s.scene.add(s.stand);
     }
     for (const n of s.neighbours.values()) {
@@ -234,7 +241,7 @@ export function tickCell(s: Stage, now: number, dt: number, latest: Latest): boo
       }
       if (!n.robot) continue;
       const hit = overlaps.some((o) => o.name === n.name);
-      n.stand = buildStand(n.room, n.top, ground - n.group.position.z, hit ? s.danger : undefined);
+      n.stand = buildRobotFrame(n.profile, n.room, n.top, ground - n.group.position.z, hit ? s.danger : undefined);
       n.group.add(n.stand);
     }
     const overlapKey = overlaps.map((o) => `${o.name}:${Math.round(o.gap)}:${Math.round(o.need)}`).join("|");
