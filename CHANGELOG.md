@@ -31,9 +31,13 @@ keep their programs. The new cycles were tested on simulators only.
 ### 3D view
 
 - A Delta X 2 is drawn in its own aluminium frame, 530 x 490 x 540 mm, instead of a
-  heavy stand on the floor. With **Cell** on, the whole frame is in the picture, and a
-  camera's post stands clear of the frame and the belt. The frame is a drawing only: use
-  keep-out boxes to keep the robot away from its posts.
+  heavy stand on the floor. With **Cell** on, the whole frame is in the picture. The
+  frame is a drawing only: use keep-out boxes to keep the robot away from its posts.
+- A camera that looks at a slant is drawn where its calibration says it hangs, turned the
+  way it looks. It used to hang straight above its picture. The post that holds it is a guess.
+- A belt whose **Belt width** is not set is drawn as wide as the area its job looks in, not
+  as the whole picture. Around a Delta X 2 it is a slim conveyor of black profile that runs
+  through the frame.
 
 ### Phones and tablets
 

@@ -91,12 +91,13 @@ fn at(u: [f64; 2], a: f64, c: f64) -> [f64; 2] {
 }
 
 /// The strip of a belt running `u` that carries `outline` across it (or `width` wide about
-/// its middle, when set), along it past what it carries and `k` times every robot's reach
+/// its middle, when set), along it past what is `seen` and `k` times every robot's reach
 /// (`stands`: where each stands, how far it reaches, this robot first): the same strip
 /// whichever robot's coordinates it is drawn in.
 fn band(
     u: [f64; 2],
     outline: &[[f64; 2]],
+    seen: &[[f64; 2]],
     width: Option<f64>,
     k: f64,
     stands: &[([f64; 2], f64)],
@@ -111,7 +112,7 @@ fn band(
         (low, high) = (middle - w / 2.0, middle + w / 2.0);
     }
     let (mut from, mut to) = (f64::INFINITY, f64::NEG_INFINITY);
-    for &p in outline {
+    for &p in seen {
         from = from.min(along(u, p));
         to = to.max(along(u, p));
     }
@@ -270,6 +271,9 @@ pub(crate) fn layout(
                     }
                 };
                 out_cameras[at].jobs.push(job.name.clone());
+                // The belt is as wide as what its job looks at: the picture may show the
+                // floor on both sides of it.
+                let mut carried = None;
                 if let Some(r) = job.region.as_ref() {
                     let whole = r.x <= 0.0
                         && r.y <= 0.0
@@ -277,6 +281,7 @@ pub(crate) fn layout(
                         && r.height >= size[1] as f64;
                     if !whole {
                         if let Some(region) = border(mine, size[0], [r.x, r.y, r.width, r.height]) {
+                            carried = Some(region.clone());
                             out_cameras[at].regions.push(region);
                         }
                     }
@@ -304,7 +309,14 @@ pub(crate) fn layout(
                         .encoder
                         .is_none()
                         .then(|| velocity[0].hypot(velocity[1])),
-                    band: band(u, &outline, width, 1.0, &stands),
+                    band: band(
+                        u,
+                        carried.as_deref().unwrap_or(&outline),
+                        &outline,
+                        width,
+                        1.0,
+                        &stands,
+                    ),
                     width_set: width.is_some(),
                 });
             }
@@ -355,7 +367,7 @@ pub(crate) fn layout(
                         .encoder
                         .is_none()
                         .then(|| velocity[0].hypot(velocity[1])),
-                    band: band(u, &outline, width, 2.0, &stands),
+                    band: band(u, &outline, &outline, width, 2.0, &stands),
                     width_set: width.is_some(),
                 });
             }
@@ -373,7 +385,7 @@ pub(crate) fn layout(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use deltax_contract::{Belt, CalibrationPoint, JobOutput};
+    use deltax_contract::{Belt, CalibrationPoint, JobOutput, VisionRegion};
 
     /// A camera 800 × 600 px seen by a robot standing `dx` mm further down X (0.3 mm/px).
     fn calibration(robot: Option<&str>, dx: f64) -> Calibration {
@@ -547,6 +559,36 @@ mod tests {
             .map(|p| p[1])
             .fold(f64::INFINITY, f64::min);
         assert!(parts_low - high >= BELT_GAP - 1e-6);
+    }
+
+    #[test]
+    fn a_belt_is_as_wide_as_the_area_its_job_looks_in() {
+        let setups = [CameraSetup {
+            camera: "cam".into(),
+            calibration: calibration(None, 0.0),
+        }];
+        let mut jobs = jobs();
+        jobs.truncate(1);
+        let whole = layout(&robots(), Some("robot0"), &setups, &jobs, &cartons);
+        jobs[0].region = Some(VisionRegion {
+            x: 100.0,
+            y: 200.0,
+            width: 300.0,
+            height: 200.0,
+        });
+        let a = layout(&robots(), Some("robot0"), &setups, &jobs, &cartons);
+        let span = |l: &CellLayout, axis: usize| {
+            let v: Vec<f64> = l.belts[0].band.iter().map(|p| p[axis]).collect();
+            (
+                v.iter().copied().fold(f64::INFINITY, f64::min),
+                v.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+            )
+        };
+        let (low, high) = span(&a, 1);
+        assert!((low + 30.0).abs() < 0.01 && (high - 30.0).abs() < 0.01);
+        // Along the belt nothing changes: the whole picture lies on it.
+        let (x, y) = (span(&a, 0), span(&whole, 0));
+        assert!((x.0 - y.0).abs() < 0.01 && (x.1 - y.1).abs() < 0.01);
     }
 
     #[test]

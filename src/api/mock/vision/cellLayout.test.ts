@@ -102,6 +102,16 @@ describe("the mock's cell layout", () => {
     expect(ys(parts)[0] - ys(boxes)[1]).toBeGreaterThanOrEqual(BELT_GAP - 1e-6);
   });
 
+  it("draws a belt as wide as the area its job looks in, as long as the picture", () => {
+    const [cam] = jobs();
+    const narrow = { ...cam, region: { x: 100, y: 200, width: 300, height: 200 } } as VisionJob;
+    const [whole] = cellLayoutOf(robots, "robot0", [setups[0]], [cam], lists).belts;
+    const [belt] = cellLayoutOf(robots, "robot0", [setups[0]], [narrow], lists).belts;
+    expect(ys(belt)[0]).toBeCloseTo(-30, 6);
+    expect(ys(belt)[1]).toBeCloseTo(30, 6);
+    expect(xs(belt)).toEqual(xs(whole));
+  });
+
   it("places no robot without a camera in common, and draws no camera a robot is not calibrated with", () => {
     const one: CameraSetup[] = [setups[0]];
     expect(cellLayoutOf(robots, "robot0", one, jobs(), lists).robots).toEqual([]);

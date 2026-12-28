@@ -98,6 +98,8 @@ export interface Cell3D {
   boxes: KeepOut[];
   belts: CellBelt[];
   cameras: CellCamera[];
+  /** The size of each camera's pictures in pixels, by camera: with it the view finds where the camera hangs. */
+  pictures?: Record<string, [number, number]>;
   /** The colour of each kind of part, by "job:kind". */
   colours?: Record<string, string>;
   /** The name of the conveyor (or encoder) of each belt, by job. */

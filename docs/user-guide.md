@@ -577,13 +577,15 @@ tool.
 
 Every view takes the cell's shape from one place in the app: where the other robots stand,
 what each camera sees and where each belt runs are worked out once, the way the programs use
-them, so the drawing and a run cannot disagree. A belt is drawn as wide as the camera's
-picture (or the places on its list) with a margin until you give its width (Vision, step 4 →
+them, so the drawing and a run cannot disagree. A belt is drawn as wide as the area its job
+looks in (or the places on its list, with a margin) until you give its width (Vision, step 4 →
 **Belt width**); two belts side by side keep their rails apart, and one whose width you gave
 keeps it while the other gives way.
 
-The app does not know how high the hall's floor is, how high a camera hangs or where a cabinet
-stands: they are drawn as a usual cell has them. Give each robot its table height (Control
+A camera that looks at a slant is drawn where its calibration says it hangs and turned the way
+it looks; the post that holds it is a guess. From a picture taken straight from above the height
+cannot be told. The app does not know that height, how high the hall's floor is or where a
+cabinet stands: they are drawn as a usual cell has them. Give each robot its table height (Control
 panel) so that the belts lie where the parts are picked.
 
 Both views shrink to hold a camera or a tray that lies outside the reach (up to three times

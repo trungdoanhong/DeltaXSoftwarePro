@@ -21,8 +21,10 @@ import { buildWeld } from "./weld";
 import { Glide } from "./glide";
 import { useT } from "../../i18n";
 import { boxGroup, buildCell, cellLabel, buildCollisions, buildPath, buildTrail, disposeCell, moveBox, setBoxHit, setTableHit, tableExtent } from "./cellScene";
-import { buildCabinet, buildCameraBody, buildConveyor, dropOf, Riders, roomOf, SIZES } from "./cellEquipment";
-import { groundOf, kitFrameOf, takenGround } from "./robotFrame";
+import { buildCabinet, buildCameraBody, buildConveyor, dropOf, Riders, roomOf, SIZES, uprightHeight } from "./cellEquipment";
+import { beltGround, frameGround, groundOf, kitFrameOf, onBench } from "./robotFrame";
+import { buildAimedCamera, buildBenchConveyor, throughFrames } from "./benchCell";
+import { cameraPose, uprightPose } from "./cameraPose";
 import { usePracticeModels } from "./practiceModels";
 import { DragController, type DragTarget } from "./drag";
 import { poseArm, readArmRig, toolFrame } from "./armRig";
@@ -718,7 +720,15 @@ export default function Robot3DView(props: Robot3DProps) {
     if (cell) {
       const floorZ = ws?.zMin ?? (geometry ? -(geometry.zOffset ?? 0) : -400);
       const colours = cellColours(el);
-      const input = { floorZ, tableZ: cell.tableZ, boxes: cell.boxes, belts: cell.belts, cameras: cell.cameras, colours };
+      // On a bench the belts run through the frames; on the floor they are as the core says.
+      const cellRobots = [{ profile, place: { x: 0, y: 0, turn: 0 } }, ...(latest.current.props.others ?? [])];
+      const bench = onBench(robotProfiles.split("|"));
+      const frames = frameGround(cellRobots);
+      const belts = bench ? throughFrames(cell.belts, frames) : cell.belts;
+      // On a bench the belt itself shows how high the parts lie: a table's sheet at the same
+      // height would hang in the air around it.
+      const sheet = !(bench && belts.length > 0);
+      const input = { floorZ: sheet ? floorZ : (cell.tableZ ?? floorZ), tableZ: sheet ? cell.tableZ : null, boxes: cell.boxes, belts, cameras: cell.cameras, colours };
       const built = buildCell(input, ws?.radius ?? 200);
       s.world.add(built);
       s.cell = built;
@@ -728,23 +738,31 @@ export default function Robot3DView(props: Robot3DProps) {
       s.floor = floor;
       s.danger = colours.danger;
       s.riders.setFloor(floor);
-      const belts = cell.belts;
       s.conveyorFloor = belts.length > 0;
       const ground = groundOf(robotProfiles.split("|"), s.top - s.world.position.z, floor, belts.length > 0);
       s.ground = ground;
-      for (const belt of belts) s.equipment.add(buildConveyor(belt, floor, cell.conveyors?.[belt.job] ?? null, ground));
+      for (const belt of belts) s.equipment.add((bench ? buildBenchConveyor : buildConveyor)(belt, floor, cell.conveyors?.[belt.job] ?? null, ground));
       s.riders.setBelts(belts);
       // A camera over a robot's working area hangs above the robots' arms, at the stands' top.
       const radius = ws?.radius ?? 200;
       const robots = [{ x: 0, y: 0 }, ...(latest.current.props.others ?? []).map((o) => o.place)];
-      const taken = takenGround([{ profile, place: { x: 0, y: 0, turn: 0 } }, ...(latest.current.props.others ?? [])], belts);
+      const taken = [...frames, ...beltGround(belts)];
       const overArms = Math.max(s.top, 0) - s.world.position.z + SIZES.beam + 60;
       for (const camera of cell.cameras) {
+        // A camera at a slant: its calibration says where it hangs and which way it looks.
+        const pose = cameraPose(camera.outline, cell.pictures?.[camera.camera]);
+        if (pose) {
+          s.equipment.add(buildAimedCamera(camera, pose, floor, colours.camera, ground, taken));
+          continue;
+        }
         const xs = camera.outline.map((p) => p[0]);
         const ys = camera.outline.map((p) => p[1]);
         const centre = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
         const over = robots.some((r) => Math.hypot(centre[0] - r.x, centre[1] - r.y) < radius + 150);
-        s.equipment.add(buildCameraBody(camera, floor, colours.camera, over ? overArms : null, ground, taken));
+        if (bench) {
+          const height = Math.max(uprightHeight(camera), over ? overArms - floor : 0);
+          s.equipment.add(buildAimedCamera(camera, uprightPose([centre[0], centre[1]], height), floor, colours.camera, ground, taken));
+        } else s.equipment.add(buildCameraBody(camera, floor, colours.camera, over ? overArms : null, ground));
       }
       // The cabinets stand in a row behind the upstream end of the cell, out of the robots' way.
       const extent = tableExtent(input, ws?.radius ?? 200);

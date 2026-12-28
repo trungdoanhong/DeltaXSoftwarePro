@@ -171,12 +171,13 @@ function RobotView({ device, robots }: { device: DeviceInfo; robots: DeviceInfo[
             boxes: boxes ?? [],
             belts: showCell ? (cellView?.belts ?? []) : [],
             cameras: showCell ? (cellView?.cameras ?? []) : [],
+            pictures: cellView?.pictures,
             colours: cellView?.colours,
             conveyors: conveyorNames,
             cabinets: showCell && cabinetNames ? cabinetNames.split("\n") : [],
           }
         : null,
-    [show3d, showCell, editing, playback, tableZ, boxes, cellView?.belts, cellView?.cameras, cellView?.colours, conveyorNames, cabinetNames],
+    [show3d, showCell, editing, playback, tableZ, boxes, cellView?.belts, cellView?.cameras, cellView?.pictures, cellView?.colours, conveyorNames, cabinetNames],
   );
   // The other robots of the cell, where a camera both are calibrated with says they stand. The
   // tables' heights, when both are set, say how much higher one stands than the other.

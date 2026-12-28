@@ -142,12 +142,21 @@ export function runConveyor(conveyor: THREE.Object3D, travel: number): void {
   cleats.position.x = ((travel % gap) + gap) % gap;
 }
 
+/** How high a camera that looks straight down hangs over its picture, mm: its calibration cannot say. */
+export function uprightHeight(camera: CellCamera): number {
+  const xs = camera.outline.map((p) => p[0]);
+  const ys = camera.outline.map((p) => p[1]);
+  const diagonal = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  // About a 60° lens: the picture's diagonal is seen from a little under its own length.
+  return Math.min(1200, Math.max(250, diagonal * 0.9));
+}
+
 /**
  * A camera over its picture: its body and lens at the height a usual lens would see the
- * picture from, held by an arm and a post beside it (clear of what is `taken` on the ground),
- * and thin lines down to the picture's corners.
+ * picture from, held by an arm and a post beside it, and thin lines down to the picture's
+ * corners.
  */
-export function buildCameraBody(camera: CellCamera, floor: number, colour: THREE.Color, above: number | null = null, ground = floor - SIZES.ground, taken: readonly Footprint[] = []): THREE.Group {
+export function buildCameraBody(camera: CellCamera, floor: number, colour: THREE.Color, above: number | null = null, ground = floor - SIZES.ground): THREE.Group {
   const group = new THREE.Group();
   group.name = `cameraBody:${camera.camera}`;
   group.userData = { cell: "cameraBody" };
@@ -155,9 +164,7 @@ export function buildCameraBody(camera: CellCamera, floor: number, colour: THREE
   const xs = camera.outline.map((p) => p[0]);
   const ys = camera.outline.map((p) => p[1]);
   const centre: Xy = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
-  const diagonal = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
-  // About a 60° lens: the picture's diagonal is seen from a little under its own length.
-  const height = Math.min(1200, Math.max(250, diagonal * 0.9));
+  const height = uprightHeight(camera);
   // A camera over a robot's working area hangs above its arms (`above`), not among them.
   const lensZ = Math.max(floor + height, above ?? -Infinity);
   const body = matte(0x3a3f45, 0.5);
@@ -168,13 +175,8 @@ export function buildCameraBody(camera: CellCamera, floor: number, colour: THREE
   group.add(lens);
   // The arm runs to the side the picture is narrower along, out of the robots' way.
   const wide = Math.max(...xs) - Math.min(...xs) >= Math.max(...ys) - Math.min(...ys);
-  const out = (values: number[]) => (Math.max(...values) - Math.min(...values)) / 2 + 160;
-  const ways: { side: Xy; reach: number }[] = [
-    { side: [1, 0], reach: out(xs) },
-    { side: [-1, 0], reach: out(xs) },
-  ];
-  ways.splice(wide ? 0 : 2, 0, { side: [0, 1], reach: out(ys) }, { side: [0, -1], reach: out(ys) });
-  const { side, reach } = postWay(centre, ways, taken);
+  const side: Xy = wide ? [0, 1] : [1, 0];
+  const reach = (wide ? Math.max(...ys) - Math.min(...ys) : Math.max(...xs) - Math.min(...xs)) / 2 + 160;
   const steel = metal(STEEL);
   const armZ = lensZ + 82 + 15;
   const arm = block(side[0] ? reach : 30, side[0] ? 30 : reach, 30, steel, centre[0] + (side[0] * reach) / 2, centre[1] + (side[1] * reach) / 2, armZ);
@@ -199,7 +201,7 @@ export interface Footprint {
 }
 
 /** Half a camera's post, and the room left around it. */
-const POST_CLEAR = 20 + 15;
+const POST_CLEAR = 10 + 15;
 
 /** The first way whose post stands clear of what is `taken`, else the one moved out the least. */
 export function postWay(centre: Xy, ways: readonly { side: Xy; reach: number }[], taken: readonly Footprint[]): { side: Xy; reach: number } {

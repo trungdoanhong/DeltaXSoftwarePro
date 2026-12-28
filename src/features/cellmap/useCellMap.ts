@@ -43,6 +43,8 @@ const SETTLE_MS = 300;
 
 export interface CellView {
   cameras: CellCamera[];
+  /** The size of each camera's pictures, pixels, by camera. */
+  pictures: Record<string, [number, number]>;
   belts: CellBelt[];
   /** The pick windows of the open program, as areas of the table. */
   windows: Xy[][];
@@ -178,7 +180,13 @@ export function useCellMap(robot: string, ws: Workspace | null, on: boolean): Ce
       const device = job.belt?.encoder ?? job.belt?.conveyor ?? null;
       if (device) conveyors[job.name] = device;
     }
-    return { cameras, belts, trays, extent, cut, placements, colours, conveyors, uncalibrated: jobs && setups ? uncalibrated(jobs, setups) : [] };
+    // The size the core's layout took for a camera: its first job's, else the calibration's.
+    const pictures: Record<string, [number, number]> = {};
+    for (const { camera } of cameras) {
+      const size = jobs?.find((j) => j.camera === camera && j.imageSize)?.imageSize ?? setups?.find((s) => s.camera === camera)?.calibration.imageSize;
+      if (size) pictures[camera] = size;
+    }
+    return { cameras, pictures, belts, trays, extent, cut, placements, colours, conveyors, uncalibrated: jobs && setups ? uncalibrated(jobs, setups) : [] };
   }, [layout, jobs, setups, trays, reach, limit, placements]);
   const windows = useMemo(
     () => (fixed && text ? pickWindows(text, projectNumbers(vars)).flatMap((w) => windowAreas(w, fixed.belts, reach)) : []),

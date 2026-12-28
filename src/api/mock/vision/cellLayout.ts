@@ -168,7 +168,7 @@ const along = (u: Xy, p: Xy) => p[0] * u[0] + p[1] * u[1];
 const across = (u: Xy, p: Xy) => -p[0] * u[1] + p[1] * u[0];
 const at = (u: Xy, a: number, c: number): Xy => [a * u[0] - c * u[1], a * u[1] + c * u[0]];
 
-function band(u: Xy, outline: readonly Xy[], width: number | null, k: number, stands: readonly [Xy, number][]): Xy[] {
+function band(u: Xy, outline: readonly Xy[], seen: readonly Xy[], width: number | null, k: number, stands: readonly [Xy, number][]): Xy[] {
   const cross = outline.map((p) => across(u, p));
   let [low, high] = [Math.min(...cross), Math.max(...cross)];
   if (width != null && Number.isFinite(width) && width > 0) {
@@ -176,7 +176,7 @@ function band(u: Xy, outline: readonly Xy[], width: number | null, k: number, st
     [low, high] = [middle - width / 2, middle + width / 2];
   }
   let [from, to] = [Infinity, -Infinity];
-  for (const p of outline) {
+  for (const p of seen) {
     from = Math.min(from, along(u, p));
     to = Math.max(to, along(u, p));
   }
@@ -268,10 +268,11 @@ export function cellLayoutOf(
         outCameras.push(camera);
       }
       camera.jobs.push(job.name);
+      let carried: Xy[] | null = null;
       const r = job.region;
       if (r && (r.x > 0 || r.y > 0 || r.width < size[0] || r.height < size[1])) {
         const region = borderOf(mine, size[0], r.x, r.y, r.width, r.height);
-        if (region) camera.regions.push(region);
+        if (region) camera.regions.push((carried = region));
       }
       if (!job.belt) continue;
       const listed = all[0];
@@ -285,7 +286,7 @@ export function cellLayoutOf(
         camera: true,
         direction: u,
         speed: job.belt.encoder ? null : Math.hypot(velocity[0], velocity[1]),
-        band: band(u, outline, width, 1, stands),
+        band: band(u, carried ?? outline, outline, width, 1, stands),
         widthSet: width != null,
       });
     } else if (job.belt) {
@@ -310,7 +311,7 @@ export function cellLayoutOf(
         camera: false,
         direction: u,
         speed: job.belt.encoder ? null : Math.hypot(velocity[0], velocity[1]),
-        band: band(u, outline, width, 2, stands),
+        band: band(u, outline, outline, width, 2, stands),
         widthSet: width != null,
       });
     }

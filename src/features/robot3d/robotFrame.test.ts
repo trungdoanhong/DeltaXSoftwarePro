@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { postWay, SIZES } from "./cellEquipment";
-import { buildRobotFrame, footprintOf, framesApart, groundOf, kitFrameOf, takenGround } from "./robotFrame";
+import { BENCH_DEPTH, beltGround, buildRobotFrame, footprintOf, frameGround, framesApart, groundOf, kitFrameOf } from "./robotFrame";
 
 const TOP = 58;
 const kit = kitFrameOf("delta-x-2")!;
@@ -70,7 +70,7 @@ describe("what the cell stands on", () => {
     expect(groundOf(["delta-x-2"], TOP, -300, false)).toBe(foot);
     expect(groundOf(["delta-x-2"], TOP, -500, false)).toBe(-500);
     // A belt's body lies over the lower bars.
-    expect(groundOf(["delta-x-2", "delta-x-2"], TOP, -400, true)).toBe(-400 - SIZES.bodyDepth - 20);
+    expect(groundOf(["delta-x-2", "delta-x-2"], TOP, -400, true)).toBe(-400 - BENCH_DEPTH - 20);
   });
 
   it("is the hall's floor as soon as one robot hangs in a plain stand", () => {
@@ -118,19 +118,20 @@ describe("a camera's post in a cell of kit frames", () => {
 
   it("keeps its usual place when nothing is there", () => {
     expect(postWay([0, 0], ways, [])).toMatchObject({ side: [0, 1], reach: 220 });
-    expect(takenGround([here, { profile: "delta-x-s-d800", place: { x: 900, y: 0, turn: 0 } }], [belt])).toEqual([]);
+    // A plain stand is the app's own guess: only a kit frame is known to be there.
+    expect(frameGround([here, { profile: "delta-x-s-d800", place: { x: 900, y: 0, turn: 0 } }])).toHaveLength(1);
   });
 
   it("stands outside the frame and beside the belt", () => {
-    const taken = takenGround([here], [belt]);
+    const taken = [...frameGround([here]), ...beltGround([belt])];
     expect(taken).toHaveLength(2);
-    expect(postWay([0, 0], ways, taken)).toMatchObject({ side: [1, 0], reach: 300 });
+    expect(postWay([0, 0], ways, taken)).toMatchObject({ side: [1, 0], reach: 290 });
     // Without the belt the frame's near side, +Y, is the closest.
-    expect(postWay([0, 0], ways, taken.slice(0, 1))).toMatchObject({ side: [0, 1], reach: 260 });
+    expect(postWay([0, 0], ways, taken.slice(0, 1))).toMatchObject({ side: [0, 1], reach: 250 });
   });
 
   it("goes round a frame that is turned", () => {
-    const [turned] = takenGround([{ ...here, place: { x: 100, y: 0, turn: 90 } }], []);
+    const [turned] = frameGround([{ ...here, place: { x: 100, y: 0, turn: 90 } }]);
     expect([turned.xMin, turned.xMax, turned.yMin, turned.yMax].map(Math.round)).toEqual([-125, 365, -265, 265]);
   });
 });

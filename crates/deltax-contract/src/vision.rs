@@ -1257,7 +1257,7 @@ pub struct Belt {
     #[serde(default, skip_serializing_if = "PictureTrigger::is_asked")]
     pub pictures: PictureTrigger,
     /// How wide the belt is, mm. `None`: not set, and the cell is drawn with a belt as wide
-    /// as the camera's picture (or the places on its list) and a margin.
+    /// as the area the job looks in, or the places on its list and a margin.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<f64>,
     /// A sensor beside the belt (a light barrier, a proximity switch) that sees what comes

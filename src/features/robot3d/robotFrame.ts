@@ -41,6 +41,12 @@ export function footprintOf(profile: string, room: number): Footprint {
   return { xMin: -half, xMax: half, yMin: -half, yMax: half };
 }
 
+/** Whether the cell stands on a bench: every robot of it hangs in its kit frame. */
+export const onBench = (profiles: readonly string[]): boolean => profiles.length > 0 && profiles.every((p) => kitFrameOf(p));
+
+/** From the top of a bench conveyor's belt to its underside, mm. */
+export const BENCH_DEPTH = 45;
+
 /**
  * The height of what the cell stands on. All heights are in the viewed robot's millimetres:
  * `top` is that robot's base, `floor` the table or the belts. When every robot of the cell
@@ -48,30 +54,34 @@ export function footprintOf(profile: string, room: number): Footprint {
  * parts lie too low for it. Otherwise it is the floor of the hall.
  */
 export function groundOf(profiles: readonly string[], top: number, floor: number, belts: boolean): number {
-  const kit = profiles.length > 0 && profiles.every((p) => kitFrameOf(p)) ? kitFrameOf(profiles[0]) : null;
+  const kit = onBench(profiles) ? kitFrameOf(profiles[0]) : null;
   if (!kit) return floor - SIZES.ground;
   // A belt runs over the frame's lower bars, not through them.
-  return Math.min(top + kit.bar - kit.height, belts ? floor - SIZES.bodyDepth - kit.bar : floor);
+  return Math.min(top + kit.bar - kit.height, belts ? floor - BENCH_DEPTH - kit.bar : floor);
 }
 
-/**
- * Where a camera's post cannot stand in a cell of kit frames: the frames and the belts (their
- * outlines, square to the viewed robot). Empty when a robot hangs in a plain stand.
- */
-export function takenGround(robots: readonly { profile: string; place: { x: number; y: number; turn: number } }[], belts: readonly CellBelt[]): Footprint[] {
-  if (!robots.every((r) => kitFrameOf(r.profile))) return [];
-  const around = (points: readonly (readonly [number, number])[]): Footprint => ({
-    xMin: Math.min(...points.map((p) => p[0])),
-    xMax: Math.max(...points.map((p) => p[0])),
-    yMin: Math.min(...points.map((p) => p[1])),
-    yMax: Math.max(...points.map((p) => p[1])),
+const around = (points: readonly (readonly [number, number])[]): Footprint => ({
+  xMin: Math.min(...points.map((p) => p[0])),
+  xMax: Math.max(...points.map((p) => p[0])),
+  yMin: Math.min(...points.map((p) => p[1])),
+  yMax: Math.max(...points.map((p) => p[1])),
+});
+
+/** What the belts and the rails beside them cover, square to the viewed robot. */
+export const beltGround = (belts: readonly CellBelt[]): Footprint[] =>
+  belts.filter((b) => b.band.length > 0).map((b) => {
+    const [f, rail] = [around(b.band), 21];
+    return { xMin: f.xMin - rail, xMax: f.xMax + rail, yMin: f.yMin - rail, yMax: f.yMax + rail };
   });
-  const frames = robots.map(({ profile, place }) => {
-    const foot = kitFrameOf(profile)!;
+
+/** What the kit frames of the cell cover, square to the viewed robot; plain stands are left out. */
+export function frameGround(robots: readonly { profile: string; place: { x: number; y: number; turn: number } }[]): Footprint[] {
+  return robots.flatMap(({ profile, place }) => {
+    const foot = kitFrameOf(profile);
+    if (!foot) return [];
     const [c, s] = [Math.cos(THREE.MathUtils.degToRad(place.turn)), Math.sin(THREE.MathUtils.degToRad(place.turn))];
     return around(cornersOf(foot).map(([x, y]): [number, number] => [place.x + c * x - s * y, place.y + s * x + c * y]));
   });
-  return [...frames, ...belts.filter((b) => b.band.length > 0).map((b) => around(b.band))];
 }
 
 const cornersOf = (f: Footprint): [number, number][] => [
@@ -81,14 +91,14 @@ const cornersOf = (f: Footprint): [number, number][] => [
   [f.xMin, f.yMax],
 ];
 
-const PROFILE_BLACK = 0x24272b;
+export const PROFILE_BLACK = 0x24272b;
 const BRACKET = 0xb9bdc2;
 /** A corner bracket's two legs and its width. */
 const BRACKET_LEG = 20;
 const BRACKET_WIDTH = 17;
 
 /** The cross section of a square T-slot profile: a groove along the middle of each side. */
-function profileShape(bar: number): THREE.Shape {
+export function profileShape(bar: number): THREE.Shape {
   const h = bar / 2;
   const slot = bar * 0.15;
   const depth = bar * 0.28;
