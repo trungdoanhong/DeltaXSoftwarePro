@@ -7,6 +7,17 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+## [1.0.0-beta.9] - 2026-12-29
+
+This beta updates Delta X S homing, Elbot moves, conveyor packing, Vision
+and touch controls. The new motion behaviour was tested on simulators only.
+Before production use, review existing programs, taught positions and tool
+orientation and verify the changes on your equipment.
+
+**Elbot compatibility.** In absolute mode, `MOVE` and `MOVETO` now use the
+taught orientation when a point includes all three angles W, U and V.
+Use `MOVE #Point XYZ` to retain the current orientation for that move.
+
 ### Delta X S firmware compatibility
 
 - Home, jog, position requests and new Pack into cartons programs use `Position`.
@@ -141,6 +152,8 @@ Tested on simulators only.
 
 ### Points belong to a robot
 
+- Renaming a taught point in **Edit** updates its references in saved programs.
+  Comments and quoted text stay unchanged.
 - A taught point remembers the robot it was taught with. **Go**, **Add to path** and **Edit**
   are switched off for a point of another robot, and a point whose robot is not known asks
   for a second press. Another robot's points are not drawn in a robot's Workspace view.
@@ -192,6 +205,9 @@ Tested on simulators only.
 
 Tested on simulators only.
 
+- Direct Operator access is off by default. Enabling it on a trusted network
+  lets anyone on the configured local subnet use Home and Run without pairing.
+  Engineer access still requires the password.
 - **Settings → Access** shows the extra rights of each paired device: jog, outputs, motors,
   points, connect, programs. They replace the six `elbot-pendant*.id` files, which are taken
   over once. The pendant needs no new firmware.
@@ -226,12 +242,12 @@ Tested on simulators only.
 
 Tested on simulators only.
 
-- **Each program has a check of its own.** Tick **Checked on** (the robot's name) under the
-  toolbar of the Program panel. Before, `#Checked` was one variable for the whole project:
-  checking one program opened the guard of all the others. The tick goes when the program, a
-  point it uses or the robot's tools change. An unchecked program is not started on a real
-  robot, also not from the operator screen or a PLC. Programs that were checked before keep
-  their check; a `.dxproject` file opened on a cell asks again.
+- **Each program that requires manual `#Checked` confirmation has its own check.**
+  After verifying the program on the relevant equipment, tick **Checked on** in the
+  Program panel. Until then, the app refuses to start that program on a real device,
+  including from the operator screen or a PLC. Changing the program, a point it uses
+  or the robot's tools clears the check. Opening a `.dxproject` file requires a new
+  confirmation. Programs without a manual check can still run without this prompt.
 - The programs the app and its plugins write name their variables after themselves
   (`#Tray_Speed`), so two of them in one project no longer change each other. Programs you have
   keep their names.
