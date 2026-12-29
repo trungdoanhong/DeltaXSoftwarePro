@@ -1,20 +1,29 @@
 # Working on Delta X Software Pro
 
-For any AI assistant (Codex, Claude Code, …) and for people. Where the work stands now, what
-is owed and how things were checked: [docs/handoff.md](docs/handoff.md).
-
 Delta X Software Pro is a rewrite of Delta X Software (C++/Qt) on Tauri 2 + Rust + React. It
 controls real Delta X robots, conveyors, encoders, sliders and PLCs: a wrong move can hurt
 someone or break something.
 
-Read before changing anything:
+## Read by scope
 
-- [ARCHITECTURE.md](ARCHITECTURE.md): data flow, the frontend contract, who owns which paths.
-- [docs/product-brief.md](docs/product-brief.md): what the product is for (approved by the owner).
-- [docs/roadmap.md](docs/roadmap.md): the stages, their consistency rules and the status of
-  each. Do not re-plan: work stage by stage, and start a stage only when the owner says so.
-  Update its Status table when a stage is built.
-- [docs/release.md](docs/release.md) before any release.
+Every agent follows this file in full. Before editing, check `git status --short`.
+Read only the sections of linked documents that apply to the task. Search by heading
+or path and reuse unchanged context.
+
+- For code changes, read [architecture principles](ARCHITECTURE.md#principles), the
+  [five consistency rules](docs/roadmap.md#five-rules-that-keep-the-app-consistent), the
+  affected [ownership rows](ARCHITECTURE.md#ownership) and the relevant data flow or
+  contract. For UI work, include the [frontend contract](ARCHITECTURE.md#frontend-contract).
+- For product behaviour, check the approved [product brief](docs/product-brief.md).
+  For ongoing work, check the matching [handoff](docs/handoff.md) and
+  [roadmap status](docs/roadmap.md#status) entries.
+- For anything that could affect motion, device access or safety, always read §6.4 of
+  the product brief and [the cell supervisor](ARCHITECTURE.md#the-cell-safety-supervisor).
+  Include the relevant device references and control paths, even for UI changes.
+- Read [docs/release.md](docs/release.md) before any release.
+
+Do not re-plan. Work stage by stage, and start a stage only when the owner says so.
+Read its acceptance criteria before starting and update the Status table when built.
 
 ## Working with the owner
 
@@ -24,8 +33,19 @@ Read before changing anything:
   was not tried there is written down as not tried.
 - **Ask before** creating a GitHub repository, pushing, tagging or publishing a release.
   Commit locally otherwise.
-- Do not write planning or analysis documents unless asked. Do not fan out parallel agents
-  unless asked.
+- Do not write planning or analysis documents unless asked.
+
+## Parallel work
+
+- Use parallel agents without asking when independent tasks will finish faster that way.
+  Keep small or tightly coupled changes with one agent.
+- Agree on shared interfaces first. Give each agent a distinct task, files it may edit
+  and focused checks. Assign one writer per file, including shared types and fixtures.
+- All agents follow the same hardware, secrets and approval rules. The main agent alone
+  handles any explicitly requested interaction with the owner's running app.
+- Agents report changes, checks and gaps. The main agent reviews the combined diff,
+  verifies integration and commits only the task's changes. Preserve unrelated work,
+  including staged changes.
 
 ## Real hardware
 
@@ -71,20 +91,30 @@ instance are fine; do not echo them in chat.
 
 ## Build and test
 
-Build offline with the crates already in the cache; do not download without asking.
+Build offline with cached dependencies. Do not download without asking. Reuse build
+caches and run independent checks concurrently when resources allow. Avoid duplicate
+checks and concurrent writes to the same build directory or fixtures.
 
-```bash
-cargo fmt --all --check
-cargo clippy --workspace --all-targets --offline -- -D warnings
-cargo test --workspace --offline
-npm run typecheck && npm test && npm run build
-node scripts/bump-version.mjs --check
-```
+- **During development**, test the affected paths first. For example, use
+  `cargo test --locked --offline -p deltax-core --test dry_run` or
+  `npm test -- src/features/templates/plan.test.ts`. Expand coverage to affected callers.
+- **For small, isolated changes**, finish with the relevant tests and formatting or
+  type checks. For docs alone, review the diff and run `git diff --check` and
+  `npm run check:handover`.
+- **For safety-related changes**, always run the affected safety tests with simulators
+  or mocks. Cover refusal, STOP, failure and recovery where applicable.
+- **For major tasks, shared contracts, cross-module or safety changes**, run
+  [the full checks](docs/engineering/setup.md#full-local-checks) once on the combined
+  result with `npm run check`. Also require a passing full run before integration,
+  push or release. Reuse a passing run only while its inputs are unchanged.
+  This script builds the UI before the shell embeds `dist/` and runs CI's Clippy
+  (1.100.0) in `target/clippy`.
 
-- CI uses a newer clippy than the local default: before pushing, also run
-  `cargo +1.100.0 clippy --workspace --all-targets -- -D warnings` with its own target dir.
-- Template fixtures: `UPDATE_FIXTURES=1 npx vitest run src/features/templates/plan.test.ts`.
-- Look at the UI with the mock backend: `npx vite --port 1420 --strictPort` in the
+## Fixtures, UI and local builds
+
+- Regenerate template fixtures only for intentional changes with
+  `UPDATE_FIXTURES=1 npx vitest run src/features/templates/plan.test.ts`. Review the diff.
+- For UI changes, start the mock backend with `npx vite --port 1420 --strictPort` in the
   background, then open `http://localhost:1420` in a browser you can drive. Check English and
   Vietnamese, light and dark, and a narrow width. An edit reloads the page and resets the mock.
 - A release app for the owner's Mac: `CARGO_NET_OFFLINE=true npx tauri build --bundles app`,
