@@ -1,0 +1,39 @@
+name: Prepare release dependencies
+
+# Tags can restore caches written on main, but not those written on earlier tags.
+# Version bumps change Cargo.toml and Cargo.lock. Start alongside CI, without signing.
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**/Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/actions/release-setup/action.yml'
+      - '.github/workflows/warm-release.yml'
+      - 'scripts/ci/install-linux-deps.sh'
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prepare-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prepare:
+    name: Unsigned build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/release-setup
+        id: setup
+      - name: Compile release dependencies without bundling
+        if: steps.setup.outputs.cache-hit != 'true' || github.event_name == 'workflow_dispatch'
+        run: npx tauri build --no-bundle ${{ steps.setup.outputs.target-args }} -- --locked

@@ -110,44 +110,16 @@ jobs:
         include:
           - name: macOS universal
             platform: macos-latest
-            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
-            args: --target universal-apple-darwin
           - name: Windows x64
             platform: windows-latest
-            rust_targets: ""
-            args: ""
           - name: Linux x64
             platform: ubuntu-22.04
-            rust_targets: ""
-            args: ""
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Linux dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config file libssl-dev libxdo-dev \
-            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev \
-            patchelf libudev-dev libclang-dev
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - uses: dtolnay/rust-toolchain@1.100.0
-        with:
-          targets: ${{ matrix.rust_targets }}
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: release-${{ matrix.platform }}
-
-      - name: npm ci
-        run: npm ci
+      - uses: ./.github/actions/release-setup
+        id: setup
 
       # Windows code signing (optional): import the .pfx and report its thumbprint.
       - name: Import Windows certificate
@@ -271,6 +243,6 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           releaseId: ${{ needs.create-release.outputs.release_id }}
-          args: ${{ matrix.args }} ${{ steps.signing.outputs.args }}
+          args: ${{ steps.setup.outputs.target-args }} ${{ steps.signing.outputs.args }}
           includeUpdaterJson: true
           updaterJsonPreferNsis: true

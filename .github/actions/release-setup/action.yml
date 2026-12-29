@@ -1,0 +1,35 @@
+name: Release build dependencies
+description: Use the same Rust targets and dependency cache for unsigned builds and releases.
+outputs:
+  cache-hit:
+    description: Whether the release dependencies were already cached for this exact key
+    value: ${{ steps.rust-cache.outputs.cache-hit }}
+  target-args:
+    description: Tauri target selection for this platform
+    value: ${{ runner.os == 'macOS' && '--target universal-apple-darwin' || '' }}
+runs:
+  using: composite
+  steps:
+    - name: Install Linux dependencies
+      if: runner.os == 'Linux'
+      shell: bash
+      run: bash scripts/ci/install-linux-deps.sh
+
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: npm
+
+    - uses: dtolnay/rust-toolchain@1.100.0
+      with:
+        targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+    - uses: Swatinem/rust-cache@v2
+      id: rust-cache
+      with:
+        shared-key: release-${{ runner.os }}
+        cache-bin: false
+        save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+    - run: npm ci
+      shell: bash

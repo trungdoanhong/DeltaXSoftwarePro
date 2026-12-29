@@ -1,0 +1,12 @@
+[profile.ci]
+fail-fast = false
+retries = 0
+
+[profile.ci.junit]
+path = "junit.xml"
+report-skipped = "none"
+
+# Keep CPU-heavy tests from delaying the simulated PLC's time-sensitive polling.
+[[profile.ci.overrides]]
+filter = 'test(=a_packing_cell_puts_good_parts_into_cartons_on_a_second_belt)'
+threads-required = "num-test-threads"

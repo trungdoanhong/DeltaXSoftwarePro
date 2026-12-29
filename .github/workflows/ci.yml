@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      check_release_builds:
+        description: Also test unsigned builds without publishing or saving the release Rust cache
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -19,31 +24,35 @@ env:
 
 jobs:
   test:
-    name: Test (${{ matrix.os }})
+    name: Test (${{ matrix.os }})${{ matrix.suffix }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-22.04]
+        include:
+          - os: windows-latest
+          - os: ubuntu-22.04
+          - os: macos-latest
+            shard: 1
+            suffix: ' 1/3'
+          - os: macos-latest
+            shard: 2
+            suffix: ' 2/3'
+          - os: macos-latest
+            shard: 3
+            suffix: ' 3/3'
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config file libssl-dev libxdo-dev \
-            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev \
-            patchelf libudev-dev libclang-dev
+        run: bash scripts/ci/install-linux-deps.sh
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
 
-      # The version package.json's check:clippy names: a new Rust release does not break a
-      # release day. Change both together, and release.yml.
       - uses: dtolnay/rust-toolchain@1.100.0
         with:
           components: rustfmt, clippy
@@ -51,18 +60,83 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: ci-${{ matrix.os }}
+          save-if: ${{ !matrix.shard || matrix.shard == 1 }}
 
-      - name: npm ci
-        run: npm ci
+      - run: npm ci
+      - run: cargo fetch --locked
 
-      # The same command as before a commit. Hardware is never touched: tests use in-memory
-      # links, PTYs, loopback TCP and the device simulators.
-      - name: Fetch the crates
-        run: cargo fetch --locked
-
-      - name: npm run check
+      - name: Full checks
+        if: runner.os != 'macOS'
         run: npm run check
 
       - name: Tauri smoke build (debug, no bundle)
         if: runner.os == 'Linux'
         run: npx tauri build --debug --no-bundle
+
+      # All three runners need dist/ for Tauri. Only the first needs the other checks.
+      - name: macOS checks and Rust doc tests
+        if: matrix.shard == 1
+        run: |
+          npm run check:base
+          npm run check:ui
+          npm run check:lint-rust
+          cargo test --workspace --locked --offline --doc
+
+      - name: Build frontend for Tauri
+        if: matrix.shard > 1
+        run: npm run build
+
+      - name: Install nextest on macOS
+        if: runner.os == 'macOS'
+        working-directory: ${{ runner.temp }}
+        run: |
+          version=cargo-nextest-0.9.154
+          curl -fsSL --retry 3 "https://github.com/nextest-rs/nextest/releases/download/$version/$version-universal-apple-darwin.tar.gz" -o nextest.tar.gz
+          echo '0418664e66de28e13d9e2cf8c3e0db947b2f59c6d5133c593538aef4e23f4ca8  nextest.tar.gz' | shasum -a 256 --check
+          mkdir nextest
+          tar -xzf nextest.tar.gz -C nextest
+          echo "$PWD/nextest" >> "$GITHUB_PATH"
+
+      - name: Run macOS Rust test partition
+        if: runner.os == 'macOS'
+        run: |
+          cargo nextest run --profile ci --workspace --locked --offline --partition slice:${{ matrix.shard }}/3
+          mkdir -p reports
+          cp target/nextest/ci/junit.xml reports/shard-${{ matrix.shard }}.xml
+
+      - name: Record the complete macOS Rust inventory
+        if: matrix.shard == 1
+        run: |
+          cargo nextest list --workspace --locked --offline --message-format json > reports/inventory.json
+          cargo test --workspace --locked --offline --lib --bins --tests -- --list --format terse > reports/cargo.txt
+
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'macOS'
+        with:
+          name: macos-tests-${{ matrix.shard }}
+          path: reports/
+          if-no-files-found: error
+          retention-days: 7
+
+  coverage:
+    name: Test (macos-latest)
+    needs: test
+    # A skipped required check can pass branch protection. Propagate shard failures.
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all test jobs to succeed
+        if: needs.test.result != 'success'
+        run: exit 1
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: macos-tests-*
+          merge-multiple: true
+          path: reports
+      - name: Require every enabled test exactly once
+        run: python3 scripts/ci/check-partitions.py reports
+
+  check-release-builds:
+    if: inputs.check_release_builds
+    uses: ./.github/workflows/warm-release.yml

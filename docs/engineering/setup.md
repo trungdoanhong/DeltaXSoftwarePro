@@ -100,8 +100,8 @@ Keep the desktop closed for this exercise.
 
 ## Full local checks
 
-One command runs every check, in the order they depend on each other, and stops at
-the first failure. CI runs the same one on macOS, Windows and Linux.
+One command runs every local check in dependency order and stops at the first
+failure. Windows and Linux CI run this command directly.
 
 ```sh
 npm run check
@@ -112,6 +112,12 @@ the folders and crates, the interface (types, tests, build) and the Rust
 workspace (format, Clippy, tests). The interface comes first because the desktop
 shell embeds `dist/`. Each part also runs alone: `check:version`,
 `check:handover`, `check:architecture`, `check:ui`, `check:rust`, `check:clippy`.
+
+macOS CI runs the same checks across three runners. Each builds the UI. The
+first runs the repository checks, UI tests, Rust formatting, Clippy and doc
+tests. Nextest distributes the Rust unit and integration tests across all
+three. The final job compares the JUnit reports with Cargo and nextest
+discovery and fails on missing or duplicate tests. Nextest is only needed in CI.
 
 Clippy uses the version CI names, once installed with
 `rustup toolchain install 1.100.0 --component clippy`. It keeps its own folder,

@@ -116,6 +116,13 @@ release can never be signed with a key the app does not know.
 
 ## Each release
 
+On `main`, changes to Cargo manifests, the lockfile or release setup start
+[unsigned builds](../.github/workflows/warm-release.yml) alongside CI. They
+cache compiled dependencies for the tag builds. A cache miss only costs time.
+Tag builds still build from source, bundle and sign. To test the unsigned
+builds on a branch, enable `check_release_builds` when dispatching CI.
+That trial does not save a release cache or use signing credentials.
+
 1. Confirm the owner has authorized each external action (push, tag and
    publication). Tag only a commit whose CI is green on all three systems.
    The commands below illustrate a final release. Check the draft flags for a beta.
