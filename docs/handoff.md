@@ -35,6 +35,41 @@ The [changelog](../CHANGELOG.md) lists it under *3D view*. Local only; the Dev b
 - **Checked** with unit tests and the mock UI; the belt also on the core with simulators.
 - **Not checked:** the installed app's window, and beside a real cell.
 
+## Exhibition demo, paused on 2026-12-27
+
+The owner is building a demo and filming it for tutorials: a real Delta X 2, a webcam that looks
+at the belt at a slant, and a belt switched on and off **by hand**, with no encoder and an unknown
+speed. Coloured parts pass the camera, then the robot picks and sorts them. The owner presses
+everything that moves the robot and places the parts. Name the menu or button used at each step,
+because the steps go into the video.
+
+State read from the owner's project "Default" on 2026-12-29, without changing it:
+
+- **Done:** Vision job "Job 1" on the webcam; calibration made on 2026-12-27 with the chessboard
+  and the two-tip tool, shown as Good, and the owner chose to keep it. The camera sees the belt
+  before the robot does: the parts run along +Y. Parts taught: 1 Green, 2 White, 3 Blue, 4 Orange.
+  Use only these four: lime was read as White, purple as Blue, and black was not found.
+- **Old value:** the belt speed in the job (98 mm/s) is from an earlier day. Measure it again.
+- **Not set:** Belt width (about 165 mm in the picture; measure it) and the robot's table height,
+  so the belt is drawn too low.
+- **Programs:** `1-Chup-bang-tai.gscript` takes the pictures and runs first;
+  `2-Gap-bang-tai.gscript` picks. They are in the git-ignored `bundles/Trien-lam-bang-tai` and not
+  yet imported (Program panel, Import from file). The two belt programs in the project are older.
+
+Next, in this order:
+
+1. The owner starts the belt at show speed with no parts on it. In Vision, step Output, press
+   **Measure with the camera**, let about 10 parts pass 2 to 3 s apart, stop and use that speed.
+2. Import both programs. The owner lowers the tool to the top of a part on the belt: that Z goes
+   into `#PartZ` (now -297, a guess) and into the table height.
+3. The owner checks the pick area and the four drop places, then sets `#Checked = 1`.
+4. Dry run with `#Vacuum = 0`: program 1, then 2. The tool follows 5 mm above the parts. If it
+   arrives late or early along the belt, change Picture delay; a fixed error goes into
+   `#OffsetX` and `#OffsetY`.
+5. Then `#Vacuum = 1`.
+
+The app cannot tell that the belt has stopped: stop the program before switching the belt off.
+
 ## Proposed, not decided: an AI chat in the app
 
 The owner asked on 2026-12-27 whether to add one. The answer given was yes, in steps: first a
