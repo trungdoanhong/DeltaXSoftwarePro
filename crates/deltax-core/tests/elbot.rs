@@ -1651,18 +1651,33 @@ async fn a_joint_step_after_g91_turns_the_joint_by_the_step() {
 /// that is about to hang loose.
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
 async fn nothing_queues_behind_motors_off() {
+    use deltax_sim::Fault;
+
     let dir = tempfile::tempdir().unwrap();
     let engine = open_engine(&dir).await;
-    let (_sim, id) = elbot(&engine, 5.0).await;
+    let (sim, id) = elbot(&engine, 5.0).await;
     engine
         .device_action(&id, DeviceAction::Home, manual())
         .await
         .unwrap();
+    // Withhold M84's reply until the broker has refused the competing query.
+    sim.inject(Fault::DropAcks { count: 1 });
     let off = engine.device_action(&id, DeviceAction::SetMotors { enabled: false }, manual());
-    let next = engine.send_command_wait(&id, "Position", manual(), None);
-    let (off, next) = tokio::join!(off, next);
+    let during_off = async {
+        eventually("M84 switched the drives off", 3, || {
+            let state = sim.snapshot();
+            (state["motorsEnabled"] == false && state["counters"]["repliesDropped"] == 1)
+                .then_some(())
+        })
+        .await;
+        let next = engine
+            .send_command_wait(&id, "Position", manual(), None)
+            .await;
+        assert_eq!(next.unwrap_err().code, ErrorCode::Busy);
+        sim.inject(Fault::SpuriousLine { text: "Ok".into() });
+    };
+    let (off, ()) = tokio::join!(off, during_off);
     off.unwrap();
-    assert_eq!(next.unwrap_err().code, ErrorCode::Busy);
     engine
         .send_command_wait(&id, "Position", manual(), None)
         .await
