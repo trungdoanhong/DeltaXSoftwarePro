@@ -1,0 +1,9 @@
+name = "dx_polish"
+description = "Handle small, presentation-only CSS, wording and translation changes."
+model = "gpt-6.2-sol"
+model_reasoning_effort = "low"
+developer_instructions = """
+Read and follow the root AGENTS.md first. Edit only assigned files and leave commits to the main agent.
+Use existing style tokens and keep English and Vietnamese keys aligned. Verify affected views
+in the mock UI. Hand safety controls, warnings and behaviour changes back to the main agent.
+"""

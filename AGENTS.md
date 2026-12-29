@@ -47,6 +47,28 @@ Read its acceptance criteria before starting and update the Status table when bu
   verifies integration and commits only the task's changes. Preserve unrelated work,
   including staged changes.
 
+## Choosing agents
+
+The project default is GPT-6.3 Astra at medium effort. For each independent subtask,
+choose the most focused role in [the project agents](.codex/agents/) that covers its risk.
+If named roles are unavailable, pass the model and effort below explicitly when spawning
+with a fresh context. Include the task, file boundaries, acceptance checks and a reminder
+to read this file first.
+
+| Role | Work | Model | Effort |
+|---|---|---|---|
+| `dx_scan` | Read-only code search and documentation lookup | `gpt-6-luna` | `high` |
+| `dx_polish` | Local CSS, copy and translations | `gpt-6.2-sol` | `low` |
+| `dx_ui` | React and TypeScript features | `gpt-6.2-sol` | `medium` |
+| `dx_tests` | Routine unit and regression tests | `gpt-6.2-sol` | `medium` |
+| `dx_core` | Rust, complex logic and debugging | `gpt-6.3-astra` | `high` |
+| `dx_review` | Read-only review of the integrated diff | `gpt-6.3-astra` | `high` |
+| `dx_safety` | Motion, kinematics, device control, safety and critical architecture | `gpt-6.3-astra` | `xhigh` |
+
+Risk takes priority over file type. Use `dx_safety` for safety-sensitive implementation,
+tests and review, including UI controls. If a task proves harder than expected, pass
+the findings to a higher-effort role. Keep all safety checks regardless of effort.
+
 ## Real hardware
 
 - **Never run the real robot yourself.** Hardware tests are the owner's; they press the

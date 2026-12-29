@@ -1,0 +1,5 @@
+model = "gpt-6.3-astra"
+model_reasoning_effort = "medium"
+
+[agents]
+default_subagent_reasoning_effort = "medium"
