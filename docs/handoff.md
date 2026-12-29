@@ -1,4 +1,4 @@
-# Engineering handoff · 2026-12-27
+# Engineering handoff · 2026-12-29
 
 ## Start here
 
@@ -11,8 +11,8 @@ unless the owner explicitly authorizes a push.
 | Snapshot at handoff | What it contains |
 | --- | --- |
 | Published [1.0.0-beta.8](https://github.com/trungdoanhong/DeltaXSoftwarePro/releases/tag/v1.0.0-beta.8) | GitHub Latest on 2026-12-23. Tag `v1.0.0-beta.8` and remote `main` both resolved to `8a4f761` at handoff. |
-| Local application code | `c050e5f`, `14e0b65`, the packing wizard change, its guide and the consolidation below follow the tag; `origin/main` is at `043541a` and has them. The Vision panel work (`ea9c686`, `441cc12`) and this handoff update are on local `main` only. All still report beta.8. |
-| Local Dev bundle | Rebuilt offline from `441cc12` on 2026-12-26; reports beta.8 and holds the consolidation and the Vision panel work. Verified the ad hoc signature, version and embedded frontend, and that it serves its interface without a window from an empty data folder. Its window was not opened. The copy it replaced is beside it, marked `2026-12-26 16h43, before vision fixes` (built from `ec5b82c`). |
+| Local application code | `main` at `fb7057d` plus this handoff update; `origin/main` is at `649ed7a`. The 16 commits from `e2658ef` to `fb7057d` are local only: Elbot teaching and dry-run fixes, the phone and tablet work, and the 3D drawing of small cells below. All still report beta.8. |
+| Local Dev bundle | `bundles/Delta X Software Pro Dev.app`, rebuilt offline from `fb7057d` on 2026-12-29; reports beta.8. Verified the ad hoc signature and that it starts and keeps running; nobody has checked its window. The copy it replaced (built from `b5fc2e3`) is beside it, marked `2026-12-29 09h36, before X2 frame and belt drawing`. The owner's projects and app settings were backed up to `bundles/backup-2026-12-29-093636-before-fb7057d`. |
 | Plugin source | Weld 0.4.5, Paint 0.1.2 and Print 0.1.2 in their manifests. Installed copies and store versions need separate verification. |
 
 Continue in the existing checkout to retain local work. Run `git status -sb`,
@@ -21,12 +21,35 @@ to refresh the comparison. Keep the local launch configuration, untracked media,
 app data, plugin installations and backups intact. The dated checks below record
 individual sessions. This snapshot supersedes their branch and release status.
 
+## Small cells in 3D, 2026-12-28
+
+The [changelog](../CHANGELOG.md) lists it under *3D view*. Local only; the Dev bundle has it.
+
+- **Delta X 2 frame** (`a5ce711`): [robotFrame.ts](../src/features/robot3d/robotFrame.ts). Other
+  robots keep the plain stand until their frames are added.
+- **Tilted camera and slim belt** (`0ba7ab1`): [cameraPose.ts](../src/features/robot3d/cameraPose.ts)
+  and [benchCell.ts](../src/features/robot3d/benchCell.ts). The camera's place comes from the
+  calibration; its post is a guess.
+- **Belt where the real one lies** (`fb7057d`): an offset, a start and an end in Vision, step
+  Output, or dragged in 3D. Only the drawing reads them, not the tracking or the picking.
+- **Checked** with unit tests and the mock UI; the belt also on the core with simulators.
+- **Not checked:** the installed app's window, and beside a real cell.
+
+## Proposed, not decided: an AI chat in the app
+
+The owner asked on 2026-12-27 whether to add one. The answer given was yes, in steps: first a
+chat with the customer's own API key that only reads and lights up the control to press; then
+drafts of settings and programs the user applies after a dry run; then guided camera calibration;
+last a small server that issues limited keys to the owner's customers. The AI never moves a real
+robot, and no key of the owner's ships in the app. The owner has not approved it and it is not in
+the roadmap: do not start it without a go-ahead.
+
 ## Phones and tablets, 2026-12-27
 
 The owner asked for a first-time user's review of stacking boxes with an Elbot from a phone or a
 tablet, then to fix what it found. The [changelog](../CHANGELOG.md) lists it under *Phones and
 tablets*, [decision 15](engineering/decisions.md) says why the bundled pages now work on the
-project. Local only, in no bundle yet.
+project. Local only; the Dev bundle has it.
 
 - **Where it is:** [remoteProject.ts](../src/features/plugins/remoteProject.ts) and `live` in
   [remotePreview.ts](../src/features/plugins/remotePreview.ts); the narrow top bar at the end of
@@ -56,8 +79,8 @@ project. Local only, in no bundle yet.
 ## Vision panel, 2026-12-26
 
 The owner asked for a review of the Vision panel on the Dev app, then to fix everything it
-named. The [changelog](../CHANGELOG.md) lists it under *Vision panel*. Not pushed; the Dev
-bundle above has it.
+named. The [changelog](../CHANGELOG.md) lists it under *Vision panel*. On `origin/main`; the
+Dev bundle above has it.
 
 - **In the core:** `FrameOptions.camera` takes the picture of any camera of a job and refuses
   one the job does not use; `TeachProposal.like` gives the parts like a sample. Reading a part
