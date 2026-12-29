@@ -795,11 +795,28 @@ impl DeviceGateway for DeviceManager {
         // ticket resolves; the first failure is the action's error.
         let mut commands = Vec::with_capacity(tickets.len());
         let mut failure = None;
+        let mut home_confirmed = false;
         for ticket in tickets {
+            let class = ticket.class;
             let record = ticket.wait().await?;
             if failure.is_none() {
                 if let Err(e) = done_or_error(record.clone()) {
-                    failure = Some(e);
+                    // Keep the original cause in the command log and the cell fault.
+                    failure = Some(
+                        if home_confirmed
+                            && class == CommandClass::Query
+                            && matches!(e.code, ErrorCode::Timeout | ErrorCode::DeviceRejected)
+                        {
+                            Error::new(
+                                ErrorCode::HomeReadbackFailed,
+                                format!("Home completed but the readback failed: {e}"),
+                            )
+                        } else {
+                            e
+                        },
+                    );
+                } else if matches!(action, DeviceAction::Home) && class == CommandClass::Motion {
+                    home_confirmed = true;
                 }
             }
             commands.push(record);

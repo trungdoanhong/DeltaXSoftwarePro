@@ -220,9 +220,9 @@ describe("app templates", () => {
       expect(source).not.toContain("#Practice.");
       expect(source).toContain("#Checked == 1");
       const checks = [
-        "G93", '#robot0.W != "robot0.W"', "G28", "#P.Directed == 1",
-        "G01 W[#PickA]", "G93", "#robot0.W", "SYNC #P.Belt", "SYNC OFF",
-        "G01 W0", "G93", "#robot0.W", "SYNC #S.Belt",
+        "Position", '#robot0.W != "robot0.W"', "G28", "#P.Directed == 1",
+        "G01 W[#PickA]", "Position", "#robot0.W", "SYNC #P.Belt", "SYNC OFF",
+        "G01 W0", "Position", "#robot0.W", "SYNC #S.Belt",
       ];
       let offset = 0;
       for (const check of checks) {
@@ -250,7 +250,7 @@ describe("app templates", () => {
         expect(source).not.toContain("SYNC #S");
         expect(source).not.toContain("G01 W");
         expect(source).toMatch(/SELECT robot0[\s\S]*G28[\s\S]*waitUntil\(#io0.Box == 1[\s\S]*claimObject/);
-        expect(source).toMatch(/G01 Z\[#TravelZ\]\s+G93\s+assert\(#abs\(#robot0.Z - #TravelZ\)[\s\S]*#Full = #Full \+ 1/);
+        expect(source).toMatch(/G01 Z\[#TravelZ\]\s+Position\s+assert\(#abs\(#robot0.Z - #TravelZ\)[\s\S]*#Full = #Full \+ 1/);
         const box = plan.vars.find(v => v.name === "Box")!;
         expect(listPoints(box.value)).toHaveLength(6);
         expect(plan.more[0].source).toContain("captureAndDetect");

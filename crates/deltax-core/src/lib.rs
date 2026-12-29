@@ -600,7 +600,10 @@ impl Engine {
         }
         let profile_id = match (&link, profile) {
             (_, Some(profile)) => profile,
-            (LinkConfig::Simulated { model }, None) => model.clone(),
+            (LinkConfig::Simulated { model }, None) => model
+                .split_once('?')
+                .map_or(model.as_str(), |(id, _)| id)
+                .to_owned(),
             (_, None) => self.devices.probe(&link).await?.profile.ok_or_else(|| {
                 Error::new(
                     ErrorCode::NotRecognized,

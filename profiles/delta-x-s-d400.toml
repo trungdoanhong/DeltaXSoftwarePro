@@ -5,8 +5,7 @@
 #   [site]     docs/reference/devices/robot-xs-v5.md (G-code page, D400/D600/D800
 #              specification pages, Termite guide, useful commands)
 #   [assumed]  a choice made here because no page states it
-# There is no firmware review for this model. Every value marked [assumed] is listed in
-# profiles/README.md.
+#   [review]   V5 position and queue handling, see profiles/README.md
 
 id = "delta-x-s-d400"
 name = "Delta X S D400"
@@ -97,14 +96,13 @@ end_speed = 0.0
 # the robot's queue runs), Emergency:Resume, G28, G90, then the position. {motion} is the
 # cautious motion (M210 with the values above) when that setting is on, otherwise
 # motion_query. The app never sends Emergency:Resume on its own.
-home = ["Robot:QueueClear", "Emergency:Resume", "G28", "G90", "{motion}", "G93"]
+home = ["Robot:QueueClear", "Emergency:Resume", "G28", "G90", "{motion}", "Position"]
 # [assumed] M220 I0 answers like the other axes' example with the labels F, A, J, S, E.
 motion_query = "M220 I0"
-# Connecting only asks, and this model has no documented question that is safe to ask: no
-# state query (DeltaState is not listed for it) and a Position reply whose form is unclear.
+# Infor already supplies the identity. No DeltaState query is documented.
 connect_queries = []
-# [site] G93 answers x,y,z (plus enabled W, U, V) with two decimals.
-position_query = "G93"
+# [review] Position replies on the requesting link, including on older V5 builds.
+position_query = "Position"
 stop = ["Emergency:Stop"]
 motors_off = "M84"
 # [assumed] what M84 does to the position reference is not stated.
@@ -219,11 +217,11 @@ effect = "relative"
 [[commands]]
 name = "G93"
 signature = "G93"
-summary = "Report the tool position as x,y,z with two decimals, followed by W, U and V for the axes that are enabled."
+summary = "Diagnostic only. Older firmware may reply on another port or omit offsets and extra axes. Use Position for the tool coordinates."
 example = "G93"
 class = "query"
 completion = "reply"
-effect = "position"
+effect = "triple"
 
 # ───────────────────────────── Outputs and inputs ─────────────────────────────
 
@@ -609,7 +607,7 @@ completion = "immediate"
 [[commands]]
 name = "Position"
 signature = "Position"
-summary = "Report the tool position. G93 gives the same with a documented form."
+summary = "Report the tool position on this connection, including enabled W, U and V axes."
 example = "Position"
 class = "query"
 completion = "reply"
@@ -714,16 +712,23 @@ reply = '^Delta:Reset$'
 effect = "restart"
 
 # [site] V5 only: discards the waiting G-code commands; it does not stop a running move. Use
-# it after a stop and before Emergency:Resume. [assumed] the reply is not stated: the line is
-# finished by any answer, or by silence after half a second.
+# it after a stop and before Emergency:Resume. [review] Both spellings require an acknowledgement.
 [[commands]]
 name = "Robot:QueueClear"
 signature = "Robot:QueueClear"
 summary = "Discard the commands waiting in the robot's queue. Send it after a stop, before Emergency:Resume; it does not stop a running move."
 example = "Robot:QueueClear"
 class = "change"
-completion = "optional"
-timeout = 500
+completion = "ack"
+effect = "clear_queue"
+
+[[commands]]
+name = "Queue:Clear"
+signature = "Queue:Clear"
+summary = "Discard waiting commands on older V5 controllers that reject Robot:QueueClear. Wait for Ok before resuming."
+example = "Queue:Clear"
+class = "change"
+completion = "ack"
 effect = "clear_queue"
 
 # ───────────────────────────── Lines the robot sends on its own ─────────────────────────────

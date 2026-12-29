@@ -841,6 +841,7 @@ fn reference_covers_the_documented_commands() {
                 "Emergency:Resume",
                 "Emergency:Reset",
                 "Robot:QueueClear",
+                "Queue:Clear",
             ],
         );
         // No end-effector commands, no state query, no motors-on command.

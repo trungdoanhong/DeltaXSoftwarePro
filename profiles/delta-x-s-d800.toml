@@ -5,8 +5,7 @@
 #   [site]     docs/reference/devices/robot-xs-v5.md (G-code page, D400/D600/D800
 #              specification pages, Termite guide, useful commands)
 #   [assumed]  a choice made here because no page states it
-# There is no firmware review for this model. Every value marked [assumed] is listed in
-# profiles/README.md.
+#   [review]   V5 position and queue handling, see profiles/README.md
 
 id = "delta-x-s-d800"
 name = "Delta X S D800"
@@ -97,14 +96,13 @@ end_speed = 0.0
 # the robot's queue runs), Emergency:Resume, G28, G90, then the position. {motion} is the
 # cautious motion (M210 with the values above) when that setting is on, otherwise
 # motion_query. The app never sends Emergency:Resume on its own.
-home = ["Robot:QueueClear", "Emergency:Resume", "G28", "G90", "{motion}", "G93"]
+home = ["Robot:QueueClear", "Emergency:Resume", "G28", "G90", "{motion}", "Position"]
 # [assumed] M220 I0 answers like the other axes' example with the labels F, A, J, S, E.
 motion_query = "M220 I0"
-# Connecting only asks, and this model has no documented question that is safe to ask: no
-# state query (DeltaState is not listed for it) and a Position reply whose form is unclear.
+# Infor already supplies the identity. No DeltaState query is documented.
 connect_queries = []
-# [site] G93 answers x,y,z (plus enabled W, U, V) with two decimals.
-position_query = "G93"
+# [review] Position replies on the requesting link, including on older V5 builds.
+position_query = "Position"
 stop = ["Emergency:Stop"]
 motors_off = "M84"
 # [assumed] what M84 does to the position reference is not stated.

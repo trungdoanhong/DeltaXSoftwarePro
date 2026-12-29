@@ -7,6 +7,15 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+### Delta X S firmware compatibility
+
+- Home, jog, position requests and new Pack into cartons programs use `Position`.
+  Older controllers may answer `G93` on a different port. Existing programs are
+  unchanged. Use `Position` to refresh coordinates in them.
+- Home waits for confirmation that the controller queue is empty before resuming.
+  It supports both V5 queue-clear commands and distinguishes a failed readback
+  after homing from a failed homing move.
+
 ### Conveyor packing
 
 These options apply to new **Pack into cartons** projects. Existing projects

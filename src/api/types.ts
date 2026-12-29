@@ -31,6 +31,7 @@ export type ErrorCode =
   | "cellFaulted"
   | "cellAuto"
   | "notHomed"
+  | "homeReadbackFailed"
   | "stopped"
   | "emergencyStop"
   | "driveFault"

@@ -172,6 +172,8 @@ pub(crate) struct Pending {
     pub(crate) group: Option<(u64, u32)>,
     /// Queued from a raw line (a script, the console, AI), not from a typed action.
     pub(crate) raw: bool,
+    /// Pre-admitted once, only on the first line of a typed Home.
+    pub(crate) queue_alternative: Option<(&'static str, Outgoing)>,
 }
 
 pub(crate) struct InFlight {
@@ -435,6 +437,7 @@ pub(crate) enum Work<'a> {
 
 /// A queued command as its submitter sees it.
 pub(crate) struct Ticket {
+    pub(crate) class: CommandClass,
     pub(crate) id: CommandId,
     pub(crate) done: Option<oneshot::Receiver<CommandRecord>>,
 }
@@ -617,6 +620,19 @@ impl Shared {
             for out in &outs {
                 cell.admit(origin, out.class)?;
             }
+            let mut queue_alternative = None;
+            if let (Work::Action(DeviceAction::Home), Some(first)) = (&work, outs.first()) {
+                if let Some((reply, out)) = protocol.home_queue_alternative(&first.line, &ctx) {
+                    if first.class == CommandClass::Change
+                        && out.class == CommandClass::Change
+                        && first.completion == Completion::Ack
+                        && out.completion == Completion::Ack
+                    {
+                        cell.admit(origin, out.class)?;
+                        queue_alternative = Some((reply, out));
+                    }
+                }
+            }
             if core.queue.len() + outs.len() > QUEUE_LIMIT {
                 return Err(Error::new(
                     ErrorCode::Busy,
@@ -658,6 +674,7 @@ impl Shared {
                     (None, None)
                 };
                 tickets.push(Ticket {
+                    class: out.class,
                     id: record.id,
                     done,
                 });
@@ -667,6 +684,7 @@ impl Shared {
                     waiter,
                     group: group.map(|g| (g, index as u32)),
                     raw: matches!(work, Work::Raw { .. }),
+                    queue_alternative: queue_alternative.take(),
                 });
             }
             self.touch(&dev, core, false);
@@ -838,17 +856,59 @@ impl Shared {
                 } else {
                     message.as_str()
                 };
-                // Also in the app's log file, where a toast's detail is not kept.
-                tracing::warn!(device = %dev.id, command = %command, reply = %text, "device rejected a command");
                 let error = Error::new(
                     protocol.refusal(detail),
                     format!("{} rejected `{command}`: {detail}", dev.id),
                 );
-                self.finish_flight(core, CommandState::Failed, Some(error), Some(false))
+                if self.try_queue_alternative(core, text, &error) {
+                    None
+                } else {
+                    tracing::warn!(device = %dev.id, command = %command, reply = %text, "device rejected a command");
+                    self.finish_flight(core, CommandState::Failed, Some(error), Some(false))
+                }
             }
         };
         self.touch(dev, core, false);
         finished
+    }
+
+    /// An explicit rejection is the only case in which the other spelling can be
+    /// tried. Keep both attempts in history, but keep the same Home group and waiter.
+    fn try_queue_alternative(&self, core: &mut Core, text: &str, error: &Error) -> bool {
+        let (Some(live), Some(flight)) = (&core.live, &core.in_flight) else {
+            return false;
+        };
+        let Some((rejection, out)) = &flight.pending.queue_alternative else {
+            return false;
+        };
+        if text.trim() != *rejection
+            || live.stopping()
+            || live.close_requested
+            || core.quarantine.is_some()
+            || !flight.data.is_empty()
+        {
+            return false;
+        }
+        let out = out.clone();
+        let mut pending = core.in_flight.take().expect("checked above").pending;
+        let group = pending.group;
+        let waiter = pending.waiter.take();
+        let origin = pending.record.origin.clone();
+        let device = pending.record.device.clone();
+        live.protocol
+            .on_complete(&mut core.state, &pending.out.line, false);
+        self.finalize(pending, CommandState::Failed, Some(error.clone()));
+        let record = self.history.lock().create(&device, &out.line, origin);
+        self.publish(&record);
+        core.queue.push_front(Pending {
+            record,
+            out,
+            waiter,
+            group,
+            raw: false,
+            queue_alternative: None,
+        });
+        true
     }
 
     /// A protocol marks a fresh encoder report by leaving `updated_at` empty: stamp it and
@@ -976,6 +1036,7 @@ impl Shared {
                 waiter: None,
                 group: None,
                 raw: false,
+                queue_alternative: None,
             });
         }
     }

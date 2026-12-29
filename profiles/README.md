@@ -185,7 +185,7 @@ every G and M code waiting without an answer (Delta X 3) or answers them with `D
   answer to the state question leaves the latch as it is. A lost reply does not change it
   either.
 - **While it is set** only text questions, the `Emergency:` commands of the table and the
-  commands with the effect `clear_queue` (`Robot:QueueClear`) are sent. Every other line, typed or part of an action, is refused at once with the error
+  commands with the effect `clear_queue` (`Robot:QueueClear` or `Queue:Clear`) are sent. Every other line, typed or part of an action, is refused at once with the error
   `stopped`, before the home and workspace checks. A question asked with a G or M code
   (`M220`, `M07`, `G93`) is refused as well: it would wait in the robot's queue like any
   other code.
@@ -447,8 +447,10 @@ Delta X 2
 
 Delta X S V5 (D400, D600, D800)
 
-There is no firmware review for this model: every value below is [assumed], or [firmware] (read
-from the defaults in the robot's firmware source), and should be checked on a real robot.
+The V5 review covers position queries and queue clearing. The model text in `Infor` can be
+configured. Some D800 builds report V4 or V6 in that text. Keep the original label, board
+and firmware in the connection log. Do not infer support for a different robot profile
+from the firmware number. Confirm these behaviors on real hardware.
 
 | Value | Source |
 |---|---|
@@ -462,10 +464,11 @@ from the defaults in the robot's firmware source), and should be checked on a re
 | Shortest move 0.1 mm; whole-number motion words | [assumed]. |
 | `M220 I0` answers `F:… A:… J:… S:… E:…` | [assumed] the page names the labels only. |
 | No `Ok` after `G93`, `M07`, `M49`, `M57`, `M220` | [assumed] the examples show none. |
-| `Robot:QueueClear` answers `Ok`, or nothing | [assumed] the reply is not stated; a robot that stays silent is taken to have done it after 0.5 s. |
+| `Position` reads tool coordinates including enabled extra axes | [review] Older V5 firmware can send `G93` to a different port and omit offsets or axes. A manual `G93` reply stays in the log and does not replace the tool position. |
+| Queue clear requires `Ok` before Home resumes | [review] Two V0.97 variants use different commands. Only a typed Home receiving exactly `Unknown:Gcode!` for `Robot:QueueClear` tries `Queue:Clear` once. Silence, a different rejection or failure of the alternative cancels the rest of Home. |
 | The replies of the setting commands (`M40`–`M42`, `M50`, `M51`, `M55`, `M56`, `M60`–`M62`, `M84`, `M100`, `M203`–`M213`, `M500`–`M502`, `M600`, `M601`) are `Ok` | [assumed] not stated. |
 | `M84` loses the home reference; no command switches the motors back on | [assumed] the effect is not stated. |
-| Connecting sends nothing | No state question is documented for this model, and the form of the `Position` answer is unclear. A robot stopped before connecting is not detected; Home resumes it. |
+| Connecting asks only `IsDelta` and `Infor` | There is no documented stop-state query. Only an explicit Home goes through queue clear and resume. |
 | `Feedback:` may stay unanswered | [assumed] its exact form and reply are unclear. |
 
 Elbot (no page on the site: [fw] is the device page read from its firmware)

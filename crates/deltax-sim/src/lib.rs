@@ -131,8 +131,9 @@ impl Simulator {
     /// | `infor` | `silent` / `reply` | whether `Infor` is answered; a real Delta X 2 stays silent (Delta X 2 only) |
     /// | `emergency` | `reply` / `reply` | `ignore`: `Emergency:…` lines get no answer and do nothing, like Delta X 2 firmware before February 2024 (a real one, observed) |
     ///
-    /// The Delta X S models (`delta-x-s-d400`, `-d600`, `-d800`) take one option: `position`,
-    /// `comma` (default, like `G93`) or `lettered` (`X.. Y.. Z..`), for the `Position` reply.
+    /// Delta X S takes `axes=3..6`, `position=comma|lettered` and
+    /// `firmware=modern|legacy|legacy-no-ethernet`. Legacy simulates a secondary
+    /// link missing the G93 reply. The no-Ethernet variant also uses Queue:Clear.
     ///
     /// `invalidArgument` for an unknown option or a `time_scale` that is not a positive number.
     pub fn spawn(model: &str, options: SimOptions) -> Result<Simulator> {

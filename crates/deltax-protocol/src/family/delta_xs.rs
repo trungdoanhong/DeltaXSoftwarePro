@@ -30,6 +30,11 @@ fn motion_words(robot: &Robot, motion: &MotionParams) -> String {
 }
 
 impl Dialect for DeltaXs {
+    fn queue_alternative(&self, line: &str) -> Option<(&'static str, &'static str)> {
+        // Both spellings shipped as V0.97. Infor alone cannot select the right one.
+        (line == "Robot:QueueClear").then_some(("Unknown:Gcode!", "Queue:Clear"))
+    }
+
     fn move_lines(
         &self,
         robot: &Robot,

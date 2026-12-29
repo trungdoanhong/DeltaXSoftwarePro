@@ -43,6 +43,31 @@ fn default_secs(dist: f64) -> f64 {
 // ───────────────────────── identity and homing ─────────────────────────
 
 #[tokio::test(start_paused = true)]
+async fn old_secondary_links_lose_g93_but_position_keeps_the_wrist() {
+    for firmware in ["legacy", "legacy-no-ethernet"] {
+        let model = format!("{D800}?axes=4&firmware={firmware}");
+        let (sim, mut host) = start(&model, true);
+        host.exchange("G01 W45", "Ok").await;
+        host.expect_no_reply("G93", ms(500)).await;
+        host.exchange("Position", "0.00,0.00,-718.00,45.00").await;
+        host.exchange("Emergency:Stop", "Delta:Stop").await;
+        host.expect_no_reply("G01 W90", ms(500)).await;
+        assert_eq!(sim.snapshot()["queueLength"], 1);
+        if firmware == "legacy-no-ethernet" {
+            host.exchange("Robot:QueueClear", "Unknown:Gcode!").await;
+            assert_eq!(sim.snapshot()["queueLength"], 1);
+            host.exchange("Queue:Clear", "Ok").await;
+        } else {
+            host.exchange("Robot:QueueClear", "Ok").await;
+        }
+        assert_eq!(sim.snapshot()["queueLength"], 0);
+        host.exchange("Emergency:Resume", "Delta:Resume").await;
+        host.expect_silence(ms(500)).await;
+        host.exchange("Position", "0.00,0.00,-718.00,45.00").await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn every_size_answers_the_handshake_and_names_itself() {
     for (model, size) in [(D400, "D400"), (D600, "D600"), (D800, "D800")] {
         let (_simulator, mut host) = start(model, false);
@@ -51,8 +76,8 @@ async fn every_size_answers_the_handshake_and_names_itself() {
             host.ask_lines("Infor", 4).await,
             [
                 "@IMWI Technology",
-                "Main_board_version: V1.0",
-                "Firmware_version: V1.0",
+                "Main_board_version: V2.0",
+                "Firmware_version: V0.99",
                 &format!("Model: DELTA_XS_V5_{size}"),
             ]
         );

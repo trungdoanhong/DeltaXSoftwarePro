@@ -152,6 +152,11 @@ impl Effect for Nx {
 
 /// How one firmware dialect carries motion parameters.
 pub(crate) trait Dialect: Send + Sync {
+    /// (Explicit rejection, alternative queue clear) on dialects with two spellings.
+    fn queue_alternative(&self, _line: &str) -> Option<(&'static str, &'static str)> {
+        None
+    }
+
     /// Lines of one linear move. `coords` is the axis part (`X10 Y0 Z-360`); `motion` holds
     /// the parameters the caller asked for, already checked against the profile limits.
     fn move_lines(
@@ -2074,6 +2079,20 @@ impl Protocol for Robot {
             self.base.gate_operator_only(line, ctx.origin)?;
         }
         sequence(self, &lines, ctx)
+    }
+
+    fn home_queue_alternative(
+        &self,
+        line: &str,
+        ctx: &EncodeCtx<'_>,
+    ) -> Option<(&'static str, Outgoing)> {
+        let (rejection, alternate) = self.dialect.queue_alternative(line)?;
+        for spelling in [line, alternate] {
+            if self.base.plan(spelling).ok()?.entry?.effect != Some(Fx::ClearQueue) {
+                return None;
+            }
+        }
+        Some((rejection, self.prepare_raw(alternate, ctx).ok()?))
     }
 
     fn encode_confirmed_elbot(

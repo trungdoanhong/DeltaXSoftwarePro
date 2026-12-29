@@ -23,7 +23,7 @@ option appended to the model id, for example `delta-x-2?position=comma&m501=fact
 | `ok` (Delta X 2) | `early` — `Ok` 50 ms before the move ends (timing review) | `end` | Same effect as sending `M504 E0` |
 | `g2` (Delta X 2) | `cw` — `G2` clockwise (site) | `ccw` (firmware review) | Arc direction; `G3` is the opposite |
 | `infor` (Delta X 2) | `silent` (firmware review has no such command; a real robot, 2026-12-03) | `reply` (site tags it as supported) | Whether `Infor` is answered |
-| `position` (Delta X S) | `comma` — `0.00,0.00,-718.00`, like `G93` (Termite screenshot) | `lettered` — `X0 Y0 Z-718` (useful-commands page) | Reply form of `Position` and `PositionOffset` |
+| `position` (Delta X S) | `comma` — `0.00,0.00,-718.00`, like modern `G93` (Termite screenshot) | `lettered` — `X0 Y0 Z-718` (useful-commands page) | Reply form of `Position` and `PositionOffset` |
 | `home` (Delta X 2 and 3) | the home pose of the drawing (−238.00, −303.66) | a Z in mm, `delta-x-3?home=-291.28` (a real Delta X 3 on V1.02, 2026-12-08) | Where the robot stands after `G28` |
 
 Also worth knowing: the site's Delta X 3 page describes a stricter firmware than the reviewed
@@ -77,8 +77,19 @@ to the port that asked). The simulator follows the site.
 
 ## Delta X S V5 (`delta-x-s-d400`, `delta-x-s-d600`, `delta-x-s-d800`)
 
-Written from `docs/reference/devices/robot-xs-v5.md` only: there is no firmware review for
-this model, so far more is assumed than for the other robots.
+The command reference is `docs/reference/devices/robot-xs-v5.md`. The V5 firmware review
+covers queue clearing and position replies. Select a behavior with
+`delta-x-s-d800?axes=4&firmware=legacy` or the same options on D400 and D600.
+
+| Firmware option | G93 on the simulated link | Queue clear |
+|---|---|---|
+| `modern` (default) | Coordinates | `Robot:QueueClear` |
+| `legacy` | No reply on this secondary link | `Robot:QueueClear` |
+| `legacy-no-ethernet` | No reply on this secondary link | `Queue:Clear` |
+
+All three answer `Position` on the requesting link. An unsupported queue spelling
+returns `Unknown:Gcode!`. The two V0.99 variants deliberately share a version number.
+The simulation models the wire behaviors involved in Home, not the entire firmware.
 
 | # | Assumption | Why |
 |---|---|---|
@@ -89,10 +100,10 @@ this model, so far more is assumed than for the other robots.
 | S-5 | Power-on motion values F1500 A15000 J550000 S100 E100 (the page's example), extra axes F2000 A4000 J800000 S30 E30 (the `M210` example). Speed above 3000 mm/s and acceleration above 50000 mm/s² run at those limits; jerk is stored but not modelled (trapezoid). F, A, J must be positive, S and E not negative. | No defaults or ranges are given. |
 | S-6 | `Ok` when a move, homing or dwell ends; at once for settings. Data replies (`G93`, `M07`, `M49`, `M57`, `M220`, text queries) have no `Ok` after them. | Only implied by the guide; the `M49` example shows no `Ok`. |
 | S-7 | G-code runs from a queue of 50 lines; a line that does not fit, or is longer than 80 characters, is lost without a reply. Text commands are answered at once. | Queue depth and line length are not stated (the other robots' values). |
-| S-8 | `Emergency:Stop` and `Emergency:Pause` abort the move (no `Ok` for it) and keep the queue; G-code sent while stopped waits without a reply; `Emergency:Resume` runs the queue. `Robot:QueueClear` empties the queue, leaves a running move alone and answers `Ok`. | The reply to `Robot:QueueClear` and the handling of lines sent while stopped are not stated. |
+| S-8 | `Emergency:Stop` and `Emergency:Pause` abort the move (no `Ok` for it) and keep the queue; G-code sent while stopped waits without a reply; `Emergency:Resume` runs the queue. `Robot:QueueClear` empties the queue, leaves a running move alone and answers `Ok`. | The queue-clear reply assumes the default acknowledgement. Handling of lines sent while stopped is not stated. |
 | S-9 | `Emergency:Reset` restarts after 100 ms and boots for 1.5 s; lines sent meanwhile are lost, no boot text. After it: not homed, outputs off, reports off, saved settings loaded. | Not stated. |
-| S-10 | `Infor` answers like the V4 sample with `Model: DELTA_XS_V5_D400` / `_D600` / `_D800`. `IMEI` gives the page's example. `HTs` is `111` right after homing and `000` once the arm moved. `Disconnect` and unknown text (`Feedback:` included) get no reply. | Only a V4 `Infor` sample exists. |
-| S-11 | `G93` and `Position` are answered before homing too. `PositionOffset` is the position minus the `M206` origin. | Not stated. |
+| S-10 | `Infor` normally labels the model `DELTA_XS_V5_D400` / `_D600` / `_D800`. On D800 the legacy options use the V6 and V4 labels seen in those builds. `IMEI` gives the page's example. `HTs` is `111` right after homing and `000` once the arm moved. `Disconnect` and unknown text (`Feedback:` included) get no reply. | Only a V4 `Infor` sample exists. |
+| S-11 | `Position` and modern `G93` are answered before homing too. `PositionOffset` is the position minus the `M206` origin. | Not stated. |
 | S-12 | `M03`/`M04` drive either D or P outputs on one line, not both; with D, W must be 0 or 1. A bare `M05` is refused as malformed. `D` and `P` drive the same eight outputs (a PWM value above 0 counts as on). | The page says W is required and bare `M05` selects nothing. |
 | S-13 | The I/O board answers `M07` at once. Reports (`M08`, `M100`) go to the connection that asked whatever port is named, and the port need not be opened first. RS485 is half duplex, so `M08 … P2` gets the RS485 error; `P4` and unknown ports get `Unknown:Gcode wrong!`. Analog reports run at most every 10 ms; `C0` stops them. | Port routing, duplex mode, minimum period and the stop value are not stated. |
 | S-14 | `M100` without A keeps the mode; without B the interval is 100 ms. | Not stated. |

@@ -43,6 +43,8 @@ pub enum ErrorCode {
     CellAuto,
     /// Motion is blocked until the device is homed.
     NotHomed,
+    /// The homing motion completed but the following status read failed.
+    HomeReadbackFailed,
     /// The robot's software stop is latched (after Stop): it takes only queries until the
     /// operator homes it again.
     Stopped,

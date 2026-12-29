@@ -130,6 +130,10 @@ impl RobotXs {
             }
             ('G', 93) => {
                 words(g, "", "")?;
+                // Model a secondary link. Older builds write G93 only to the primary port.
+                if self.quirks.firmware != super::Firmware::Modern {
+                    return Ok(Done::Silent);
+                }
                 // ASSUMPTION: answered before homing too (the arms rest at the home pose).
                 out.reply(cmd.link, cmd.seq, self.comma_position(t));
                 Ok(Done::Silent)

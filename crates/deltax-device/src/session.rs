@@ -454,6 +454,7 @@ impl Session {
                         waiter: None,
                         group: None,
                         raw: false,
+                        queue_alternative: None,
                     },
                 );
                 // The line as the protocol wrote it out (see `Protocol::on_write`).
@@ -534,6 +535,9 @@ impl Session {
             let mut text = format!("connected: {description}");
             if let Some(model) = &identity.model {
                 text.push_str(&format!(", model {model}"));
+            }
+            if let Some(board) = identity.extra.get("MainboardVersion") {
+                text.push_str(&format!(", board {board}"));
             }
             if let Some(firmware) = &identity.firmware {
                 text.push_str(&format!(", firmware {firmware}"));

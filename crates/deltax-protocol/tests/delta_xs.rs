@@ -55,7 +55,7 @@ fn actions_become_the_documented_lines() {
                 "G28",
                 "G90",
                 "M210 F100 A1000 J10000 S0 E0",
-                "G93",
+                "Position",
             ],
         ),
         (jog(X, 5.0), &["G91", "G01 X5", "G90"]),
@@ -146,7 +146,7 @@ fn actions_become_the_documented_lines() {
         (tool(false), &["M05 D0"]),
         (DeviceAction::ReadInputs, &["M07 I0 I1 I2 I3", "M07 A0 A1"]),
         (DeviceAction::SetMotors { enabled: false }, &["M84"]),
-        (DeviceAction::QueryPosition, &["G93"]),
+        (DeviceAction::QueryPosition, &["Position"]),
     ];
     check_lines(&rig, &cases);
 }
@@ -169,7 +169,7 @@ fn every_size_homes_the_same_way() {
                 "G28",
                 "G90",
                 motion_line,
-                "G93",
+                "Position",
             ];
             assert_eq!(rig.lines(&DeviceAction::Home), expected, "{id} {cautious}");
             let position = "0.00,0.00,-700.00";
@@ -185,20 +185,16 @@ fn every_size_homes_the_same_way() {
 }
 
 #[test]
-fn queue_clear_completes_with_ok_or_silence() {
-    let rig = Rig::new("delta-x-s-d400");
-    let out = rig.raw("Robot:QueueClear").unwrap();
-    assert_eq!(out.completion, Completion::Optional);
-    assert_eq!(out.class, CommandClass::Change);
-    assert_eq!(out.timeout_ms, 500);
-    // The simulator (and probably the robot) answers `Ok`.
-    let mut rig = rig;
-    let (_, end) = rig.exchange(&out, &["Ok"]);
-    assert_eq!(end, End::Ok);
-    // A robot that says nothing: the runtime finishes the line after its timeout.
-    let (_, end) = rig.exchange(&out, &[]);
-    assert_eq!(end, End::Pending);
-    rig.protocol.on_unanswered(&mut rig.state, &out.line);
+fn clearing_the_queue_requires_an_ack_on_both_dialects() {
+    for line in ["Robot:QueueClear", "Queue:Clear"] {
+        let mut rig = Rig::new("delta-x-s-d400");
+        let out = rig.raw(line).unwrap();
+        assert_eq!(out.completion, Completion::Ack);
+        assert_eq!(out.class, CommandClass::Change);
+        assert_eq!(rig.exchange(&out, &[]).1, End::Pending);
+        assert_eq!(rig.exchange(&out, &["Position:0,0,-750"]).1, End::Pending);
+        assert_eq!(rig.exchange(&out, &["Ok"]).1, End::Ok);
+    }
 }
 
 #[test]
@@ -274,12 +270,15 @@ fn raw_lines_complete_as_the_page_describes() {
     let (_, end) = rig.send("M203", &["Unknown:Gcode wrong!"]);
     assert_eq!(end, End::Failed("Unknown:Gcode wrong!".into()));
 
-    // G93 answers x,y,z plus the enabled extra axes.
-    let (classes, end) = rig.send("G93", &["0.00,0.00,-750.00,90.00"]);
+    // A modern Position reply includes signs, leading zeroes and the wrist.
+    let (classes, end) = rig.send("Position", &["+000.00,+000.00,-750.00,+090.00"]);
     assert_eq!(end, End::Ok);
     assert_eq!(classes, [LineClass::Data { done: true }]);
     let position = rig.robot().position.unwrap();
     assert_eq!((position.z, position.w), (-750.0, Some(90.0)));
+    // Raw G93 on older firmware can report uncorrected Z without the wrist.
+    assert_eq!(rig.send("G93", &["0,0,-550"]).1, End::Ok);
+    assert_eq!(rig.robot().position, Some(position));
 
     // M03 D W0 switches the output off; the vacuum follows output 0.
     rig.send("M03 D0 W1", &["Ok"]);

@@ -1,9 +1,7 @@
 //! Delta X S V5 robots, sizes D400, D600 and D800.
 //!
-//! Source: `docs/reference/devices/robot-xs-v5.md` only (the G-code page, the three
-//! specification pages, the Termite guide and the useful-commands page). There is no firmware
-//! review for this model, so everything those pages leave open is marked `ASSUMPTION` here
-//! and listed in `ASSUMPTIONS.md` (section "Delta X S V5").
+//! Sources: `docs/reference/devices/robot-xs-v5.md` and the V5 firmware review for
+//! queue clearing and position replies. See `ASSUMPTIONS.md` (section "Delta X S V5").
 //!
 //! Model: text commands are answered at once; `G`/`M` lines go into a FIFO and run one at a
 //! time, each answered when it completes. The arm geometry is not published, so the
@@ -124,26 +122,42 @@ impl Volume {
 }
 
 /// Choices the pages leave open, selectable with `?key=value` after the model id.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Firmware {
+    Modern,
+    Legacy,
+    LegacyNoEthernet,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Quirks {
     /// `Position` as `X.. Y.. Z..` (true) or `x,y,z` like `G93` (false).
     pub position_lettered: bool,
     /// Fitted axes at power-on, without issuing persistent configuration commands.
     axes: usize,
+    firmware: Firmware,
 }
 
 impl Quirks {
     pub fn new() -> Quirks {
-        // ASSUMPTION: `Position` answers like `G93` (`x,y,z` with two decimals), as the
-        // Termite screenshot suggests; the useful-commands page shows the lettered form.
+        // Firmware uses CSV. Keep the alternative from the useful-commands page.
         Quirks {
             position_lettered: false,
             axes: 3,
+            firmware: Firmware::Modern,
         }
     }
 
     pub fn set(&mut self, key: &str, value: &str) -> Result<()> {
         match (key, value) {
+            ("firmware", "modern") => self.firmware = Firmware::Modern,
+            ("firmware", "legacy") => self.firmware = Firmware::Legacy,
+            ("firmware", "legacy-no-ethernet") => self.firmware = Firmware::LegacyNoEthernet,
+            ("firmware", _) => {
+                return Err(Error::invalid(
+                    "expected modern, legacy or legacy-no-ethernet firmware",
+                ))
+            }
             ("axes", "3" | "4" | "5" | "6") => self.axes = usize::from(value.as_bytes()[0] - b'0'),
             ("axes", _) => return Err(Error::invalid("simulator axes must be 3 to 6")),
             ("position", "lettered") => self.position_lettered = true,
@@ -729,14 +743,22 @@ impl RobotXs {
             "IsDelta" => out.reply(cmd.link, cmd.seq, "YesDelta"),
             // The reply to `Disconnect` is not documented; nothing is sent.
             "Disconnect" => {}
-            // ASSUMPTION: only a V4 sample exists (`Model: DELTA_XS_V4_D800`); a V5 robot
-            // answers in the same layout with `DELTA_XS_V5_<size>`.
             "Infor" => {
-                let model = format!("Model: DELTA_XS_V5_{}", self.size.label());
+                // The older D800 builds used these configurable labels. A model string
+                // alone cannot identify firmware behavior or authorize a profile change.
+                let model = match (self.size, self.quirks.firmware) {
+                    (Size::D800, Firmware::LegacyNoEthernet) => "Model: DELTA_XS_V4_D800".into(),
+                    (Size::D800, Firmware::Legacy) => "Model: DELTA_XS_V6_D800".into(),
+                    _ => format!("Model: DELTA_XS_V5_{}", self.size.label()),
+                };
                 for text in [
                     "@IMWI Technology",
-                    "Main_board_version: V1.0",
-                    "Firmware_version: V1.0",
+                    "Main_board_version: V2.0",
+                    match self.quirks.firmware {
+                        Firmware::LegacyNoEthernet => "Firmware_version: V0.97",
+                        // The port fix shipped without a firmware version bump.
+                        Firmware::Legacy | Firmware::Modern => "Firmware_version: V0.99",
+                    },
                     model.as_str(),
                 ] {
                     out.reply(cmd.link, cmd.seq, text);
@@ -809,9 +831,13 @@ impl RobotXs {
                 out.reply(cmd.link, cmd.seq, "Delta:Reset");
                 self.rebooting_until = Some(now + RESET_DELAY + BOOT_TIME);
             }
-            "Robot:QueueClear" => {
-                // Site: discards the waiting G-code commands; a running move goes on.
-                // ASSUMPTION: the reply is not stated; `Ok`.
+            "Robot:QueueClear" | "Queue:Clear" => {
+                let alternate = self.quirks.firmware == Firmware::LegacyNoEthernet;
+                if (cmd.text == "Queue:Clear") != alternate {
+                    out.reply(cmd.link, cmd.seq, "Unknown:Gcode!");
+                    return;
+                }
+                // Only the waiting commands are discarded. A running move goes on.
                 self.counters.queue_cleared += self.queue.len() as u64;
                 self.queue.clear();
                 self.ok(cmd, out);

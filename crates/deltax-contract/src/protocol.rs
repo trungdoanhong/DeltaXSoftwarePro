@@ -154,6 +154,16 @@ pub trait Protocol: Send + Sync {
     /// `unsupported`, `invalidArgument`, `notHomed`, `outOfWorkspace`.
     fn encode(&self, action: &DeviceAction, ctx: &EncodeCtx<'_>) -> Result<Vec<Outgoing>>;
 
+    /// One alternative spelling for the first queue clear of a typed Home. The broker
+    /// admits it up front and may use it only on this exact unsupported-command reply.
+    fn home_queue_alternative(
+        &self,
+        _line: &str,
+        _ctx: &EncodeCtx<'_>,
+    ) -> Option<(&'static str, Outgoing)> {
+        None
+    }
+
     /// Only the dedicated, confirmed Elbot operation. Never accepts raw text.
     fn encode_confirmed_elbot(
         &self,

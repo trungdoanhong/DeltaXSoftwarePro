@@ -15,6 +15,14 @@ unless the owner explicitly authorizes a push.
 | Local Dev bundle | `bundles/Delta X Software Pro Dev.app`, rebuilt offline from `fb7057d` on 2026-12-29; reports beta.8. Verified the ad hoc signature and that it starts and keeps running; nobody has checked its window. The copy it replaced (built from `b5fc2e3`) is beside it, marked `2026-12-29 09h36, before X2 frame and belt drawing`. The owner's projects and app settings were backed up to `bundles/backup-2026-12-29-093636-before-fb7057d`. |
 | Plugin source | Weld 0.4.5, Paint 0.1.2 and Print 0.1.2 in their manifests. Installed copies and store versions need separate verification. |
 
+The local Delta X S compatibility fix after `8312445` is source-only. The Dev bundle
+above predates it. Run `cargo test --offline -p deltax-core --test xs_firmware` for
+Home, jog and failure handling on simulated D400/D600/D800. See the
+[simulator options](../crates/deltax-sim/ASSUMPTIONS.md) and [profile notes](../profiles/README.md).
+The owner still needs to verify the affected controller's `Infor`, port, queue-clear
+acknowledgement and `Position` reply on hardware. A successful simulation does not
+identify the firmware on that unit. Existing saved programs can still contain `G93`.
+
 Continue in the existing checkout to retain local work. Run `git status -sb`,
 `git log --oneline v1.0.0-beta.8..HEAD` and `git diff --stat origin/main..HEAD`
 to refresh the comparison. Keep the local launch configuration, untracked media,

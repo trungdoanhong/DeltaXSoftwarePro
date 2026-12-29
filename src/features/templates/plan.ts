@@ -572,7 +572,7 @@ function packPlan(t: Translate, robot: PlanRobot, vision: PlanVision, answers: T
   const half = edges ? 90 : 180;
   const turn = (target: "#PickA" | "0") => [
     `        G01 W${target === "0" ? target : `[${target}]`} F[#Speed]`,
-    "        G93",
+    "        Position",
     `        assert(#abs(#${robot.id}.W - ${target}) <= 0.1, "${t("templates.pack.wrist")}")`,
   ];
   const c = CARTONS;
@@ -592,7 +592,7 @@ function packPlan(t: Translate, robot: PlanRobot, vision: PlanVision, answers: T
     ...(turned ? [
       `; ${t(edges ? "templates.pack.edges.c" : pack ? "templates.pack.marked" : "templates.pack.referenceHint")}`,
       `assert(#abs(${reference}) <= ${half}, "${t(edges ? "templates.pack.angleRange" : "templates.pack.range")}")`,
-      "G93",
+      "Position",
       // An unset GScript field reads as its own name. Explain a missing axis
       // before any arithmetic (or motion) rather than showing a numeric error.
       `assert(#${robot.id}.W != "${robot.id}.W", "${t("templates.pack.wrist")}")`,
@@ -692,7 +692,7 @@ function packPlan(t: Translate, robot: PlanRobot, vision: PlanVision, answers: T
         `        ${line(vacuum.off, t("templates.program.off"))}`,
         "        G04 P100",
         "        G01 Z[#TravelZ]",
-        "        G93",
+        "        Position",
         `        ${cycle.lifted}`,
         ...released,
         `        ${cycle.ready}`,
