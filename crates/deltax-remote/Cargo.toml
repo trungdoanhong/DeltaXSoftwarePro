@@ -21,6 +21,9 @@ tokio-stream = "0.1"
 tokio-util = "0.7"
 if-addrs = "0.15"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 deltax-sim.workspace = true
 tempfile.workspace = true

@@ -3,8 +3,9 @@
 //!
 //! - Off by default (`settings.remote`), like every door. `deltax-pro serve` runs the app
 //!   without a window; there the door is the interface and is always open.
-//! - A browser must be **paired** once with a six-digit code shown at the app. A paired
-//!   browser is an **operator**: it gets the operator screen and can run, stop and home the
+//! - By default a browser must be **paired** once with a six-digit code shown at the app.
+//!   Installations can also opt into temporary Operator sessions on a trusted subnet.
+//!   An **operator** gets the operator screen and can run, stop and home the
 //!   cell. With the engineer password it becomes an **engineer** for a few hours.
 //! - Every call goes to the same [`Engine`] methods the app's window uses, with the origin
 //!   [`deltax_core::CommandOrigin::Api`] (the door `remote` in the production journal).

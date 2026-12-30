@@ -15,8 +15,8 @@
 //! | `GET /…` | anyone | the interface itself (the same files the app's window shows) |
 //!
 //! Security, as far as plain HTTP on a local network goes:
-//! - nothing but the interface's files and `hello` is answered without the cookie of a
-//!   paired browser; the cookie is `HttpOnly` (a script cannot read it) and
+//! - calls and events require the cookie of a paired browser or a temporary LAN
+//!   session; the cookie is `HttpOnly` (a script cannot read it) and
 //!   `SameSite=Strict`, and a request whose `Origin` is not this server is refused, so
 //!   another web page cannot call the door with the browser's cookie;
 //! - a paired browser is an operator. It becomes an engineer with the engineer password,
@@ -28,6 +28,7 @@
 
 mod lan;
 mod pendant;
+mod wifi;
 
 use crate::dispatch::{self, arg, reply};
 use crate::store::Store;
@@ -922,6 +923,7 @@ async fn forward(
     let mut batch: Vec<CoreEvent> = Vec::new();
     // The first message tells the browser the stream is open; after a reconnect it is the
     // current state, in place of what was missed.
+    let authorized = || door.store.is_paired(&device) || door.lan.active(&device);
     if resume.is_some() {
         let engine = door.engine.clone();
         match tokio::task::spawn_blocking(move || engine.resync_events(last_log_seq)).await {
@@ -933,6 +935,10 @@ async fn forward(
                 last_log_seq = last_log_seq.max(line.seq);
             }
         }
+    }
+    // Resync can take time. A link change or unpair may have revoked this session.
+    if !authorized() {
+        return;
     }
     let first = serde_json::to_string(&batch).unwrap_or_else(|_| "[]".into());
     batch.clear();
@@ -974,7 +980,7 @@ async fn forward(
                 Err(e) => tracing::error!(error = %e, "resync failed"),
             }
         }
-        if !door.store.is_paired(&device) && !door.lan.active(&device) {
+        if !authorized() {
             return;
         }
         for event in &batch {

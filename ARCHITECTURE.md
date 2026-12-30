@@ -286,12 +286,18 @@ dry-runs the ones that move a robot on a simulated Delta X 3.
     A headless installation accepts the server's private IPv4 address as a JSON string.
     A desktop installation requires Remote to be enabled and uses a separate format,
     for example `{"interface":"wlan0","network":"192.168.1.0","hostname":"deltax-pi5.local"}`.
-    The interface must be up on that private IPv4 /24. Use its current IP or the specified
-    local hostname and the Remote port. A network with the same subnet on the same interface
-    also matches, so only use this on trusted networks.
-    Browsers on the same /24 can start a 12-hour in-memory session with
+    This pins the interface to that private IPv4 /24. Another network using that subnet
+    on the same interface also matches.
+    On Linux, `{"interface":"wlan0","network":"wifi","hostname":"deltax-pi5.local"}`
+    follows the current Wi-Fi client's IPv4 subnet, including non-/24 and public ranges.
+    The radio must report infrastructure client mode and carrier. Hotspot mode (including
+    DeltaX-Setup), missing link information and unsupported platforms fail closed. A change
+    of link generation, interface address or mask invalidates the previous LAN session.
+    Use the interface's current IP or the specified local hostname and the Remote port.
+    Browsers on the matching subnet can start a 12-hour in-memory session with
     `POST /api/lan-operator`. Everyone on that network (including wired clients and clients
     behind a local NAT) can Home and Run. Sessions are tied to the peer address and browser cookie.
+    This checks the network prefix, not the browser's SSID. Enable only on trusted networks.
     Engineer still needs the password. Use `/?pair=1` for permanent pairing.
     `DELTAX_MAINTENANCE_NO_AUTO_CONNECT=1` suppresses automatic device connections
     during a maintenance restart without changing project settings.
