@@ -1,4 +1,4 @@
-//! Optional direct Operator access on one trusted IPv4 /24. Only for headless installations.
+//! Optional direct Operator access on one trusted IPv4 /24.
 //! Sessions live in memory and never become paired devices or inherit pendant grants.
 use super::*;
 
@@ -10,32 +10,95 @@ struct Session {
     peer: Ipv4Addr,
 }
 
+enum Network {
+    Headless(Ipv4Addr),
+    Desktop(DesktopNetwork),
+}
+
+// Desktop installations must explicitly name the interface and network. An
+// existing headless configuration must never opt a desktop into direct access.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DesktopNetwork {
+    interface: String,
+    network: Ipv4Addr,
+    hostname: String,
+}
+
+impl DesktopNetwork {
+    fn valid(&self) -> bool {
+        self.network.is_private()
+            && self.network.octets()[3] == 0
+            && !self.interface.trim().is_empty()
+            && self.hostname.strip_suffix(".local").is_some_and(|name| {
+                (1..=63).contains(&name.len())
+                    && !name.starts_with('-')
+                    && !name.ends_with('-')
+                    && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            })
+    }
+
+    fn contains(&self, ip: Ipv4Addr) -> bool {
+        self.network.octets()[..3] == ip.octets()[..3] && !matches!(ip.octets()[3], 0 | 255)
+    }
+
+    fn matches(&self, iface: &if_addrs::Interface) -> bool {
+        iface.name == self.interface
+            && iface.is_oper_up()
+            && !iface.is_p2p()
+            && matches!(&iface.addr, if_addrs::IfAddr::V4(v4)
+                if v4.netmask == Ipv4Addr::new(255, 255, 255, 0) && self.contains(v4.ip))
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Lan {
-    host: Option<Ipv4Addr>,
+    network: Option<Network>,
     sessions: Mutex<HashMap<String, Session>>,
+    stream_checked: Mutex<Option<std::time::Instant>>,
 }
 
 impl Lan {
     pub fn load(data: &std::path::Path, headless: bool) -> Self {
-        let mut lan = Self::default();
-        if headless {
-            lan.host = std::fs::read(data.join("lan-operator.json"))
+        let Ok(bytes) = std::fs::read(data.join("lan-operator.json")) else {
+            return Self::default();
+        };
+        let network = if headless {
+            serde_json::from_slice::<Ipv4Addr>(&bytes)
                 .ok()
-                .and_then(|bytes| serde_json::from_slice::<Ipv4Addr>(&bytes).ok())
-                .filter(|ip| ip.is_private() || ip.is_loopback());
+                .filter(|ip| ip.is_private() || ip.is_loopback())
+                .map(Network::Headless)
+        } else {
+            serde_json::from_slice::<DesktopNetwork>(&bytes)
+                .ok()
+                .filter(DesktopNetwork::valid)
+                .map(Network::Desktop)
+        };
+        Self {
+            network,
+            ..Self::default()
         }
-        lan
     }
 
     fn permits(&self, peer: Ipv4Addr, headers: &HeaderMap, port: u16) -> bool {
-        let Some(host) = self.host else { return false };
-        host.octets()[..3] == peer.octets()[..3]
-            && (port != 0
-                && headers
-                    .get(header::HOST)
-                    .is_some_and(|h| h == format!("{host}:{port}").as_str()))
-            && ![
+        self.permits_with(peer, headers, port, if_addrs::get_if_addrs)
+    }
+
+    fn permits_with(
+        &self,
+        peer: Ipv4Addr,
+        headers: &HeaderMap,
+        port: u16,
+        interfaces: impl FnOnce() -> std::io::Result<Vec<if_addrs::Interface>>,
+    ) -> bool {
+        let Some(host) = headers.get(header::HOST) else {
+            return false;
+        };
+        if port == 0
+            || headers.get_all(header::HOST).iter().count() != 1
+            || headers.get_all(header::ORIGIN).iter().count() > 1
+            || !same_origin(headers)
+            || [
                 "forwarded",
                 "x-forwarded-for",
                 "x-forwarded-host",
@@ -43,15 +106,50 @@ impl Lan {
             ]
             .iter()
             .any(|name| headers.contains_key(*name))
-            && same_origin(headers)
+        {
+            return false;
+        }
+        match &self.network {
+            Some(Network::Headless(ip)) => {
+                ip.octets()[..3] == peer.octets()[..3] && host == format!("{ip}:{port}").as_str()
+            }
+            Some(Network::Desktop(net)) => {
+                net.contains(peer)
+                    && interfaces().is_ok_and(|list| {
+                        list.iter().any(|iface| {
+                            net.matches(iface)
+                                && (host == format!("{}:{port}", iface.ip()).as_str()
+                                    || host == format!("{}:{port}", net.hostname).as_str())
+                        })
+                    })
+            }
+            None => false,
+        }
     }
 
     pub fn active(&self, id: &str) -> bool {
         let now = now_ms();
-        self.sessions
+        let active = self
+            .sessions
             .lock()
             .values()
-            .any(|s| s.device.id == id && s.device.paired_at + LIFETIME > now)
+            .any(|s| s.device.id == id && s.device.paired_at + LIFETIME > now);
+        let Some(Network::Desktop(net)) = &self.network else {
+            return active;
+        };
+        if !active {
+            return false;
+        }
+        // Only established event streams share a brief check. Every HTTP
+        // request (including every command) checks the live interface above.
+        let mut last = self.stream_checked.lock();
+        if last.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
+            return true;
+        }
+        let up =
+            if_addrs::get_if_addrs().is_ok_and(|list| list.iter().any(|iface| net.matches(iface)));
+        *last = up.then(std::time::Instant::now);
+        up
     }
 }
 
@@ -61,9 +159,8 @@ impl Door {
             return None;
         };
         let ip = *peer.ip();
-        self.lan
-            .permits(ip, headers, (*self.listening.lock())?)
-            .then_some(ip)
+        let port = (*self.listening.lock())?;
+        self.lan.permits(ip, headers, port).then_some(ip)
     }
 
     pub(super) fn browser(&self, peer: SocketAddr, headers: &HeaderMap) -> Option<PairedDevice> {
@@ -144,6 +241,106 @@ pub(super) async fn enter(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use if_addrs::{IfAddr, IfOperStatus, Ifv4Addr, Interface};
+
+    const DESKTOP: &str =
+        r#"{"interface":"wlan0","network":"192.168.1.0","hostname":"deltax-pi5.local"}"#;
+
+    #[test]
+    fn desktop_requires_explicit_private_network_and_local_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("lan-operator.json");
+        assert!(Lan::load(dir.path(), false).network.is_none());
+        for invalid in [
+            DESKTOP.replace("wlan0", ""),
+            DESKTOP.replace("192.168.1.0", "192.168.1.33"),
+            DESKTOP.replace("192.168.1.0", "8.8.8.0"),
+            DESKTOP.replace(".local", ".example"),
+            DESKTOP.replace("deltax-pi5", "x.y"),
+            DESKTOP.replace("deltax-pi5", "*"),
+            DESKTOP.replace('}', r#","other":true}"#),
+        ] {
+            std::fs::write(&config, invalid).unwrap();
+            assert!(Lan::load(dir.path(), false).network.is_none());
+        }
+        std::fs::write(config, DESKTOP).unwrap();
+        assert!(Lan::load(dir.path(), true).network.is_none());
+    }
+
+    #[test]
+    fn desktop_checks_live_network_host_origin_and_peer_on_each_request() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("lan-operator.json"), DESKTOP).unwrap();
+        let lan = Lan::load(dir.path(), false);
+        let peer = Ipv4Addr::new(192, 168, 1, 7);
+        let mut iface = Interface {
+            name: "wlan0".into(),
+            index: None,
+            addr: IfAddr::V4(Ifv4Addr {
+                ip: Ipv4Addr::new(192, 168, 1, 33),
+                netmask: Ipv4Addr::new(255, 255, 255, 0),
+                prefixlen: 24,
+                broadcast: None,
+            }),
+            oper_status: IfOperStatus::Up,
+            is_p2p: false,
+            #[cfg(windows)]
+            adapter_name: String::new(),
+        };
+        let mut h = HeaderMap::new();
+        let allows = |headers: &HeaderMap, nic: &Interface| {
+            lan.permits_with(peer, headers, 8787, || Ok(vec![nic.clone()]))
+        };
+        for host in ["192.168.1.33:8787", "deltax-pi5.local:8787"] {
+            h.insert(header::HOST, host.parse().unwrap());
+            assert!(allows(&h, &iface));
+        }
+        assert!(!lan.permits_with(peer, &h, 8787, || Ok(vec![])));
+        assert!(!lan.permits_with(peer, &h, 8787, || Err(std::io::ErrorKind::Other.into())));
+        let foreign = Ipv4Addr::new(192, 168, 4, 10);
+        assert!(!lan.permits_with(foreign, &h, 8787, || Ok(vec![iface.clone()])));
+        for host in [
+            "other.local:8787",
+            "192.168.1.34:8787",
+            "deltax-pi5.local:8788",
+        ] {
+            h.insert(header::HOST, host.parse().unwrap());
+            assert!(!allows(&h, &iface));
+        }
+        h.insert(header::HOST, "deltax-pi5.local:8787".parse().unwrap());
+        h.insert(header::ORIGIN, "http://other.local:8787".parse().unwrap());
+        assert!(!allows(&h, &iface));
+        h.insert(
+            header::ORIGIN,
+            "http://deltax-pi5.local:8787".parse().unwrap(),
+        );
+        assert!(allows(&h, &iface));
+        for name in [
+            "forwarded",
+            "x-forwarded-for",
+            "x-forwarded-host",
+            "x-real-ip",
+        ] {
+            h.insert(name, "192.168.1.33".parse().unwrap());
+            assert!(!allows(&h, &iface));
+            h.remove(name);
+        }
+        iface.name = "eth0".into();
+        assert!(!allows(&h, &iface));
+        iface.name = "wlan0".into();
+        iface.oper_status = IfOperStatus::Down;
+        assert!(!allows(&h, &iface));
+        iface.oper_status = IfOperStatus::Up;
+        if let IfAddr::V4(addr) = &mut iface.addr {
+            addr.netmask = Ipv4Addr::new(255, 255, 0, 0);
+        }
+        assert!(!allows(&h, &iface));
+        if let IfAddr::V4(addr) = &mut iface.addr {
+            addr.netmask = Ipv4Addr::new(255, 255, 255, 0);
+            addr.ip = Ipv4Addr::new(192, 168, 4, 1);
+        }
+        assert!(!allows(&h, &iface));
+    }
 
     #[test]
     fn direct_operator_requires_the_configured_host_and_real_peer() {

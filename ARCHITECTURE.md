@@ -281,12 +281,17 @@ dry-runs the ones that move a robot on a simulated Delta X 3.
     of the doors, allowing a detector's command). `deltax-core/tests/policy.rs` reads
     `commands.ts` and the methods of `Engine`, and fails when one has no row or does not take
     its caller. An operator's `device_action` is `home` only.
-  - **Direct Operator access** is off by default. For a trusted headless installation,
-    `<data dir>/lan-operator.json` may contain the server's private IPv4 address as a JSON
-    string. Restart to apply or remove the file and restart to disable. Browsers using
-    that address and port from the same /24 can start a 12-hour in-memory session with
-    `POST /api/lan-operator`. Everyone on that network (including clients behind a local
-    NAT) can Home and Run. Sessions are tied to the peer address and browser cookie.
+  - **Direct Operator access** is off by default. On a trusted network, configure
+    `<data dir>/lan-operator.json` and restart the app. Remove the file and restart to disable.
+    A headless installation accepts the server's private IPv4 address as a JSON string.
+    A desktop installation requires Remote to be enabled and uses a separate format,
+    for example `{"interface":"wlan0","network":"192.168.1.0","hostname":"deltax-pi5.local"}`.
+    The interface must be up on that private IPv4 /24. Use its current IP or the specified
+    local hostname and the Remote port. A network with the same subnet on the same interface
+    also matches, so only use this on trusted networks.
+    Browsers on the same /24 can start a 12-hour in-memory session with
+    `POST /api/lan-operator`. Everyone on that network (including wired clients and clients
+    behind a local NAT) can Home and Run. Sessions are tied to the peer address and browser cookie.
     Engineer still needs the password. Use `/?pair=1` for permanent pairing.
     `DELTAX_MAINTENANCE_NO_AUTO_CONNECT=1` suppresses automatic device connections
     during a maintenance restart without changing project settings.

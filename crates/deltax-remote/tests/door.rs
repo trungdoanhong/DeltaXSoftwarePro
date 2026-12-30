@@ -221,9 +221,28 @@ async fn lan_operators_are_separate_temporary_browsers_without_pendant_grants() 
     }
     assert_ne!(first.cookie, other.cookie);
     assert!(cell.door.status().await.devices.is_empty());
+    assert_eq!(
+        first
+            .refused("access_unlock", json!({"password":""}))
+            .await
+            .0,
+        403
+    );
     cell.engine
         .access_set_password(None, Some("local-test-only"), manual())
         .unwrap();
+    assert_eq!(
+        first
+            .refused("access_unlock", json!({"password":"incorrect-test-value"}))
+            .await
+            .0,
+        403
+    );
+    assert_eq!(first.refused("remote_status", json!({})).await.0, 403);
+    assert_eq!(
+        first.ok("access_status", json!({})).await["role"],
+        "operator"
+    );
     assert_eq!(
         first
             .ok("access_unlock", json!({"password":"local-test-only"}))
