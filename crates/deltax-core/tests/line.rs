@@ -728,14 +728,10 @@ async fn buttons_on_an_input_run_and_stop_the_cell_and_the_emergency_stop_is_wat
 /// Everything that could start something, by hand, by a program and from the operator screen.
 async fn everything_is_refused(engine: &Engine, robot: &str, belt: &str, program: &str) {
     let mut refused: Vec<(&str, Option<Error>)> = Vec::new();
-    // A STOP may just be on its way: the robot is busy for a moment.
-    let home = loop {
-        let home = engine.device_action(robot, DeviceAction::Home, manual());
-        match home.await.err() {
-            Some(e) if e.is(ErrorCode::Busy) => tokio::time::sleep(Duration::from_millis(20)).await,
-            home => break home,
-        }
-    };
+    let home = engine
+        .device_action(robot, DeviceAction::Home, manual())
+        .await
+        .err();
     refused.push(("Home", home));
     for (device, text) in [(robot, "G28"), (robot, "M03"), (belt, "M311 100")] {
         let sent = engine.send_command_wait(device, text, manual(), None).await;
@@ -820,6 +816,49 @@ async fn a_button_pressed_before_the_app_reads_it_stops_every_door() {
     panel.join(&engine, estop_signal()).await;
     let fault = eventually("the fault", 5, || engine.cell_state().fault).await;
     assert_eq!(fault.code, ErrorCode::EmergencyStop);
+    // The fault is visible before STOP is dispatched. Wait for each simulator's
+    // stop line, then for its broker to finish a query after the settle window.
+    // Test each motion request exactly once and require EmergencyStop, never Busy.
+    for (id, stop, query) in [
+        (robot0.as_str(), "Emergency:Stop", "DeltaState"),
+        (belt.as_str(), "M315 P", "M315"),
+    ] {
+        eventually("the interlock to send STOP", 5, || {
+            engine
+                .log_query(LogQuery {
+                    device: Some(id.into()),
+                    ..LogQuery::default()
+                })
+                .lines
+                .iter()
+                .any(|line| {
+                    line.dir == LogDir::Tx
+                        && line.origin == Some(CommandOrigin::System)
+                        && line.text == stop
+                })
+                .then_some(())
+        })
+        .await;
+        let command = eventually("STOP to settle", 5, || {
+            match engine.send_command(id, query, manual()) {
+                Ok(command) => Some(command),
+                Err(error) if error.is(ErrorCode::Busy) => None,
+                Err(error) => panic!("{query}: {error}"),
+            }
+        })
+        .await;
+        let result = eventually("the query to finish", 5, || {
+            let state = engine.command_status(command).unwrap().state;
+            state.is_final().then_some(state)
+        })
+        .await;
+        assert_eq!(
+            result,
+            CommandState::Done,
+            "{query}: {:?}",
+            engine.command_status(command)
+        );
+    }
     everything_is_refused(&engine, &robot0, &belt, &program).await;
 
     panel.bank.set_discrete(2, true);
