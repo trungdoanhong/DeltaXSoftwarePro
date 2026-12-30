@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Thiết lập Wi‑Fi · Delta X</title>
+  <link rel="stylesheet" href="/portal.css">
+  <script src="/sodium.js" defer></script>
+  <script src="/sodium-wrappers.js" defer></script>
+  <script src="/portal.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <span class="wordmark">Delta X</span>
+      <button id="language" class="subtle" type="button" lang="en">English</button>
+    </header>
+
+    <section class="card" aria-labelledby="title">
+      <h1 id="title" data-text="title"></h1>
+      <p class="lead" data-text="intro"></p>
+
+      <div id="notice" class="notice" aria-live="polite"></div>
+
+      <form id="join-form" autocomplete="off" hidden>
+        <div class="field">
+          <label for="network" data-text="network"></label>
+          <select id="network" required>
+            <option value="" data-text="choose"></option>
+            <option value="manual" data-text="manualOption"></option>
+          </select>
+        </div>
+
+        <div class="field" id="manual-field" hidden>
+          <label for="manual-name" data-text="manualName"></label>
+          <input id="manual-name" type="text" autocapitalize="none" spellcheck="false" autocomplete="off">
+        </div>
+
+        <div class="field">
+          <label for="password" data-text="password"></label>
+          <div class="password-row">
+            <input id="password" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+            <button id="visibility" class="subtle" type="button" aria-controls="password"></button>
+          </div>
+        </div>
+
+        <button id="submit" class="primary" type="submit" data-text="join"></button>
+      </form>
+
+      <button id="retry" class="subtle retry" type="button" data-text="retry" hidden></button>
+      <p id="handoff" class="handoff" data-text="handoff" hidden></p>
+    </section>
+    <p class="footnote" data-text="verify"></p>
+  </main>
+</body>
+</html>

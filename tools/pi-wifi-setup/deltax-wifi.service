@@ -1,0 +1,28 @@
+[Unit]
+Description=Delta X Wi-Fi setup when saved networks are unavailable
+After=NetworkManager.service
+Wants=NetworkManager.service
+StartLimitIntervalSec=90
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=/usr/local/lib/deltax-wifi
+ExecStart=/usr/bin/python3 -I -B manager.py
+ExecStopPost=/usr/bin/python3 -I -B manager.py --cleanup
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=25
+UMask=0077
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_PACKET
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target
