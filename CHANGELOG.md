@@ -7,6 +7,39 @@ version into its GitHub release; see [docs/release.md](docs/release.md).
 
 ## [Unreleased]
 
+## [1.0.0-beta.10] - 2026-12-30
+
+### Device connections
+
+- Start and Add Device reuse the port, baud rate and model found during
+  scanning. When a controller only identifies its family, choose the exact
+  model before connecting. This covers Delta X robots and X Conveyor boards.
+- A controller that restarts when its serial port opens gets one more
+  identification attempt. Motion commands are never retried.
+- Control checks replacement ports against the saved device. If a different
+  known model answers at connection time, the app stops before sending setup
+  commands. Open Details to inspect a failed connection.
+
+### Linux ARM64 and Remote
+
+- Linux ARM64 installers are now available alongside Linux x64, Windows x64
+  and universal macOS builds. For 64-bit Raspberry Pi OS or Debian, choose
+  the file ending in `arm64.deb`.
+- Direct Operator access on a trusted network is optional and off by default.
+  Linux can follow the Wi-Fi interface when it changes networks. Anyone on
+  the matching subnet can Home and Run, so only enable this on networks
+  you trust. Setup still requires the Engineer password.
+- The optional Raspberry Pi Wi-Fi setup portal is a separate tool in
+  `tools/pi-wifi-setup`. Updating the app does not install or enable it.
+
+### Plugins
+
+- Updating or uninstalling a plugin stops its helper process before replacing
+  its files, preventing locked files on Windows.
+
+Connection changes were tested with simulated devices. Check the port and
+model on your equipment before use.
+
 ## [1.0.0-beta.9] - 2026-12-29
 
 This beta updates Delta X S homing, Elbot moves, conveyor packing, Vision
