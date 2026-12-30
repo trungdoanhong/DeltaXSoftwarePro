@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { mockProfiles } from "../../api/mock/devices/profiles";
 import type { ConnectionState, DetectedDevice, DeviceInfo, DeviceKind, PortInfo } from "../../api/types";
 import { portSuggestions, silentPort, unpluggedPort } from "./portSearch";
 
@@ -40,7 +41,7 @@ function row(name: string, kind: DeviceKind | null, profile: string | null = nul
           link: { type: "serial", port: name, baud: 115200 },
           kind,
           profile,
-          identity: { handshake: "YesDelta", model: null, firmware: null, extra: {} },
+          identity: { handshake: kind === "conveyor" ? "YesXConveyor" : "YesDelta", model: null, firmware: null, extra: {} },
         }
       : null,
     error: null,
@@ -66,8 +67,8 @@ describe("a saved port that is not plugged in", () => {
     const robot = device("robot1", "robot", "delta-x-2", A);
     const conveyor = device("conveyor0", "conveyor", "x-conveyor", B);
     const rows = [row(B, "robot", null, "conveyor0"), row(C, "conveyor", "x-conveyor")];
-    expect(portSuggestions(robot, rows, [robot, conveyor])).toEqual([
-      { port: B, profile: null, sharedWith: "conveyor0" },
+    expect(portSuggestions(robot, rows, [robot, conveyor], mockProfiles)).toEqual([
+      { port: B, baud: 115200, profile: null, sharedWith: "conveyor0" },
     ]);
   });
 
@@ -75,10 +76,43 @@ describe("a saved port that is not plugged in", () => {
     const robot = device("robot1", "robot", "delta-x-2", A);
     const other = device("robot2", "robot", "delta-x-2", C, "connected");
     const rows = [row(B, "robot", "delta-x-3"), row(C, "robot", "delta-x-2", "robot2"), row("/dev/cu.x", null)];
-    expect(portSuggestions(robot, rows, [robot, other])).toEqual([]);
-    expect(portSuggestions(robot, [row(B, "robot", "delta-x-2")], [robot])).toEqual([
-      { port: B, profile: "delta-x-2", sharedWith: null },
+    expect(portSuggestions(robot, rows, [robot, other], mockProfiles)).toEqual([]);
+    expect(portSuggestions(robot, [row(B, "robot", "delta-x-2")], [robot], mockProfiles)).toEqual([
+      { port: B, baud: 115200, profile: "delta-x-2", sharedWith: null },
     ]);
+  });
+
+  it.each(["COM12", "/dev/ttyACM0", B])("filters replies on %s by handshake and registry match", (name) => {
+    const robot = device("robot1", "robot", "delta-x-3", A);
+    const arm = device("arm", "robot", "elbot", A);
+    const offer = (target: DeviceInfo, reply: DetectedDevice) => portSuggestions(target, [reply], [target], mockProfiles);
+    const delta = row(name, "robot");
+    const elbot = row(name, "robot");
+    elbot.probe!.identity.handshake = "YesElbot";
+    delta.probe!.link = { type: "serial", port: name, baud: 57600 };
+    expect(offer(robot, delta)).toEqual([{ port: name, baud: 57600, profile: null, sharedWith: null }]);
+    expect(offer(arm, elbot)).toHaveLength(1);
+    expect(offer(robot, elbot)).toEqual([]);
+    expect(offer(arm, delta)).toEqual([]);
+    Object.assign(delta.probe!.identity, { model: "DELTA_X_3", firmware: "2.0.0" });
+    expect(offer(robot, delta)).toEqual([]);
+    const belt = device("belt", "conveyor", "x-conveyor", A);
+    expect(offer(belt, row(name, "conveyor"))).toHaveLength(1);
+    expect(offer(belt, row(name, "conveyor", "desktop-conveyor"))).toEqual([]);
+  });
+
+  it("drops stale or inconsistent rows, then offers a fresh match after disconnect", () => {
+    const robot = device("robot", "robot", "delta-x-2", A);
+    const other = device("other", "robot", "delta-x-2", B, "connected");
+    const valid = row(B, "robot", "delta-x-2");
+    const stale = row(B, "robot", "delta-x-2", other.config.id);
+    const wrongLink = row(C, "robot", "delta-x-2");
+    wrongLink.port = port(B);
+    expect(portSuggestions(robot, [valid], [robot, other], mockProfiles)).toEqual([]);
+    expect(portSuggestions(robot, [stale, wrongLink], [robot], mockProfiles)).toEqual([]);
+    expect(portSuggestions(robot, [valid], [robot], [])).toEqual([]);
+    expect(portSuggestions(other, [row(A, "robot")], [other], mockProfiles)).toEqual([]);
+    expect(portSuggestions(robot, [valid], [robot], mockProfiles)).toHaveLength(1);
   });
 });
 
@@ -93,6 +127,6 @@ describe("a device that did not answer on its plugged-in port", () => {
     expect(silentPort(timeout)).toBeNull();
     const rows = [row("/dev/cu.usbserial-1130", "conveyor", "x-conveyor", "conveyor0"), row("/dev/cu.usbserial-1140", "robot", "delta-x-2")];
     const conveyor = device("conveyor0", "conveyor", "x-conveyor", "/dev/cu.usbserial-1130");
-    expect(portSuggestions(failed, rows, [failed, conveyor]).map((s) => s.port)).toEqual(["/dev/cu.usbserial-1140"]);
+    expect(portSuggestions(failed, rows, [failed, conveyor], mockProfiles).map((s) => s.port)).toEqual(["/dev/cu.usbserial-1140"]);
   });
 });

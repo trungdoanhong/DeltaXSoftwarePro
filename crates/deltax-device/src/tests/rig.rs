@@ -439,6 +439,9 @@ impl ProfileSource for TestProfiles {
     fn match_profile(&self, kind: DeviceKind, identity: &DeviceIdentity) -> Option<String> {
         match kind {
             DeviceKind::Robot if identity.model.as_deref() == Some("T1") => Some(ROBOT.to_string()),
+            DeviceKind::Robot if identity.model.as_deref() == Some("T2") => {
+                Some("second-robot".into())
+            }
             DeviceKind::Conveyor => Some(BELT.to_string()),
             _ => None,
         }

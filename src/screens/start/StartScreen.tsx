@@ -119,6 +119,9 @@ export function StartScreen() {
 
   const rescan = useCallback(async () => {
     const run = ++scanRun.current;
+    // Discard port-specific selections immediately, including when a rescan fails.
+    setScan(null);
+    setScanError(null);
     setScanning(true);
     try {
       const found = await api.scanDevices();
@@ -127,7 +130,7 @@ export function StartScreen() {
       setScanError(null);
     } catch (e) {
       if (run !== scanRun.current) return;
-      setScan((prev) => prev ?? []);
+      setScan([]);
       setScanError(toApiError(e));
     } finally {
       if (run === scanRun.current) setScanning(false);
@@ -219,7 +222,15 @@ export function StartScreen() {
                 <h2>{t("start.devices.title")}</h2>
                 <p className="muted">{t("start.devices.subtitle", { project: project?.name ?? "—" })}</p>
               </div>
-              <button type="button" className="btn" onClick={() => void rescan()} disabled={scanning}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  for (const card of cards) tasks.clear(card.key);
+                  void rescan();
+                }}
+                disabled={scanning}
+              >
                 {scanning ? <Spinner /> : <IconRefresh size={16} aria-hidden />}
                 {scanning ? t("start.scanning") : t("start.rescan")}
               </button>

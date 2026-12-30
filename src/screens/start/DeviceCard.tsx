@@ -12,7 +12,8 @@ import { ConnectionChip } from "../../components/StateChip";
 import { describeLink, shortPort } from "../../components/format";
 import { useT } from "../../i18n";
 import { ui } from "../../store/ui";
-import { defaultProfileChoice, type Card } from "./cards";
+import type { Card } from "./cards";
+import { detectedConnection, scanTarget, unmatchedText } from "../../components/detectedConnection";
 import { ModelSelect } from "../../components/ModelSelect";
 
 interface Props {
@@ -32,7 +33,7 @@ async function connectCard(card: Extract<Card, { type: "device" }>): Promise<Dev
   const { device, port, movedFrom } = card;
   const link = device.config.link;
   if (movedFrom && port && link.type === "serial") {
-    await api.updateDevice({ ...device.config, link: { ...link, port: port.name } });
+    await api.updateDevice({ ...device.config, link: { ...link, port: port.name, baud: card.movedBaud ?? link.baud } });
   }
   return api.connectDevice(device.config.id);
 }
@@ -41,6 +42,8 @@ export function DeviceCard({ card, profiles, busy, error, onConnect, onClearErro
   const t = useT();
   const [choosing, setChoosing] = useState(false);
   const [picked, setPicked] = useState("");
+  const failureText = (failure: ApiError) =>
+    failure.code === "notRecognized" ? t("device.add.unverified") : undefined;
 
   if (card.type === "device") {
     const { device } = card;
@@ -69,7 +72,7 @@ export function DeviceCard({ card, profiles, busy, error, onConnect, onClearErro
                     : describeLink(device.config.link, t),
                 card.movedFrom ? t("start.card.movedFrom", { port: shortPort(card.movedFrom) }) : null,
                 device.identity?.firmware ? t("start.card.firmware", { version: device.identity.firmware }) : null,
-                card.displaced ? t("start.card.displaced") : card.unplugged ? t("start.card.unplugged") : null,
+                card.unplugged && !card.displaced ? t("start.card.unplugged") : null,
               ]
                 .filter(Boolean)
                 .join(" · ") || t(`kind.${device.config.kind}`)}
@@ -84,7 +87,7 @@ export function DeviceCard({ card, profiles, busy, error, onConnect, onClearErro
             <button
               type="button"
               className="btn primary start-card-action"
-              disabled={connecting}
+              disabled={connecting || card.displaced || !!card.unmatched}
               onClick={() => onConnect(() => connectCard(card))}
             >
               {connecting ? <Spinner /> : null}
@@ -92,13 +95,20 @@ export function DeviceCard({ card, profiles, busy, error, onConnect, onClearErro
             </button>
           )}
         </div>
-        {shownError ? <ErrorNote error={shownError} /> : null}
+        {card.unmatched ? (
+          <div className="ws-field-error" role="alert">{unmatchedText(card.unmatched, t)}</div>
+        ) : card.displaced ? (
+          <div className="ws-field-error" role="alert">{t("start.card.displaced")}</div>
+        ) : shownError ? (
+          <ErrorNote error={shownError} text={device.config.link.type === "serial" ? failureText(shownError) : undefined} />
+        ) : null}
       </article>
     );
   }
 
   if (card.type === "detected") {
-    const { port, probe, profile } = card;
+    const { row, profile } = card;
+    const { port, probe } = row;
     return (
       <article className="card start-card">
         <div className="start-card-row">
@@ -112,7 +122,7 @@ export function DeviceCard({ card, profiles, busy, error, onConnect, onClearErro
             <div className="start-card-sub">
               {[
                 shortPort(port.name),
-                probe.identity.firmware ? t("start.card.firmware", { version: probe.identity.firmware }) : null,
+                probe?.identity.firmware ? t("start.card.firmware", { version: probe.identity.firmware }) : null,
               ]
                 .filter(Boolean)
                 .join(" · ")}
@@ -123,21 +133,21 @@ export function DeviceCard({ card, profiles, busy, error, onConnect, onClearErro
             type="button"
             className="btn primary start-card-action"
             disabled={busy}
-            onClick={() => onConnect(() => api.quickConnect(probe.link))}
+            onClick={() => onConnect(() => api.quickConnect(...scanTarget(row, profile)))}
           >
             {busy ? <Spinner /> : null}
             {t("common.connect")}
           </button>
         </div>
-        {error ? <ErrorNote error={error} /> : null}
+        {error ? <ErrorNote error={error} text={failureText(error)} /> : null}
       </article>
     );
   }
 
-  // Nothing recognisable answered: let the user say what it is.
-  const { port } = card;
-  const choice = profiles.some((p) => p.id === picked) ? picked : defaultProfileChoice(profiles);
-  const chosen = profiles.find((p) => p.id === choice);
+  const { row } = card;
+  const { port, probe } = row;
+  const { choices, selected, unmatched } = detectedConnection(row, undefined, profiles, picked);
+  const showPicker = !unmatched && (choosing || !!probe);
   const shownError = error ?? card.error;
   return (
     <article className="card start-card" data-quiet="true">
@@ -150,11 +160,11 @@ export function DeviceCard({ card, profiles, busy, error, onConnect, onClearErro
             <span className="start-card-name">{port.label || shortPort(port.name)}</span>
           </div>
           <div className="start-card-sub">
-            {[shortPort(port.name), card.error ? null : t("start.card.noAnswer")].filter(Boolean).join(" · ")}
+            {[shortPort(port.name), card.error || probe ? null : t("start.card.noAnswer")].filter(Boolean).join(" · ")}
           </div>
         </div>
         {busy ? <ConnectionChip state="connecting" /> : null}
-        {choosing ? null : (
+        {showPicker || unmatched ? null : (
           <button
             type="button"
             className="btn start-card-action"
@@ -168,43 +178,49 @@ export function DeviceCard({ card, profiles, busy, error, onConnect, onClearErro
           </button>
         )}
       </div>
-      {choosing ? (
+      {unmatched && probe ? (
+        <div className="ws-field-error" role="alert">{unmatchedText(probe, t)}</div>
+      ) : showPicker ? (
         <div className="start-choose">
           <label className="label" htmlFor={`model-${port.name}`}>
-            {t("start.card.chooseLabel")}
+            {probe ? t("device.add.partial", { kind: t(`kind.${probe.kind}`) }) : t("start.card.chooseLabel")}
           </label>
           <div className="start-choose-row">
             <ModelSelect
               id={`model-${port.name}`}
               className="grow"
-              profiles={profiles}
-              value={choice}
+              profiles={choices}
+              value={selected?.id ?? ""}
+              placeholder={t("device.add.model.choose")}
               disabled={busy}
-              onChange={setPicked}
+              onChange={(next) => {
+                onClearError();
+                setPicked(next);
+              }}
             />
             <button
               type="button"
               className="btn primary"
-              disabled={busy || !chosen}
+              disabled={busy || !selected}
               onClick={() => {
-                if (!chosen) return;
-                onConnect(() =>
-                  api.quickConnect({ type: "serial", port: port.name, baud: chosen.baud }, chosen.id),
-                );
+                if (selected) onConnect(() => api.quickConnect(...scanTarget(row, selected)));
               }}
             >
               {busy ? <Spinner /> : null}
               {t("common.connect")}
             </button>
-            <button type="button" className="btn ghost" disabled={busy} onClick={() => setChoosing(false)}>
-              {t("common.cancel")}
-            </button>
+            {!probe && (
+              <button type="button" className="btn ghost" disabled={busy} onClick={() => setChoosing(false)}>
+                {t("common.cancel")}
+              </button>
+            )}
           </div>
         </div>
       ) : null}
       {shownError ? (
         <ErrorNote
           error={shownError}
+          text={failureText(shownError)}
           actions={
             card.error && !error ? (
               <button type="button" className="ui-link" onClick={onRescan}>

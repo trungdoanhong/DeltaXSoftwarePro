@@ -30,29 +30,29 @@ export function PortMissing({
   const ports = useApp((s) => s.ports);
   const profiles = useApp((s) => s.profiles);
   const devices = useDevices();
-  const [rows, setRows] = useState<DetectedDevice[] | null>(null);
+  const [scan, setScan] = useState<{ key: string; rows: DetectedDevice[] } | null>(null);
   const [editing, setEditing] = useState(false);
   const id = device.config.id;
-  // Look again when a port comes or goes (the device was plugged in somewhere).
-  const portNames = ports.map((p) => p.name).join("\n");
+  // Port names can be reused. Hide old suggestions immediately, even before the effect runs.
+  const key = JSON.stringify([id, port, silent, ports.map((p) => [p.name, p.vid, p.pid, p.serialNumber])]);
+  const rows = scan?.key === key ? scan.rows : null;
 
   useEffect(() => {
     let current = true;
-    setRows(null);
+    setScan(null);
     api
       .scanDevices()
-      .then((found) => current && setRows(found))
-      .catch(() => current && setRows([]));
+      .then((found) => current && setScan({ key, rows: found }))
+      .catch(() => current && setScan({ key, rows: [] }));
     return () => {
       current = false;
     };
-  }, [id, port, portNames, silent]);
+  }, [key]);
 
-  const found = rows ? portSuggestions(device, rows, devices) : [];
+  const found = rows ? portSuggestions(device, rows, devices, profiles) : [];
   const nameOf = (other: string) => devices.find((d) => d.config.id === other)?.config.name ?? other;
   const what = (s: PortSuggestion) =>
-    profiles.find((p) => p.id === (s.profile ?? device.config.profile))?.name ?? t(`kind.${device.config.kind}`);
-  const baud = device.config.link.type === "serial" ? device.config.link.baud : 115200;
+    profiles.find((p) => p.id === s.profile)?.name ?? t(`kind.${device.config.kind}`);
   // What answers on the saved port instead, when the scan saw something there.
   const there = silent ? rows?.find((r) => r.port.name === port)?.probe : undefined;
   const thereName = there ? (profiles.find((p) => p.id === there.profile)?.name ?? t(`kind.${there.kind}`)) : null;
@@ -60,7 +60,7 @@ export function PortMissing({
 
   const use = (s: PortSuggestion) =>
     void actions.call("connect", async () => {
-      await api.updateDevice({ ...device.config, link: { type: "serial", port: s.port, baud } });
+      await api.updateDevice({ ...device.config, link: { type: "serial", port: s.port, baud: s.baud } });
       await api.connectDevice(id);
     });
 
@@ -76,7 +76,7 @@ export function PortMissing({
         ) : found.length > 0 ? (
           found.map((s) => (
             <span key={s.port} className="ctl-banner-detail selectable">
-              {t("control.port.found", { what: what(s), port: shortPort(s.port) })}
+              {t(s.profile ? "control.port.found" : "control.port.partial", { what: what(s), port: shortPort(s.port) })}
               {s.sharedWith ? ` ${t("control.port.shared", { name: nameOf(s.sharedWith) })}` : ""}
             </span>
           ))

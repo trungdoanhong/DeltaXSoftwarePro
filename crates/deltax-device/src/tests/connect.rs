@@ -157,6 +157,67 @@ async fn a_profile_without_handshake_skips_it() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_changed_serial_profile_is_refused_before_setup_and_can_be_reconnected() {
+    let rig = Rig::new();
+    rig.mgr.set_safety(SafetySettings {
+        cautious_motion: true,
+        ..test_safety()
+    });
+    let scan = rig.mgr.probe(&serial("a")).await.unwrap();
+    assert_eq!(scan.profile.as_deref(), Some(ROBOT));
+    let id = rig.add(ROBOT, "a");
+
+    // Same handshake, different controller by the time the user presses Connect.
+    rig.links.script("a", |s| s.info = vec!["Model: T2".into()]);
+    let error = rig.mgr.connect(&id).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotRecognized);
+    assert!(error.message.contains("second-robot") && error.message.contains(ROBOT));
+    assert_failed(&rig, &id, "a", ErrorCode::NotRecognized);
+    assert_eq!(rig.links.device("a").received(), ["Hello", "INFO"]);
+    assert_eq!(rig.info(&id).config.profile, ROBOT);
+
+    rig.links.script("a", |s| s.info = vec!["Model: T1".into()]);
+    let info = rig.mgr.connect(&id).await.unwrap();
+    assert_eq!(info.connection, ConnectionState::Connected);
+    assert_eq!(info.last_error, None);
+    assert_eq!(
+        rig.links.device("a").received(),
+        ["Hello", "INFO", "POS", "SPEED 10"]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn non_serial_profile_mismatches_remain_informational() {
+    for link in [
+        LinkConfig::Tcp {
+            host: "a".into(),
+            port: 1234,
+        },
+        LinkConfig::Simulated { model: "a".into() },
+    ] {
+        let rig = Rig::new();
+        rig.links.script("a", |s| s.info = vec!["Model: T2".into()]);
+        let id = rig
+            .mgr
+            .add(NewDevice {
+                name: None,
+                kind: DeviceKind::Robot,
+                profile: ROBOT.into(),
+                link,
+            })
+            .unwrap()
+            .config
+            .id;
+        let info = rig.mgr.connect(&id).await.unwrap();
+        assert_eq!(info.connection, ConnectionState::Connected);
+        assert!(rig
+            .log(Some(&id))
+            .iter()
+            .any(|line| line.dir == LogDir::Info && line.text.contains("second-robot")));
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_silent_identity_query_does_not_refuse_the_device() {
     let rig = Rig::new();
     rig.links.script("a", |s| {

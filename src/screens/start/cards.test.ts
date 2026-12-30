@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ConnectionState, DetectedDevice, DeviceInfo, LinkConfig, PortInfo } from "../../api/types";
 import { mockProfiles } from "../../api/mock/devices/profiles";
-import { buildCards, defaultProfileChoice, defaultSimulatorChoice } from "./cards";
+import { detectedConnection, scanTarget } from "../../components/detectedConnection";
+import { buildCards, defaultSimulatorChoice } from "./cards";
 
 function port(name: string): PortInfo {
   return { name, label: "USB Serial", kind: "usb", vid: null, pid: null, serialNumber: null, manufacturer: null, product: null };
@@ -121,7 +122,51 @@ describe("buildCards", () => {
     const scan = [found("COM3", "x-conveyor")];
     if (scan[0].probe) scan[0].probe.kind = "conveyor";
     const other = buildCards(scan, [robot], mockProfiles);
-    expect(other).toEqual([expect.objectContaining({ device: robot, movedFrom: null, displaced: false })]);
+    expect(other).toEqual([expect.objectContaining({ device: robot, movedFrom: null, displaced: true })]);
+  });
+
+  it.each(["COM12", "/dev/cu.usbserial-1030", "/dev/ttyUSB0", "/dev/ttyACM0"])(
+    "keeps the exact scan endpoint and profile on %s, including after manual identification", (name) => {
+      const row = found(name, "delta-x-3");
+      const link = { type: "serial", port: name, baud: 57600 } as const;
+      row.probe!.link = link;
+      const [card] = buildCards([row], [], mockProfiles);
+      if (card.type !== "detected") throw new Error("Expected a detected robot");
+      expect(scanTarget(card.row, card.profile)).toEqual([link, "delta-x-3"]);
+
+      row.probe!.profile = null;
+      row.probe!.kind = "conveyor";
+      row.probe!.identity.handshake = "YesXConveyor";
+      const [partial] = buildCards([row], [], mockProfiles);
+      if (partial.type !== "unknown") throw new Error("Expected a manual choice");
+      const result = detectedConnection(partial.row, undefined, mockProfiles, "");
+      expect(result.selected).toBeUndefined();
+      expect(result.choices.map(p => p.id)).toEqual(["x-conveyor", "desktop-conveyor"]);
+      expect(scanTarget(partial.row, result.choices[0])).toEqual([link, "x-conveyor"]);
+    },
+  );
+
+  it("does not attach a partial Delta reply to Elbot or an unsupported reply to a saved Delta", () => {
+    const row = found("/dev/ttyACM0", "delta-x-3");
+    row.probe!.profile = null;
+    const arm = device("arm", { type: "serial", port: "/dev/ttyACM1", baud: 115200 });
+    arm.config.profile = "elbot";
+    expect(buildCards([row], [arm], mockProfiles)).toMatchObject([
+      { type: "device", movedFrom: null }, { type: "unknown" },
+    ]);
+    row.probe!.identity.model = "DELTA_X_3";
+    row.probe!.identity.firmware = "2.0.0";
+    const robot = device("robot", row.probe!.link);
+    expect(buildCards([row], [robot], mockProfiles)[0]).toMatchObject({ unmatched: row.probe });
+  });
+
+  it("does not assign a missing device or a new port by list order", () => {
+    const a = device("a", { type: "serial", port: "COM1", baud: 9600 });
+    const b = device("b", { type: "serial", port: "COM2", baud: 9600 });
+    const rows = [found("COM3", "delta-x-3"), found("COM4", "delta-x-3")];
+    expect(buildCards(rows, [a], mockProfiles).map(c => c.type)).toEqual(["device", "detected", "detected"]);
+    expect(buildCards([rows[0]], [a, b], mockProfiles).map(c => c.type)).toEqual(["device", "device", "detected"]);
+    expect(buildCards([rows[0]], [a], mockProfiles)[0]).toMatchObject({ movedFrom: "COM1", movedBaud: 115200 });
   });
 
   it("offers the saved device for a recognised new port when it is not plugged in elsewhere", () => {
@@ -143,11 +188,6 @@ describe("buildCards", () => {
 });
 
 describe("default choices", () => {
-  it("offers a robot first when the model has to be picked by hand", () => {
-    expect(defaultProfileChoice(mockProfiles)).toBe("delta-x-3");
-    expect(defaultProfileChoice([])).toBe("");
-  });
-
   it("starts the simulator with Delta X 3 when the core offers it", () => {
     expect(defaultSimulatorChoice(mockProfiles)).toBe("delta-x-3");
     const others = mockProfiles.filter((p) => p.id !== "delta-x-3");

@@ -1,6 +1,7 @@
 // The start screen's list: what the port scan found, merged with the devices of the open
 // project. Pure, so the merging rules can be tested. OWNER: ui-core.
 import type { ApiError, DetectedDevice, DeviceInfo, PortInfo, ProbeResult, ProfileInfo } from "../../api/types";
+import { detectedConnection } from "../../components/detectedConnection";
 
 export type Card =
   /**
@@ -16,12 +17,14 @@ export type Card =
       port: PortInfo | null;
       unplugged: boolean;
       movedFrom: string | null;
+      movedBaud?: number;
       displaced: boolean;
+      unmatched: ProbeResult | null;
     }
   /** A port where a known device answered and that is not in the project yet. */
-  | { type: "detected"; key: string; port: PortInfo; probe: ProbeResult; profile: ProfileInfo }
-  /** A port where nothing recognisable answered (or that could not be opened). */
-  | { type: "unknown"; key: string; port: PortInfo; error: ApiError | null };
+  | { type: "detected"; key: string; row: DetectedDevice; profile: ProfileInfo }
+  /** A silent, partially identified or unsupported device. Keep all scan evidence. */
+  | { type: "unknown"; key: string; row: DetectedDevice; error: ApiError | null };
 
 function boundTo(devices: DeviceInfo[], found: DetectedDevice): DeviceInfo | undefined {
   return devices.find(
@@ -32,25 +35,28 @@ function boundTo(devices: DeviceInfo[], found: DetectedDevice): DeviceInfo | und
 
 const live = (d: DeviceInfo) => d.connection !== "disconnected" && d.connection !== "lost";
 
-/** What answered on the port is not the device saved there (another kind or model). */
-function answersAsOther(probe: ProbeResult, device: DeviceInfo): boolean {
-  return probe.kind !== device.config.kind || (probe.profile !== null && probe.profile !== device.config.profile);
-}
-
 /** A project device that is not connected, whose saved serial port is not in the scan, and
  *  that is the kind (and model, when the reply tells it) of what answered on `found`. */
-function movedHere(devices: DeviceInfo[], scan: DetectedDevice[], found: DetectedDevice): DeviceInfo | undefined {
-  const probe = found.probe;
-  if (!probe) return undefined;
-  return devices.find((d) => {
+function movedHere(devices: DeviceInfo[], scan: DetectedDevice[], found: DetectedDevice, profiles: ProfileInfo[]): DeviceInfo | undefined {
+  if (!found.probe) return undefined;
+  const candidates = devices.filter((d) => {
     const link = d.config.link;
-    return (
-      link.type === "serial" &&
-      !live(d) &&
-      !scan.some((f) => f.port.name === link.port) &&
-      !answersAsOther(probe, d)
-    );
+    if (link.type !== "serial" || live(d) || scan.some((f) => f.port.name === link.port)) return false;
+    const { conflict, unmatched } = detectedConnection(found, d, profiles, "");
+    return !conflict && !unmatched;
   });
+  // A family reply cannot decide between two missing project devices.
+  if (candidates.length !== 1) return undefined;
+  const [candidate] = candidates;
+  // Likewise, do not reassign a saved device to the first of several possible ports.
+  const ambiguous = scan.some((other) => {
+    if (other === found || !other.probe) return false;
+    const owner = boundTo(devices, other);
+    if (owner && !detectedConnection(other, owner, profiles, "").conflict) return false;
+    const { conflict, unmatched } = detectedConnection(other, candidate, profiles, "");
+    return !conflict && !unmatched;
+  });
+  return ambiguous ? undefined : candidate;
 }
 
 const rank = (card: Card): number => {
@@ -69,11 +75,10 @@ export function buildCards(scan: DetectedDevice[], devices: DeviceInfo[], profil
 
   for (const found of scan) {
     const bound = boundTo(devices, found);
+    const { detected, conflict, unmatched } = detectedConnection(found, bound, profiles, "");
     // A USB port is named after the socket it is in: a device plugged into another socket
     // comes back on a port that may be saved for another device of the project.
-    const moved =
-      (!bound || (!live(bound) && found.probe && answersAsOther(found.probe, bound))) &&
-      movedHere(devices, scan, found);
+    const moved = !unmatched && (!bound || conflict) && movedHere(devices, scan, found, profiles);
     if (bound && moved) displaced.add(bound.config.id);
     const device = moved || bound;
     if (device) {
@@ -88,17 +93,18 @@ export function buildCards(scan: DetectedDevice[], devices: DeviceInfo[], profil
         port: found.port,
         unplugged: false,
         movedFrom: moved && device.config.link.type === "serial" ? device.config.link.port : null,
-        displaced: false,
+        movedBaud: moved && found.probe?.link.type === "serial" ? found.probe.link.baud : undefined,
+        displaced: !moved && conflict,
+        unmatched: unmatched ? found.probe : null,
       });
       continue;
     }
-    const profile = found.probe?.profile ? profiles.find((p) => p.id === found.probe?.profile) : undefined;
-    if (found.probe && profile) {
-      cards.push({ type: "detected", key: `port:${found.port.name}`, port: found.port, probe: found.probe, profile });
+    if (detected) {
+      cards.push({ type: "detected", key: `port:${found.port.name}`, row: found, profile: detected });
     } else {
       // "Nothing answered" is the normal state of an unknown port, not an error to shout about.
       const error = found.error && found.error.code !== "notRecognized" ? found.error : null;
-      cards.push({ type: "unknown", key: `port:${found.port.name}`, port: found.port, error });
+      cards.push({ type: "unknown", key: `port:${found.port.name}`, row: found, error });
     }
   }
 
@@ -113,6 +119,7 @@ export function buildCards(scan: DetectedDevice[], devices: DeviceInfo[], profil
       unplugged: device.config.link.type === "serial" && device.connection === "disconnected",
       movedFrom: null,
       displaced: displaced.has(device.config.id),
+      unmatched: null,
     });
   }
 
@@ -120,11 +127,6 @@ export function buildCards(scan: DetectedDevice[], devices: DeviceInfo[], profil
     .map((card, index) => ({ card, index }))
     .sort((a, b) => rank(a.card) - rank(b.card) || a.index - b.index)
     .map((entry) => entry.card);
-}
-
-/** The profile offered first when the user has to pick a model by hand. */
-export function defaultProfileChoice(profiles: ProfileInfo[]): string {
-  return (profiles.find((p) => p.kind === "robot") ?? profiles[0])?.id ?? "";
 }
 
 /** The model the simulator button starts with: Delta X 3 when the core offers it. */

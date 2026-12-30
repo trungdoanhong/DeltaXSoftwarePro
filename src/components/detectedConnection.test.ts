@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { findProfile, mockProfiles } from "../../api/mock/devices/profiles";
-import type { ConnectionState, DetectedDevice, DeviceInfo, DeviceKind } from "../../api/types";
-import { modelPicks } from "../../components/modelPicks";
-import { detectedConnection } from "./detectedConnection";
+import { findProfile, mockProfiles } from "../api/mock/devices/profiles";
+import type { ConnectionState, DetectedDevice, DeviceInfo, DeviceKind } from "../api/types";
+import { modelPicks } from "./modelPicks";
+import { detectedConnection, scanTarget } from "./detectedConnection";
 
 const port = {
   name: "COM7", label: "USB Serial (COM7)", kind: "usb", vid: null, pid: null,
@@ -92,6 +92,14 @@ describe("Add Device after a serial scan", () => {
     expect(resolve(silent, "welder-sim").selected).toBeUndefined();
     expect(resolve(silent, "slider-x").selected).toBe(findProfile("slider-x"));
     expect(resolve(silent, "", saved("elbot")).conflict).toBe(false);
+    expect(scanTarget(silent, { ...findProfile("slider-x")!, baud: 9600 })).toEqual([{ ...link, baud: 9600 }, "slider-x"]);
+  });
+
+  it("refuses a scan that reports a different port than the one displayed", () => {
+    const item = scanned("robot", "YesDelta", "delta-x-3");
+    item.probe!.link = { ...link, port: "COM8" };
+    expect(resolve(item)).toMatchObject({ unmatched: true, detected: undefined, choices: [] });
+    expect(resolve(item, "", saved("delta-x-3")).unmatched).toBe(true);
   });
 
   it("refuses a reused COM port if its kind, model or handshake contradicts the saved device", () => {

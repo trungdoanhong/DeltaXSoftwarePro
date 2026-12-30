@@ -17,7 +17,7 @@ import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
 import { Modbus, TextDevice, type WayProps } from "./AddLineDevice";
 import { hostProblem, parseTcpPort } from "./deviceForm";
-import { detectedConnection } from "./detectedConnection";
+import { detectedConnection, scanTarget, unmatchedText } from "../../components/detectedConnection";
 import { DeviceIcon } from "../../components/DeviceIcon";
 import { ModelSelect } from "../../components/ModelSelect";
 import { modelPicks } from "../../components/modelPicks";
@@ -166,7 +166,6 @@ function Detected({ busy, connect, failure, onShow, clearError }: WayProps & { o
             const { conflict, unmatched, detected, choices, selected } = detectedConnection(
               item, bound, profiles, chosen[item.port.name] ?? "",
             );
-            const link: LinkConfig = probe?.link ?? { type: "serial", port: item.port.name, baud: selected?.baud ?? 115200 };
             const label = item.port.label && item.port.label !== item.port.name ? item.port.label : (item.port.product ?? "");
             return (
               <li key={item.port.name} className="wb-add-item">
@@ -182,9 +181,7 @@ function Detected({ busy, connect, failure, onShow, clearError }: WayProps & { o
                   </div>
                   {unmatched && probe ? (
                     <div className="wb-add-item-note is-bad">
-                      {probe.identity.model || probe.profile || t(`kind.${probe.kind}`)}
-                      {probe.identity.firmware ? ` · ${t("device.add.firmware", { version: probe.identity.firmware })}` : ""}
-                      {" · "}{t("device.add.unmatched")}
+                      {unmatchedText(probe, t)}
                     </div>
                   ) : bound && conflict && probe ? (
                     <div className="wb-add-item-note is-bad">
@@ -236,7 +233,7 @@ function Detected({ busy, connect, failure, onShow, clearError }: WayProps & { o
                       primary
                       busy={busy === key}
                       disabled={busy !== ""}
-                      onClick={() => void connect(key, () => api.quickConnect(link, detected.id))}
+                      onClick={() => void connect(key, () => api.quickConnect(...scanTarget(item, detected)))}
                     />
                   ) : (
                     <>
@@ -256,7 +253,7 @@ function Detected({ busy, connect, failure, onShow, clearError }: WayProps & { o
                         busy={busy === key}
                         disabled={busy !== "" || !selected}
                         onClick={() => {
-                          if (selected) void connect(key, () => api.quickConnect(link, selected.id));
+                          if (selected) void connect(key, () => api.quickConnect(...scanTarget(item, selected)));
                         }}
                       />
                     </>

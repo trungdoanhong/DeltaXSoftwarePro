@@ -285,10 +285,13 @@ impl Session {
     /// Handshake, identity, connect lines; then the device is Connected. Any error here
     /// only fails the connect: no quarantine, no cell fault.
     async fn establish(&self, link: &mut OpenLink) -> Result<()> {
+        let serial = self
+            .locked(|core| matches!(core.config.link, LinkConfig::Serial { .. }))
+            .ok_or_else(superseded)?;
         let mut identity = DeviceIdentity::default();
         let step = self.protocol.handshake();
         if !step.send.trim().is_empty() {
-            identity.handshake = self.handshake(link, &step).await?;
+            identity.handshake = self.handshake(link, &step, serial).await?;
         }
         for query in self.protocol.identify() {
             // Best effort: a model that does not know an identity query stays silent or
@@ -297,6 +300,26 @@ impl Session {
             let finished = self.exchange(link, query).await?;
             self.protocol
                 .on_identity(&mut identity, &name, &finished.data);
+        }
+        // The port may have changed hands since the scan. Several models share
+        // a handshake, so check the fresh identity before any model-specific setup.
+        // A silent query still leaves the operator's explicit choice in effect.
+        let profile = self.protocol.info();
+        let mismatch = self
+            .shared
+            .profiles
+            .match_profile(profile.kind, &identity)
+            .filter(|found| found != &profile.id)
+            .map(|found| {
+                format!(
+                    "the device identifies as profile {found}, but it is set up as {}",
+                    profile.id
+                )
+            });
+        if serial {
+            if let Some(message) = mismatch {
+                return Err(Error::new(ErrorCode::NotRecognized, message));
+            }
         }
         let (safety, options) = {
             let safety = self.shared.safety.read().clone();
@@ -318,16 +341,18 @@ impl Session {
                     .unwrap_or_else(|| Error::internal("a connect line did not complete")));
             }
         }
-        self.mark_connected(&link.description, &identity)
+        self.mark_connected(&link.description, &identity, mismatch.as_deref())
     }
 
     /// Send the handshake until the exact reply arrives. A board that resets when its port
     /// opens misses the first attempts and prints a banner: other lines are ignored and
     /// only the handshake is repeated, about once per second on the same link.
-    async fn handshake(&self, link: &mut OpenLink, step: &ProbeStep) -> Result<String> {
-        let serial = self
-            .locked(|core| matches!(core.config.link, LinkConfig::Serial { .. }))
-            .ok_or_else(superseded)?;
+    async fn handshake(
+        &self,
+        link: &mut OpenLink,
+        step: &ProbeStep,
+        serial: bool,
+    ) -> Result<String> {
         let expect = step.expect.trim();
         let per_try = Duration::from_millis(step.timeout_ms)
             .clamp(HANDSHAKE_TRY_MIN, HANDSHAKE_TRY_MAX)
@@ -548,7 +573,12 @@ impl Session {
     }
 
     /// The new session is established: this is what clears a quarantine.
-    fn mark_connected(&self, description: &str, identity: &DeviceIdentity) -> Result<()> {
+    fn mark_connected(
+        &self,
+        description: &str,
+        identity: &DeviceIdentity,
+        mismatch: Option<&str>,
+    ) -> Result<()> {
         self.locked(|core| {
             core.connection = ConnectionState::Connected;
             core.quarantine = None;
@@ -564,20 +594,8 @@ impl Session {
                 text.push_str(&format!(", firmware {firmware}"));
             }
             self.note(LogDir::Info, &text);
-            if let Some(found) = self
-                .shared
-                .profiles
-                .match_profile(core.config.kind, identity)
-            {
-                if found != core.config.profile {
-                    self.note(
-                        LogDir::Info,
-                        &format!(
-                            "the device identifies as profile {found}, but it is set up as {}",
-                            core.config.profile
-                        ),
-                    );
-                }
+            if let Some(message) = mismatch {
+                self.note(LogDir::Info, message);
             }
             self.shared.touch(&self.dev, core, true);
         })
