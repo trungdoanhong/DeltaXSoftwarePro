@@ -642,7 +642,10 @@ impl Engine {
         Self::ensure_at_the_computer(&origin, "install, run or change plugins")?;
         let (package, tier) = self.market.download(id).await?;
         let sha256 = package.sha256.clone();
-        let info = self.plugins.install_package(package, Some(tier), false)?;
+        let info = self
+            .plugins
+            .install_package(package, Some(tier), false, |id| self.plugin_stop_helper(id))
+            .inspect_err(|_| self.plugin_file_error())?;
         self.market.forget_file(&sha256);
         self.plugin_changed(&info.manifest.id);
         Ok(self.plugin_now(info))

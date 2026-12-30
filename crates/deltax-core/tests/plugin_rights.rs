@@ -682,6 +682,95 @@ async fn a_helper_program_needs_developer_mode_when_it_comes_from_a_file() {
     bench.engine.shutdown().await;
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn updating_and_removing_a_plugin_while_its_helper_is_running() {
+    let bench = Bench::new().await;
+    bench
+        .engine
+        .plugin_set_developer_mode(true, manual())
+        .unwrap();
+    let id = "com.tests.running";
+    let root = bench.dir.path().join("data");
+    let data = root.join("plugin-data").join(id);
+    let marker = data.join("kept.txt");
+    let run = || {
+        bench
+            .engine
+            .plugin_list()
+            .into_iter()
+            .find(|p| p.manifest.id == id)
+            .and_then(|p| p.helper_run)
+            .expect("the installed plugin has a helper")
+    };
+
+    // Keep the command identical. Only a fresh process reads the replacement file.
+    let helper = if cfg!(windows) {
+        json!({
+            "command": "powershell.exe",
+            "args": ["-NoProfile", "-NonInteractive", "-Command",
+                     "Get-Content version.txt; Start-Sleep -Seconds 30"]
+        })
+    } else {
+        json!({ "command": "sh", "args": ["-c", "cat version.txt && exec sleep 30"] })
+    };
+    let install = async |version: &str| {
+        let ready = format!("ready {version}");
+        let file = base64::engine::general_purpose::STANDARD.encode(format!("{ready}\n"));
+        let more = json!({
+            "version": version, "helper": helper, "files": { "version.txt": file }
+        });
+        let info = bench
+            .install_with(id, "Running", &["helper", "devices.control"], more)
+            .unwrap();
+        assert_eq!(info.manifest.version, version);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            let current = run();
+            assert_eq!(current.state, DetectorRunState::Running, "{current:?}");
+            if current.pid.is_some() && current.output.contains(&ready) {
+                return current;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "{ready}: {current:?}"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+
+    install("1.0.0").await;
+    std::fs::write(&marker, "saved").unwrap();
+    let updated = install("2.0.0").await;
+    bench.engine.plugin_set_control(id, true, manual()).unwrap();
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "saved");
+
+    let e = bench
+        .engine
+        .plugin_uninstall(id, CommandOrigin::Mcp)
+        .unwrap_err();
+    assert!(e.is(ErrorCode::ConfirmRequired), "{e}");
+    assert!(bench.engine.plugin_may_control(id));
+    let after = run();
+    assert_eq!(
+        after.pid, updated.pid,
+        "a refusal must not restart the helper"
+    );
+    assert_eq!(after.state, DetectorRunState::Running);
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "saved");
+
+    bench.engine.plugin_uninstall(id, manual()).unwrap();
+    assert!(!bench
+        .engine
+        .plugin_list()
+        .iter()
+        .any(|p| p.manifest.id == id));
+    assert!(!root.join("plugins").join(id).exists());
+    assert!(!data.exists());
+    let fresh = bench.install(id, "Running", &["devices.control"]);
+    assert!(!fresh.control && !bench.engine.plugin_may_control(id));
+    bench.engine.shutdown().await;
+}
+
 /// The finder of a plugin: a helper program that answers Vision. Its first answer comes too
 /// late (refused), then it finds a part. Needs `python3`.
 #[cfg(unix)]

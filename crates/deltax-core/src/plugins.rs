@@ -464,8 +464,10 @@ pub(crate) fn read_package(bytes: &[u8]) -> Result<Package> {
 /// The plugins of this computer, in `<data dir>/plugins`.
 pub(crate) struct PluginStore {
     dir: PathBuf,
-    /// One install, removal or switch at a time.
-    lock: parking_lot::Mutex<()>,
+    pub(crate) helper_data: PathBuf,
+    /// Serialize changes with helper discovery so an old snapshot cannot restart a
+    /// helper while its files are being replaced or removed.
+    pub(crate) lock: parking_lot::Mutex<()>,
     /// What the store's list withdraws, as last read.
     withdrawn: parking_lot::RwLock<Vec<PluginWithdrawal>>,
 }
@@ -502,6 +504,7 @@ impl PluginStore {
     pub fn new(data_dir: &Path) -> Self {
         Self {
             dir: data_dir.join("plugins"),
+            helper_data: data_dir.join("plugin-data"),
             lock: parking_lot::Mutex::new(()),
             withdrawn: parking_lot::RwLock::new(Vec::new()),
         }
@@ -637,8 +640,18 @@ impl PluginStore {
         })
     }
 
-    pub fn install(&self, path: &str, developer_mode: bool) -> Result<PluginInfo> {
-        self.install_package(read_package(&Self::read_file(path)?)?, None, developer_mode)
+    pub fn install(
+        &self,
+        path: &str,
+        developer_mode: bool,
+        before_remove: impl FnOnce(&str),
+    ) -> Result<PluginInfo> {
+        self.install_package(
+            read_package(&Self::read_file(path)?)?,
+            None,
+            developer_mode,
+            before_remove,
+        )
     }
 
     /// Install `package`, replacing any installed version. `tier` is set for a plugin from
@@ -648,6 +661,7 @@ impl PluginStore {
         package: Package,
         tier: Option<PluginTier>,
         developer_mode: bool,
+        before_remove: impl FnOnce(&str),
     ) -> Result<PluginInfo> {
         let _guard = self.lock.lock();
         let id = package.manifest.id.clone();
@@ -703,6 +717,9 @@ impl PluginStore {
             }
             std::fs::write(fresh.join(INFO_FILE), serde_json::to_vec_pretty(&info)?)?;
             if folder.exists() {
+                // Stop the old helper only once the replacement is ready. Its command
+                // can stay the same even when the program itself has changed.
+                before_remove(&id);
                 std::fs::remove_dir_all(&folder)?;
             }
             std::fs::rename(&fresh, &folder)?;
@@ -763,10 +780,13 @@ impl PluginStore {
         Ok(info)
     }
 
-    pub fn uninstall(&self, id: &str) -> Result<()> {
+    pub fn uninstall(&self, id: &str, before_remove: impl FnOnce(&str)) -> Result<()> {
         let _guard = self.lock.lock();
         self.get(id)?;
+        before_remove(id);
         std::fs::remove_dir_all(self.folder(id)?)?;
+        // Keep the lock until cleanup finishes so a reinstall cannot lose its data.
+        let _ = std::fs::remove_dir_all(self.helper_data.join(id));
         Ok(())
     }
 
@@ -855,7 +875,12 @@ impl Engine {
     /// what it asks for. Only the person at the computer can.
     pub fn plugin_install(&self, path: &str, origin: CommandOrigin) -> Result<PluginInfo> {
         Self::ensure_at_the_computer(&origin, "install, run or change plugins")?;
-        let info = self.plugins.install(path, self.plugin_developer_mode())?;
+        let info = self
+            .plugins
+            .install(path, self.plugin_developer_mode(), |id| {
+                self.plugin_stop_helper(id)
+            })
+            .inspect_err(|_| self.plugin_file_error())?;
         self.plugin_changed(&info.manifest.id);
         Ok(self.plugin_now(info))
     }
@@ -875,10 +900,13 @@ impl Engine {
     /// Remove a plugin. What it wrote (points, programs, its project files) stays.
     pub fn plugin_uninstall(&self, id: &str, origin: CommandOrigin) -> Result<()> {
         Self::ensure_at_the_computer(&origin, "install, run or change plugins")?;
-        self.plugins.uninstall(id)?;
+        self.plugins
+            .uninstall(id, |id| {
+                self.plugin_revoke_control(id);
+                self.plugin_stop_helper(id);
+            })
+            .inspect_err(|_| self.plugin_file_error())?;
         self.plugin_changed(id);
-        // What its helper program kept (`DELTAX_PLUGIN_DATA`) goes with it.
-        let _ = std::fs::remove_dir_all(self.data_dir.join("plugin-data").join(id));
         Ok(())
     }
 
@@ -1262,7 +1290,7 @@ mod tests {
         let preview = store.inspect(&path, false).unwrap();
         assert_eq!(preview.installed, None);
         assert_eq!(preview.new_permissions.len(), 2);
-        let info = store.install(&path, false).unwrap();
+        let info = store.install(&path, false, |_| {}).unwrap();
         assert!(info.enabled);
         assert_eq!(store.list().len(), 1);
         assert!(store.page("com.example.draw").unwrap().contains("<title>t"));
@@ -1282,7 +1310,7 @@ mod tests {
         let preview = store.inspect(&path, false).unwrap();
         assert_eq!(preview.installed.as_deref(), Some("1.0.0"));
         assert_eq!(preview.new_permissions, vec![PluginPermission::PointsWrite]);
-        let info = store.install(&path, false).unwrap();
+        let info = store.install(&path, false, |_| {}).unwrap();
         assert_eq!(info.manifest.version, "1.1.0");
         assert!(!info.enabled);
         let leftovers = std::fs::read_dir(data.path().join("plugins"))
@@ -1290,7 +1318,7 @@ mod tests {
             .count();
         assert_eq!(leftovers, 1, "no temporary folder is left behind");
 
-        store.uninstall("com.example.draw").unwrap();
+        store.uninstall("com.example.draw", |_| {}).unwrap();
         assert!(store.list().is_empty());
         assert!(store
             .get("com.example.draw")

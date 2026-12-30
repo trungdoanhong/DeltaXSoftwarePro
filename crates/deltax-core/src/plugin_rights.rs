@@ -389,6 +389,9 @@ impl Engine {
         origin: CommandOrigin,
     ) -> Result<PluginInfo> {
         Self::ensure_at_the_computer(&origin, "install, run or change plugins")?;
+        // A grant must not race removal and outlive the plugin it was granted to.
+        // Turning control off never waits for an install or a helper to stop.
+        let grant = on.then(|| self.plugins.lock.lock());
         let info = self.plugins.get(id)?;
         if on {
             if !info
@@ -412,6 +415,7 @@ impl Engine {
                 control.remove(id)
             }
         };
+        drop(grant);
         if changed {
             self.production.note_plugin(PluginCommand {
                 at: now_ms(),
@@ -448,7 +452,15 @@ impl Engine {
             .plugins
             .get(id)
             .is_ok_and(|p| p.enabled && p.withdrawn.is_none());
-        if !keep && self.plugin_now.control.lock().remove(id) {
+        if !keep {
+            self.plugin_revoke_control(id);
+        }
+        self.plugin_helpers_sync();
+        self.bus.emit(CoreEvent::Plugins {});
+    }
+
+    pub(crate) fn plugin_revoke_control(&self, id: &str) {
+        if self.plugin_now.control.lock().remove(id) {
             self.production.note_plugin(PluginCommand {
                 at: now_ms(),
                 plugin: id.to_string(),
@@ -461,13 +473,30 @@ impl Engine {
                 error: None,
             });
         }
-        self.plugin_helpers_sync();
+    }
+
+    /// A failed filesystem change can leave a stopped helper or revoked control.
+    /// Refresh the panel without restarting a helper from a partially removed folder.
+    pub(crate) fn plugin_file_error(&self) {
         self.bus.emit(CoreEvent::Plugins {});
+    }
+
+    /// Called under the store lock. Windows keeps a running helper's working directory
+    /// open. Drop its job (including the supervisor) and finder before deleting files.
+    pub(crate) fn plugin_stop_helper(&self, id: &str) {
+        if self.plugin_now.helpers.port_of(id).is_some() {
+            self.sync_helpers_except(Some(id));
+        }
     }
 
     /// Run the helper programs of the plugins that may run one, stop the others, and tell
     /// Vision where the finders answer.
     pub(crate) fn plugin_helpers_sync(&self) {
+        let _guard = self.plugins.lock.lock();
+        self.sync_helpers_except(None);
+    }
+
+    fn sync_helpers_except(&self, removing: Option<&str>) {
         let developer = self.plugin_developer_mode();
         let dir = self.data_dir.join("plugins");
         let mut jobs = Vec::new();
@@ -477,7 +506,8 @@ impl Engine {
                 continue;
             };
             let id = info.manifest.id.clone();
-            let allowed = info.enabled
+            let allowed = removing != Some(id.as_str())
+                && info.enabled
                 && info.withdrawn.is_none()
                 && info
                     .manifest
@@ -491,7 +521,7 @@ impl Engine {
                 continue;
             };
             // Kept when the plugin is updated (its own folder is replaced), gone when removed.
-            let data = self.data_dir.join("plugin-data").join(&id);
+            let data = self.plugins.helper_data.join(&id);
             let _ = std::fs::create_dir_all(&data);
             let start = DetectorStart {
                 command: helper.command.clone(),
