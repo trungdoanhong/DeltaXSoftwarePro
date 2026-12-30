@@ -129,6 +129,23 @@ async fn handshake_is_retried_while_a_board_boots() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn serial_board_ready_only_for_the_fourth_handshake_gets_one_setup() {
+    let rig = Rig::new();
+    rig.links.script("a", |s| s.skip_hello = 3);
+    let id = rig.add(ROBOT, "a");
+    let started = Instant::now();
+    let info = rig.mgr.connect(&id).await.unwrap();
+    let elapsed = started.elapsed().as_millis();
+    assert!((3_000..4_000).contains(&elapsed), "took {elapsed} ms");
+    assert_eq!(info.connection, ConnectionState::Connected);
+    assert_eq!(rig.links.sessions("a"), 1);
+    assert_eq!(
+        rig.links.device("a").received(),
+        ["Hello", "Hello", "Hello", "Hello", "INFO", "POS"]
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_profile_without_handshake_skips_it() {
     let rig = Rig::new();
     let id = rig.add(RAW, "a");
@@ -181,13 +198,65 @@ async fn connect_fails_when_nothing_answers_the_handshake() {
     let started = Instant::now();
     assert_eq!(code(rig.mgr.connect(&id).await), ErrorCode::NotRecognized);
     let elapsed = started.elapsed().as_millis();
-    assert!((2_900..3_500).contains(&elapsed), "took {elapsed} ms");
+    assert!((4_000..4_010).contains(&elapsed), "took {elapsed} ms");
     // Only the handshake was ever sent.
     assert_eq!(
         rig.links.device("a").received(),
-        ["Hello", "Hello", "Hello"]
+        ["Hello", "Hello", "Hello", "Hello"]
     );
+    assert_eq!(rig.links.sessions("a"), 1);
     assert_failed(&rig, &id, "a", ErrorCode::NotRecognized);
+}
+
+#[tokio::test(start_paused = true)]
+async fn serial_reply_after_the_deadline_cannot_start_setup() {
+    let rig = Rig::new();
+    rig.links.script("a", |s| {
+        s.skip_hello = 3;
+        s.hello_delay_ms = 1_000;
+    });
+    let id = rig.add(ROBOT, "a");
+    assert_eq!(code(rig.mgr.connect(&id).await), ErrorCode::NotRecognized);
+    sleep_ms(100).await;
+    assert_failed(&rig, &id, "a", ErrorCode::NotRecognized);
+    assert_eq!(
+        rig.links.device("a").received(),
+        ["Hello", "Hello", "Hello", "Hello"]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn tcp_and_simulated_connections_keep_the_original_handshake_budget() {
+    for link in [
+        LinkConfig::Tcp {
+            host: "a".into(),
+            port: 1234,
+        },
+        LinkConfig::Simulated { model: "a".into() },
+    ] {
+        let rig = Rig::new();
+        rig.links.script("a", |s| s.skip_hello = 3);
+        let id = rig
+            .mgr
+            .add(NewDevice {
+                name: None,
+                kind: DeviceKind::Robot,
+                profile: ROBOT.into(),
+                link,
+            })
+            .unwrap()
+            .config
+            .id;
+        let started = Instant::now();
+        assert_eq!(code(rig.mgr.connect(&id).await), ErrorCode::NotRecognized);
+        let elapsed = started.elapsed().as_millis();
+        assert!((3_000..3_010).contains(&elapsed), "took {elapsed} ms");
+        assert_eq!(
+            rig.links.device("a").received(),
+            ["Hello", "Hello", "Hello"]
+        );
+        assert_failed(&rig, &id, "a", ErrorCode::NotRecognized);
+    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -202,6 +271,10 @@ async fn connect_fails_on_a_wrong_handshake_reply() {
         error.message.contains("YesSomethingElse"),
         "{}",
         error.message
+    );
+    assert_eq!(
+        rig.links.device("a").received(),
+        ["Hello", "Hello", "Hello", "Hello"]
     );
     assert_failed(&rig, &id, "a", ErrorCode::NotRecognized);
 }
@@ -317,6 +390,38 @@ async fn disconnect_calls_off_a_connect_in_progress() {
     assert_eq!(info.last_error, None);
     assert_eq!(code(connecting.await.unwrap()), ErrorCode::Cancelled);
     assert!(rig.links.device("a").is_closed());
+}
+
+#[tokio::test(start_paused = true)]
+async fn final_serial_attempt_allows_stop_elsewhere_and_disconnect_without_setup() {
+    let rig = Rig::new();
+    rig.connected(BELT, "b").await;
+    rig.links.script("a", |s| s.hello = None);
+    let id = rig.add(ROBOT, "a");
+    let connecting = tokio::spawn({
+        let mgr = rig.mgr.clone();
+        let id = id.clone();
+        async move { mgr.connect(&id).await }
+    });
+    until("fourth handshake", || {
+        rig.links.has_device("a") && rig.links.device("a").count("Hello") == 4
+    })
+    .await;
+    assert_eq!(rig.info(&id).connection, ConnectionState::Identifying);
+    rig.mgr.stop_all(CommandOrigin::Manual).await;
+    assert_eq!(rig.links.device("b").count("STOP"), 1);
+    let info = rig.mgr.disconnect(&id).await.unwrap();
+    assert_eq!(code(connecting.await.unwrap()), ErrorCode::Cancelled);
+    assert_eq!(info.connection, ConnectionState::Disconnected);
+    assert_eq!(info.last_error, None);
+    let device = rig.links.device("a");
+    assert!(device.is_closed());
+    assert_eq!(device.received(), ["Hello", "Hello", "Hello", "Hello"]);
+
+    rig.links.script("a", |s| s.hello = Some("World".into()));
+    let info = rig.mgr.connect(&id).await.unwrap();
+    assert_eq!(info.connection, ConnectionState::Connected);
+    assert_eq!(rig.links.device("a").received(), ["Hello", "INFO", "POS"]);
 }
 
 #[tokio::test(start_paused = true)]

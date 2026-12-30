@@ -2,7 +2,7 @@
 //! drives the device's [`Protocol`]:
 //!
 //! ```text
-//! open link ─▶ handshake (retried ~3 s) ─▶ identity queries ─▶ connect lines ─▶ Connected
+//! open link ─▶ handshake (3–4 s max) ─▶ identity queries ─▶ connect lines ─▶ Connected
 //!                                                                                  │
 //!      ┌───────────────────────────────────────────────────────────────────────────┘
 //!      ▼
@@ -21,8 +21,8 @@ use crate::broker::{cancelled, is_immediate, Core, Dev, Finished, Live, Pending,
 use crate::shared::Shared;
 use crate::tuning::{
     ABORT_WAIT, CLOSE_TIMEOUT, DISCONNECT_WAIT, HANDSHAKE_BUDGET, HANDSHAKE_DRAIN,
-    HANDSHAKE_RETRY_EVERY, HANDSHAKE_TRY_MAX, HANDSHAKE_TRY_MIN, OPEN_TIMEOUT, SETTLE_MAX,
-    SETTLE_QUIET, WRITE_TIMEOUT,
+    HANDSHAKE_RETRY_EVERY, HANDSHAKE_TRY_MAX, HANDSHAKE_TRY_MIN, OPEN_TIMEOUT,
+    SERIAL_HANDSHAKE_BUDGET, SETTLE_MAX, SETTLE_QUIET, WRITE_TIMEOUT,
 };
 use deltax_contract::{
     now_ms, CellFault, CommandClass, CommandId, CommandOrigin, CommandState, Completion,
@@ -323,17 +323,28 @@ impl Session {
 
     /// Send the handshake until the exact reply arrives. A board that resets when its port
     /// opens misses the first attempts and prints a banner: other lines are ignored and
-    /// the handshake is repeated about once per second for ~3 s.
+    /// only the handshake is repeated, about once per second on the same link.
     async fn handshake(&self, link: &mut OpenLink, step: &ProbeStep) -> Result<String> {
+        let serial = self
+            .locked(|core| matches!(core.config.link, LinkConfig::Serial { .. }))
+            .ok_or_else(superseded)?;
         let expect = step.expect.trim();
         let per_try = Duration::from_millis(step.timeout_ms)
             .clamp(HANDSHAKE_TRY_MIN, HANDSHAKE_TRY_MAX)
             .max(HANDSHAKE_RETRY_EVERY);
-        let budget_end = Instant::now() + HANDSHAKE_BUDGET;
+        let budget_end = Instant::now()
+            + if serial {
+                SERIAL_HANDSHAKE_BUDGET
+            } else {
+                HANDSHAKE_BUDGET
+            };
         let system = CommandOrigin::System;
         let mut attempts = 0u32;
         let mut stray: Option<String> = None;
-        loop {
+        while Instant::now() < budget_end {
+            if self.close_requested() {
+                return Err(close_requested_error());
+            }
             attempts += 1;
             self.shared.log(
                 Some(&self.dev.id),
@@ -342,10 +353,20 @@ impl Session {
                 Some(&system),
                 None,
             );
-            write_line(link, &step.send).await.map_err(|e| lost(&e))?;
+            let write = write_line(link, &step.send);
+            let written = if serial {
+                tokio::time::timeout_at(budget_end, write)
+                    .await
+                    .unwrap_or_else(|_| Err(Error::timeout("serial handshake write timed out")))
+            } else {
+                write.await
+            };
+            written.map_err(|e| lost(&e))?;
             let try_end = (Instant::now() + per_try).min(budget_end);
             loop {
                 match self.next(link, Some(try_end)).await {
+                    // next() prefers a queued line to the timer, even at the deadline.
+                    Ev::Line(..) if serial && Instant::now() >= budget_end => break,
                     Ev::Line(text, at) if text.trim() == expect => {
                         self.shared.log_at(
                             at,
@@ -363,6 +384,9 @@ impl Session {
                     Ev::Line(text, at) => {
                         self.unowned_line(&text, at);
                         stray = Some(text);
+                        if serial && Instant::now() >= try_end {
+                            break;
+                        }
                     }
                     Ev::Closed(reason) => return Err(lost_reason(reason)),
                     Ev::Deadline => break,
@@ -372,9 +396,6 @@ impl Session {
                         }
                     }
                 }
-            }
-            if Instant::now() >= budget_end {
-                break;
             }
         }
         Err(Error::new(

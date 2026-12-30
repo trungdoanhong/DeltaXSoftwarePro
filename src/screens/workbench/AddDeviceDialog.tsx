@@ -10,12 +10,14 @@ import { toApiError } from "../../api/errors";
 import type { ApiError, DetectedDevice, DeviceInfo, LinkConfig, ProfileInfo } from "../../api/types";
 import { Segmented } from "../../components/Segmented";
 import { Dialog } from "../../components/Dialog";
+import { ErrorNote } from "../../components/ErrorNote";
 import { shortPort, errorText } from "../../components/format";
 import { useT } from "../../i18n";
 import { useApp } from "../../store/app";
 import { ui } from "../../store/ui";
 import { Modbus, TextDevice, type WayProps } from "./AddLineDevice";
 import { hostProblem, parseTcpPort } from "./deviceForm";
+import { detectedConnection } from "./detectedConnection";
 import { DeviceIcon } from "../../components/DeviceIcon";
 import { ModelSelect } from "../../components/ModelSelect";
 import { modelPicks } from "../../components/modelPicks";
@@ -46,11 +48,16 @@ export function AddDeviceDialog({ onClose }: { onClose(): void }) {
   };
 
   const failure = (key: string) =>
-    error?.key === key ? (
+    error?.key !== key ? null : way === "detected" ? (
+      <ErrorNote
+        error={error.error}
+        text={error.error.code === "notRecognized" ? t("device.add.unverified") : undefined}
+      />
+    ) : (
       <div className="ws-field-error" role="alert">
         {errorText(error.error, t)}
       </div>
-    ) : null;
+    );
 
   return (
     <Dialog open title={t("device.add.title")} onClose={onClose} busy={busy !== ""} width={660} className="wb-add">
@@ -72,7 +79,7 @@ export function AddDeviceDialog({ onClose }: { onClose(): void }) {
           }}
         />
       </div>
-      {way === "detected" && <Detected busy={busy} connect={connect} failure={failure} onShow={onClose} />}
+      {way === "detected" && <Detected busy={busy} connect={connect} failure={failure} onShow={onClose} clearError={() => setError(null)} />}
       {way === "network" && <Network busy={busy} connect={connect} failure={failure} />}
       {way === "plc" && <Modbus busy={busy} connect={connect} failure={failure} />}
       {way === "text" && <TextDevice busy={busy} connect={connect} failure={failure} />}
@@ -83,7 +90,7 @@ export function AddDeviceDialog({ onClose }: { onClose(): void }) {
 
 // ── detected ports ──
 
-function Detected({ busy, connect, failure, onShow }: WayProps & { onShow(): void }) {
+function Detected({ busy, connect, failure, onShow, clearError }: WayProps & { onShow(): void; clearError(): void }) {
   const t = useT();
   const profiles = useApp((s) => s.profiles);
   const devices = useApp((s) => s.devices);
@@ -97,6 +104,9 @@ function Detected({ busy, connect, failure, onShow }: WayProps & { onShow(): voi
 
   const scan = useCallback(async () => {
     const mine = ++seq.current;
+    // A COM number can refer to a different device after a rescan.
+    setFound(null);
+    setChosen({});
     setScanning(true);
     setScanError(null);
     try {
@@ -122,7 +132,7 @@ function Detected({ busy, connect, failure, onShow }: WayProps & { onShow(): voi
     <div className="wb-add-pane">
       <div className="wb-add-head">
         <div className="wb-add-intro">{t(autoProbe ? "device.add.detected.intro" : "device.add.detected.introManual")}</div>
-        <button type="button" className="btn sm" onClick={() => void scan()} disabled={scanning || busy !== ""}>
+        <button type="button" className="btn sm" onClick={() => { clearError(); void scan(); }} disabled={scanning || busy !== ""}>
           {scanning ? <IconLoader2 size={13} className="ws-spin" aria-hidden /> : <IconRefresh size={13} aria-hidden />}
           {t("device.add.scan")}
         </button>
@@ -153,9 +163,10 @@ function Detected({ busy, connect, failure, onShow }: WayProps & { onShow(): voi
             const bound = item.device ? devices[item.device] : undefined;
             const probe = item.probe;
             const kind = probe?.kind ?? bound?.config.kind;
-            const model = chosen[item.port.name] ?? "";
-            const manual = profiles.find((p) => p.id === model);
-            const link: LinkConfig = probe?.link ?? { type: "serial", port: item.port.name, baud: manual?.baud ?? 115200 };
+            const { conflict, unmatched, detected, choices, selected } = detectedConnection(
+              item, bound, profiles, chosen[item.port.name] ?? "",
+            );
+            const link: LinkConfig = probe?.link ?? { type: "serial", port: item.port.name, baud: selected?.baud ?? 115200 };
             const label = item.port.label && item.port.label !== item.port.name ? item.port.label : (item.port.product ?? "");
             return (
               <li key={item.port.name} className="wb-add-item">
@@ -169,13 +180,26 @@ function Detected({ busy, connect, failure, onShow }: WayProps & { onShow(): voi
                     </span>
                     {label && <span className="wb-add-item-sub">{label}</span>}
                   </div>
-                  {bound ? (
+                  {unmatched && probe ? (
+                    <div className="wb-add-item-note is-bad">
+                      {probe.identity.model || probe.profile || t(`kind.${probe.kind}`)}
+                      {probe.identity.firmware ? ` · ${t("device.add.firmware", { version: probe.identity.firmware })}` : ""}
+                      {" · "}{t("device.add.unmatched")}
+                    </div>
+                  ) : bound && conflict && probe ? (
+                    <div className="wb-add-item-note is-bad">
+                      {t("device.add.conflict", {
+                        found: profileName(probe.profile) || t(`kind.${probe.kind}`),
+                        saved: bound.config.name,
+                      })}
+                    </div>
+                  ) : bound ? (
                     <div className="wb-add-item-note">
                       {t("device.add.inProject", { name: bound.config.name })} · {t(`connection.${bound.connection}`)}
                     </div>
                   ) : probe ? (
-                    <div className="wb-add-item-note is-ok">
-                      {profileName(probe.profile) || t(`kind.${probe.kind}`)}
+                    <div className={`wb-add-item-note${detected ? " is-ok" : ""}`}>
+                      {detected?.name ?? t("device.add.partial", { kind: t(`kind.${probe.kind}`) })}
                       {probe.identity.firmware ? ` · ${t("device.add.firmware", { version: probe.identity.firmware })}` : ""}
                     </div>
                   ) : item.error?.code === "notRecognized" ? (
@@ -184,13 +208,12 @@ function Detected({ busy, connect, failure, onShow }: WayProps & { onShow(): voi
                   ) : item.error ? (
                     <div className="wb-add-item-note is-bad">{errorText(item.error, t)}</div>
                   ) : (
-                    <div className="wb-add-item-note">{t("device.add.notChecked")}</div>
+                    <div className="wb-add-item-note">{t(autoProbe ? "start.card.noAnswer" : "device.add.notChecked")}</div>
                   )}
-                  {failure(key)}
                 </div>
                 <div className="wb-add-item-actions">
                   {bound ? (
-                    bound.connection === "disconnected" || bound.connection === "lost" ? (
+                    !conflict && !unmatched && (bound.connection === "disconnected" || bound.connection === "lost") ? (
                       <ConnectButton
                         busy={busy === key}
                         disabled={busy !== ""}
@@ -208,32 +231,38 @@ function Detected({ busy, connect, failure, onShow }: WayProps & { onShow(): voi
                         {t("device.add.show")}
                       </button>
                     )
-                  ) : probe ? (
+                  ) : unmatched ? null : detected ? (
                     <ConnectButton
                       primary
                       busy={busy === key}
                       disabled={busy !== ""}
-                      onClick={() => void connect(key, () => api.quickConnect(link, probe.profile ?? undefined))}
+                      onClick={() => void connect(key, () => api.quickConnect(link, detected.id))}
                     />
                   ) : (
                     <>
                       <ModelSelect
                         className="wb-add-model"
                         label={t("device.add.model")}
-                        profiles={profiles.filter((p) => p.id !== "welder-sim")}
-                        value={model}
+                        profiles={choices}
+                        value={selected?.id ?? ""}
                         disabled={busy !== ""}
                         placeholder={t("device.add.model.choose")}
-                        onChange={(next) => setChosen((c) => ({ ...c, [item.port.name]: next }))}
+                        onChange={(next) => {
+                          clearError();
+                          setChosen((c) => ({ ...c, [item.port.name]: next }));
+                        }}
                       />
                       <ConnectButton
                         busy={busy === key}
-                        disabled={busy !== "" || !model}
-                        onClick={() => void connect(key, () => api.quickConnect(link, model))}
+                        disabled={busy !== "" || !selected}
+                        onClick={() => {
+                          if (selected) void connect(key, () => api.quickConnect(link, selected.id));
+                        }}
                       />
                     </>
                   )}
                 </div>
+                {failure(key)}
               </li>
             );
           })}

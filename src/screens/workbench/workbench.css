@@ -682,6 +682,13 @@
 .wb-add-sims .ws-field-error {
   margin: var(--gap-xs) var(--gap-md) 0;
 }
+.wb-add-item {
+  flex-wrap: wrap;
+}
+.wb-add-item > .ui-error {
+  flex: 1 0 100%;
+  min-width: 0;
+}
 .wb-add-item-icon {
   display: inline-flex;
   flex: none;
@@ -691,7 +698,7 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  flex: 1 1 auto;
+  flex: 1 1 180px;
   min-width: 0;
 }
 .wb-add-item-title {
@@ -731,12 +738,15 @@
 }
 .wb-add-item-actions {
   display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  margin-left: auto;
   align-items: center;
   gap: var(--gap-sm);
   flex: none;
 }
 .wb-add-model {
-  max-width: 230px;
+  max-width: min(230px, 100%);
 }
 .wb-add-model .select {
   height: var(--h-control-sm);

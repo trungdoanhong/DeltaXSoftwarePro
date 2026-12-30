@@ -25,6 +25,10 @@ pub(crate) const CLOSE_TIMEOUT: Duration = Duration::from_millis(400);
 pub(crate) const HANDSHAKE_BUDGET: Duration = Duration::from_secs(3);
 /// A handshake that got no answer is sent again after this long.
 pub(crate) const HANDSHAKE_RETRY_EVERY: Duration = Duration::from_millis(1_000);
+/// When connecting a known serial profile, allow one more query on the same open port.
+/// Some boards are still booting at the usual last attempt (about two seconds).
+pub(crate) const SERIAL_HANDSHAKE_BUDGET: Duration =
+    HANDSHAKE_BUDGET.saturating_add(HANDSHAKE_RETRY_EVERY);
 /// Shortest / longest wait for one handshake attempt, whatever the profile says.
 pub(crate) const HANDSHAKE_TRY_MIN: Duration = Duration::from_millis(20);
 pub(crate) const HANDSHAKE_TRY_MAX: Duration = Duration::from_secs(5);
