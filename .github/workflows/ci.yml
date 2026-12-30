@@ -31,6 +31,7 @@ jobs:
         include:
           - os: windows-latest
           - os: ubuntu-22.04
+          - os: ubuntu-22.04-arm
           - os: macos-latest
             shard: 1
             suffix: ' 1/3'

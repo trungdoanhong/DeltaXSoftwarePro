@@ -1,4 +1,4 @@
-# Builds installers for macOS (universal: Apple Silicon + Intel), Windows x64 and Linux x64
+# Builds installers for macOS (universal: Apple Silicon + Intel), Windows x64 and Linux x64/ARM64
 # when a tag like v3.1.0 is pushed, and attaches them to a DRAFT GitHub release. Nothing is
 # published until someone reviews the draft and presses "Publish release". See
 # docs/release.md.
@@ -77,7 +77,7 @@ jobs:
           notes="${notes}
 
           ---
-          **Download:** macOS \`.dmg\` (Apple Silicon and Intel), Windows \`-setup.exe\` (and \`.msi\` for a final release), Linux \`.AppImage\`, \`.deb\` or \`.rpm\`.
+          **Download:** macOS \`.dmg\` (Apple Silicon and Intel), Windows \`-setup.exe\` (and \`.msi\` for a final release), Linux x64 and ARM64 \`.AppImage\`, \`.deb\` or \`.rpm\`.
           Installation notes: https://github.com/${GITHUB_REPOSITORY}#readme"
 
           prerelease=false
@@ -114,6 +114,8 @@ jobs:
             platform: windows-latest
           - name: Linux x64
             platform: ubuntu-22.04
+          - name: Linux ARM64
+            platform: ubuntu-22.04-arm
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4

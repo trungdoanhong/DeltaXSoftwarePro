@@ -27,7 +27,7 @@ runs:
     - uses: Swatinem/rust-cache@v2
       id: rust-cache
       with:
-        shared-key: release-${{ runner.os }}
+        shared-key: release-${{ runner.os }}${{ runner.os == 'Linux' && runner.arch == 'ARM64' && '-arm64' || '' }}
         cache-bin: false
         save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 

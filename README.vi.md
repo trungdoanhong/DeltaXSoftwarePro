@@ -117,7 +117,8 @@ Tải bộ cài cho máy của bạn ở
 |---|---|---|
 | Windows 10 / 11 (64-bit) | `…_x64-setup.exe` | Cài cho người dùng hiện tại, không cần quyền quản trị. Bộ cài chưa được ký số nên SmartScreen sẽ cảnh báo: bấm **More info → Run anyway**. |
 | macOS 10.15 trở lên (Apple Silicon và Intel) | `….dmg` | Kéo app vào Applications. App chưa được Apple công chứng: lần đầu vào **System Settings → Privacy & Security → Open Anyway**. |
-| Linux x64 | `….AppImage`, `.deb` hoặc `.rpm` | |
+| Linux x64 | `….AppImage`, `.deb` hoặc `.rpm` | Chọn tệp có `amd64` hoặc `x86_64` trong tên. |
+| Linux ARM64 | `….AppImage`, `.deb` hoặc `.rpm` | Với Pi chạy Raspberry Pi OS hoặc Debian 64 bit, chọn gói `arm64.deb`. |
 
 Robot Delta X cắm USB sẽ hiện ra là một cổng serial. Nếu Windows chỉ thấy nó trong
 *Other devices* mà không có cổng COM, hãy cài driver của chip USB-serial (thường là CH340) rồi

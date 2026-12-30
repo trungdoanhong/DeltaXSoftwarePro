@@ -114,7 +114,8 @@ Download the installer for your system from
 |---|---|---|
 | Windows 10 / 11 (64-bit) | `…_x64-setup.exe` | Installs for the current user, no administrator needed. The installer is not code-signed yet, so SmartScreen warns: **More info → Run anyway**. |
 | macOS 10.15 or newer (Apple Silicon and Intel) | `….dmg` | Drag the app to Applications. It is not notarized yet: the first time, **System Settings → Privacy & Security → Open Anyway**. |
-| Linux x64 | `….AppImage`, `.deb` or `.rpm` | |
+| Linux x64 | `….AppImage`, `.deb` or `.rpm` | Look for `amd64` or `x86_64`. |
+| Linux ARM64 | `….AppImage`, `.deb` or `.rpm` | Use the `arm64.deb` package on a Pi running 64-bit Raspberry Pi OS or Debian. |
 
 A Delta X robot on USB shows up as a serial port. If Windows lists it under *Other devices*
 without a COM port, install the driver of its USB-serial chip (usually CH340), then plug it in

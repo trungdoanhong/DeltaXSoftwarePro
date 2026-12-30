@@ -8,6 +8,7 @@ when a `v*` tag is pushed:
 | macOS universal (Apple Silicon and Intel) | `macos-latest`, `--target universal-apple-darwin` | `.dmg`, `.app.tar.gz` (update) |
 | Windows x64 | `windows-latest` | NSIS `-setup.exe`, plus `.msi` for final releases |
 | Linux x64 | `ubuntu-22.04` | `.AppImage`, `.deb`, `.rpm` |
+| Linux ARM64 | `ubuntu-22.04-arm` | `.AppImage`, `.deb`, `.rpm` |
 
 Everything goes into a **draft** release. Nothing is public until a maintainer reviews the
 draft and presses *Publish release*.
@@ -124,7 +125,7 @@ builds on a branch, enable `check_release_builds` when dispatching CI.
 That trial does not save a release cache or use signing credentials.
 
 1. Confirm the owner has authorized each external action (push, tag and
-   publication). Tag only a commit whose CI is green on all three systems.
+   publication). Tag only a commit whose CI is green on every runner, including Linux ARM64.
    The commands below illustrate a final release. Check the draft flags for a beta.
 2. Set the version and write the notes:
 
